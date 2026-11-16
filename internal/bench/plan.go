@@ -45,9 +45,9 @@ func Plan(c *Config, s Suite, ds Dataset, splitsPath string, all []Item, nTest i
 		}
 	}
 	if c.GraderModel != "" {
-		prov, m, _ := ParseGrader(c.GraderModel) // ReadConfig parsed it already
+		prov, m, _ := ParseModel(c.GraderModel) // ReadConfig parsed it already
 		chosen[GraderArm] = ArmConfig{Kind: KindDirect, Models: []string{c.GraderModel}}
-		if prov == "ollama" {
+		if prov == Local {
 			used[m] = Price{Model: m, Ref: "local", Source: "local"}
 		} else {
 			p, ok := prices[m]
