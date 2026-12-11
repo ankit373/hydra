@@ -32,6 +32,10 @@ type Env struct {
 	// Policy and Ledger are the ledger files; empty means the defaults under $HYDRA_HOME.
 	Policy string
 	Ledger string
+
+	// RunID and TaskID file each edit in the run log; empty resolves them as runid does.
+	RunID  string
+	TaskID string
 }
 
 func (e Env) cap() int {

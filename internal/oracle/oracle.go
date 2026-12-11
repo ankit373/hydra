@@ -238,7 +238,7 @@ func (o *CommandOracle) buildArgsFromArgv(candidate string) (parts []string, cle
 // splitTemplate tokenizes tmpl into argv. Each {answer}/{file} placeholder
 // substitutes as exactly one atomic argv element, in whatever order and
 // however many times they appear; literal text around them is split on
-// whitespace normally, mirroring editor.runValidatorCmd's handling of {file}.
+// whitespace normally, mirroring editor.RunValidator's handling of {file}.
 func splitTemplate(tmpl, answer, file string) []string {
 	var parts []string
 	for {

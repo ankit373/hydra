@@ -479,7 +479,7 @@ func TestEdit_BackupIsCreatedForNonGitWorkspacesAndIsNotWorldReadable(t *testing
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
-// atomicWrite must preserve the file's existing mode. An edit that silently
+// AtomicWrite must preserve the file's existing mode. An edit that silently
 // re-permissions a script to 0644 breaks it, and one that leaves a temp file
 // behind litters the user's tree on every failure.
 func TestAtomicWrite_PreservesModeAndLeavesNoTempFile(t *testing.T) {
@@ -492,7 +492,7 @@ func TestAtomicWrite_PreservesModeAndLeavesNoTempFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := atomicWrite(script, "#!/bin/sh\necho hi\n"); err != nil {
+	if err := AtomicWrite(script, "#!/bin/sh\necho hi\n"); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(script)
@@ -506,7 +506,7 @@ func TestAtomicWrite_PreservesModeAndLeavesNoTempFile(t *testing.T) {
 
 	// A new file gets the usual default rather than the temp file's 0600.
 	fresh := filepath.Join(dir, "new.txt")
-	if err := atomicWrite(fresh, "hello"); err != nil {
+	if err := AtomicWrite(fresh, "hello"); err != nil {
 		t.Fatal(err)
 	}
 	info, err = os.Stat(fresh)
@@ -688,17 +688,17 @@ func writeWorkspaceYAML(t *testing.T, root, goValidator string) {
 	}
 }
 
-// atomicWrite's remaining paths: an unreadable source mode falls back to the
+// AtomicWrite's remaining paths: an unreadable source mode falls back to the
 // default rather than erroring, and a write that cannot rename leaves nothing
 // behind.
 func TestAtomicWrite_OverwritesAndPreservesContent(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "f.txt")
 
-	if err := atomicWrite(path, "first"); err != nil {
+	if err := AtomicWrite(path, "first"); err != nil {
 		t.Fatal(err)
 	}
-	if err := atomicWrite(path, "second"); err != nil {
+	if err := AtomicWrite(path, "second"); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(path)
@@ -710,9 +710,9 @@ func TestAtomicWrite_OverwritesAndPreservesContent(t *testing.T) {
 	}
 
 	// Content with no trailing newline, embedded NULs and CRLF must round-trip
-	// byte for byte, atomicWrite is not a text transform.
+	// byte for byte, AtomicWrite is not a text transform.
 	tricky := "no newline at end\r\nwith crlf\x00and a nul"
-	if err := atomicWrite(path, tricky); err != nil {
+	if err := AtomicWrite(path, tricky); err != nil {
 		t.Fatal(err)
 	}
 	raw, err = os.ReadFile(path)
@@ -779,8 +779,8 @@ func TestAtomicWrite_FailedRenameLeavesNoTempFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := atomicWrite(target, "content"); err == nil {
-		t.Fatal("atomicWrite reported success onto a non-empty directory")
+	if err := AtomicWrite(target, "content"); err == nil {
+		t.Fatal("AtomicWrite reported success onto a non-empty directory")
 	}
 
 	entries, err := os.ReadDir(dir)
