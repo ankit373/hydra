@@ -53,7 +53,7 @@ func TestAtomicWrite_PreservesTheExistingFileMode(t *testing.T) {
 		path := filepath.Join(dir, "script")
 		writeFileMode(t, path, "#!/bin/sh\necho old\n", mode)
 
-		if err := atomicWrite(path, "#!/bin/sh\necho new\n"); err != nil {
+		if err := AtomicWrite(path, "#!/bin/sh\necho new\n"); err != nil {
 			t.Fatal(err)
 		}
 		if got := modeOf(t, path); got != mode {
@@ -77,7 +77,7 @@ func TestAtomicWrite_CreatesANewFileAt0644(t *testing.T) {
 		return
 	}
 	path := filepath.Join(t.TempDir(), "new.go")
-	if err := atomicWrite(path, "package x\n"); err != nil {
+	if err := AtomicWrite(path, "package x\n"); err != nil {
 		t.Fatal(err)
 	}
 	if got := modeOf(t, path); got != 0o644 {
@@ -91,7 +91,7 @@ func TestAtomicWrite_LeavesNoTempFilesBehind(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "f.go")
 
-	if err := atomicWrite(path, "package x\n"); err != nil {
+	if err := AtomicWrite(path, "package x\n"); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := os.ReadDir(dir)
@@ -122,7 +122,7 @@ func TestAtomicWrite_UnwritableDirectoryIsAnError(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(sub, 0o700) })
 
-	if err := atomicWrite(filepath.Join(sub, "f.go"), "package x\n"); err == nil {
+	if err := AtomicWrite(filepath.Join(sub, "f.go"), "package x\n"); err == nil {
 		t.Error("writing into a read-only directory reported success")
 	}
 }
@@ -254,18 +254,18 @@ func TestRunValidatorCmd_PathWithSpacesStaysOneArgument(t *testing.T) {
 	}
 
 	// `test -f {file}` exits 0 only if the path arrived intact.
-	out, code, err := runValidatorCmd(context.Background(), "test -f {file}", spaced, nil)
+	out, code, err := RunValidator(context.Background(), "test -f {file}", spaced, nil)
 	if code != 0 || err != nil {
 		t.Errorf("validator exit %d (%s, err %v), the path was fragmented into separate args", code, out, err)
 	}
-	out, code, err = runValidatorCmd(context.Background(), "test -f {file}", filepath.Join(dir, "does not exist.txt"), nil)
+	out, code, err = RunValidator(context.Background(), "test -f {file}", filepath.Join(dir, "does not exist.txt"), nil)
 	if code == 0 || err != nil {
 		t.Errorf("validator passed for a missing file (%s, err %v)", out, err)
 	}
 }
 
 func TestRunValidatorCmd_EmptyTemplateIsANoOp(t *testing.T) {
-	if out, code, err := runValidatorCmd(context.Background(), "", "/tmp/x", nil); code != 0 || out != "" || err != nil {
+	if out, code, err := RunValidator(context.Background(), "", "/tmp/x", nil); code != 0 || out != "" || err != nil {
 		t.Errorf("empty template gave (%q, %d, %v), want a clean no-op", out, code, err)
 	}
 }
