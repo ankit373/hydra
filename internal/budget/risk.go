@@ -32,13 +32,15 @@ const (
 	riskCritAt = 0.8 // P ≥ this → at least ModeCritical
 )
 
-// AppendPctHistory returns hist with pct appended, but only when pct differs
-// from the last entry (the series tracks the claude_pct trajectory, so flat
-// periods add no points), trimmed to the newest max observations. A non-positive
-// pct (unknown) is ignored. Pure, so the state.json writer can stay a thin shell.
+// AppendPctHistory appends pct when it changed, keeping the newest max points;
+// pct <= 0 (unknown) is ignored. The level only climbs within a session, so a
+// drop (/compact, a new session) starts a fresh series rather than a negative step.
 func AppendPctHistory(hist []int, pct, max int) []int {
 	if pct <= 0 {
 		return hist
+	}
+	if newSession(hist, pct) {
+		return []int{pct}
 	}
 	if n := len(hist); n > 0 && hist[n-1] == pct {
 		return hist // no change → no new observation
@@ -48,6 +50,12 @@ func AppendPctHistory(hist []int, pct, max int) []int {
 		hist = hist[len(hist)-max:]
 	}
 	return hist
+}
+
+// newSession reports whether pct fell below the series' last point.
+func newSession(hist []int, pct int) bool {
+	n := len(hist)
+	return n > 0 && pct < hist[n-1]
 }
 
 // RiskFromHistory estimates the burn rate and the probability of hitting the
