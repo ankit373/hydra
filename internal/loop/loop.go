@@ -44,7 +44,28 @@ type Config struct {
 	Tools      []Tool
 	MaxSteps   int     // 0 means DefaultMaxSteps
 	MaxCostUSD float64 // 0 means no cap
+
+	// Compact shortens what each request sends; the history keeps every turn whole. Nil sends it all.
+	Compact func([]Message) []Message
+	// OnStep hears about each step once its tools have run.
+	OnStep func(Step)
 }
+
+// Step is one model turn: the calls it made, what their results weigh, and
+// how many bytes Compact kept out of the request.
+type Step struct {
+	N           int
+	Calls       []ToolCall
+	ResultBytes int
+	SavedBytes  int
+}
+
+// stallAfter identical calls in a row get StallNotice once.
+const stallAfter = 3
+
+// StallNotice is the turn a model repeating one call is sent.
+const StallNotice = "You have made the same tool call with the same arguments three times in a row. " +
+	"It will not give a different result. Try something else, or answer with what you have."
 
 // Result is how a run ended and the history that got it there.
 type Result struct {
@@ -78,12 +99,19 @@ func Run(ctx context.Context, cfg Config, system, task string) (Result, error) {
 		res.History = append(res.History, Message{Role: "system", Content: system})
 	}
 	res.History = append(res.History, Message{Role: "user", Content: task})
+	var lastCall string
+	repeats := 0
 	for res.Steps < maxSteps {
 		if ctx.Err() != nil {
 			res.Stop = Canceled
 			return res, ctx.Err()
 		}
-		reply, usage, err := cfg.Client.Chat(ctx, withPinned(res.History, pinned), defs)
+		send, saved := res.History, 0
+		if cfg.Compact != nil {
+			send = cfg.Compact(res.History)
+			saved = size(res.History) - size(send)
+		}
+		reply, usage, err := cfg.Client.Chat(ctx, withPinned(send, pinned), defs)
 		if err != nil {
 			if ctx.Err() != nil {
 				res.Stop = Canceled
@@ -103,10 +131,23 @@ func Run(ctx context.Context, cfg Config, system, task string) (Result, error) {
 			res.Stop = CostCap
 			return res, nil
 		}
+		step := Step{N: res.Steps, Calls: reply.ToolCalls, SavedBytes: saved}
 		for _, call := range reply.ToolCalls {
-			res.History = append(res.History, Message{
-				Role: "tool", ToolCallID: call.ID, Content: runTool(ctx, tools, call),
-			})
+			out := runTool(ctx, tools, call)
+			step.ResultBytes += len(out)
+			res.History = append(res.History, Message{Role: "tool", ToolCallID: call.ID, Content: out})
+
+			if key := call.Function.Name + "\x00" + call.Function.Arguments; key == lastCall {
+				repeats++
+			} else {
+				lastCall, repeats = key, 1
+			}
+		}
+		if repeats == stallAfter {
+			res.History = append(res.History, Message{Role: "user", Content: StallNotice})
+		}
+		if cfg.OnStep != nil {
+			cfg.OnStep(step)
 		}
 	}
 	res.Stop = StepCap
@@ -131,6 +172,15 @@ func withPinned(history []Message, pinned []Pinner) []Message {
 		return out
 	}
 	return append([]Message{{Role: "system", Content: strings.TrimPrefix(extra.String(), "\n\n")}}, history...)
+}
+
+// size is what the history's text weighs, the part Compact can shrink.
+func size(history []Message) int {
+	n := 0
+	for _, m := range history {
+		n += len(m.Content)
+	}
+	return n
 }
 
 func runTool(ctx context.Context, tools map[string]Tool, call ToolCall) string {
