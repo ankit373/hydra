@@ -87,6 +87,7 @@ floor internal/keystore             84
 floor internal/ledger               86
 floor internal/linkcheck            88
 floor internal/loop                 85
+floor internal/loop/tools           75
 # internal/mcpregistry talks to two external APIs (OSV.dev, GitHub) and reads
 # five clients' config files, so its remaining uncovered lines are the
 # cross-device-rename and UserHomeDir-failure branches that no portable test
