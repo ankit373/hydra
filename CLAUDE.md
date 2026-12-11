@@ -149,6 +149,10 @@ internal/loop/tools/    ← The loop's tools; may import hydra. `run`: a shell c
                           `edit`: old text must match exactly once (else the count), written with `editor.AtomicWrite`,
                           checked by `editor.ValidatorFor` (the check `hyctl edit` runs), rolled back with the check's
                           output on a fail, and only a kept edit goes to `runlog.LogEdit`.
+                          `list` (files, hidden dirs skipped) and `search` (plain text, capped). `read` and `search` fence
+                          what they return with `util.WrapUntrusted`, so a grounding check can find it. `Select` takes a
+                          profile (`read` = read, list, search; `code` = run, read, edit) or tool names; `ProfileFor`
+                          picks `read` for extraction, summary, answer and writing.
 internal/decide/        ← Routes one decision: the first source answers alone when it clears the
                           target, otherwise the SPRT asks on. Logs a `KindDecision` span per answer.
                           `Cascade` is the chat path's twin: a served class's answer is checked by its
