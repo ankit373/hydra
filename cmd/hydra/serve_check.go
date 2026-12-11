@@ -77,15 +77,19 @@ func (s servedChecks) verdict(ctx context.Context, g genRun, res *dispatch.Resul
 
 // Check answers POST /v1/check. A client is not the local user, so cmd: checks are off.
 func (r serveRouter) Check(ctx context.Context, c serve.CheckCall) (checks.Verdict, error) {
-	return runNamedCheck(ctx, c.Check, c.Answer, c.Source, c.RunID)
+	v, err := runNamedCheck(ctx, c.Check, c.Answer, c.Source, c.RunID)
+	if err != nil {
+		return v, fmt.Errorf("%w: %w", serve.ErrBadRequest, err)
+	}
+	return v, nil
 }
 
-// runNamedCheck judges an answer a caller already has and logs it as a check
-// span, so a verdict no head produced still shows in the run.
+// runNamedCheck judges an answer a caller already has, cmd: off, and logs it as a
+// check span, so a verdict no head produced still shows in the run. The error is a bad spec.
 func runNamedCheck(ctx context.Context, spec, answer, source, runID string) (checks.Verdict, error) {
 	v, err := checks.Run(ctx, spec, answer, checks.SourcePrompt(source), checks.Options{})
 	if err != nil {
-		return v, fmt.Errorf("%w: %w", serve.ErrBadRequest, err)
+		return v, err
 	}
 	status := serve.CheckPassed
 	switch {
