@@ -5,11 +5,14 @@ package main
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/ankit373/hydra/internal/checks"
 	"github.com/ankit373/hydra/internal/executor"
+	"github.com/ankit373/hydra/internal/runlog"
 	"github.com/ankit373/hydra/internal/serve"
 	"github.com/ankit373/hydra/internal/util"
 )
@@ -117,5 +120,26 @@ func TestServe_NamedCheckAlreadyConfiguredCountsOnce(t *testing.T) {
 	esc := r.escalationFor(ev, req, &opts, named.verifiers())
 	if n := len(esc.cascade.Verifiers); n != 2 {
 		t.Errorf("%d verifiers, want the class's match and one ground", n)
+	}
+}
+
+// POST /v1/check runs no head, yet the verdict is still in the run the reply names.
+func TestServe_CheckEndpointLogsACheckSpan(t *testing.T) {
+	cliSandbox(t)
+	srv := httptest.NewServer(serve.Handler(serveRouter{}, nil, serveRouter{}, ""))
+	defer srv.Close()
+	body := `{"check":"ground","answer":"The total is 450 dollars.","source":"The invoice total is 120 dollars."}`
+	resp, err := http.Post(srv.URL+"/v1/check", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	events, err := runlog.Load(resp.Header.Get(serve.RequestIDHeader))
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d: %v", resp.StatusCode, err)
+	}
+	if len(events) != 1 || events[0].Kind != runlog.KindCheck || events[0].Status != serve.CheckFailed ||
+		!strings.Contains(events[0].Detail, "450") {
+		t.Errorf("events %+v, want one failed check span naming 450", events)
 	}
 }

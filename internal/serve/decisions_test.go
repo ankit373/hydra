@@ -53,7 +53,7 @@ func postDecision(
 		req.Header[k] = v
 	}
 	w := httptest.NewRecorder()
-	Handler(&stubRouter{}, d, "").ServeHTTP(w, req)
+	Handler(&stubRouter{}, d, nil, "").ServeHTTP(w, req)
 	return w
 }
 
@@ -220,7 +220,7 @@ func TestDecisionEndpoints_RefuseWhatTheyCannotRoute(t *testing.T) {
 			}
 			req := httptest.NewRequest(method, c.path, strings.NewReader(c.body))
 			w := httptest.NewRecorder()
-			Handler(&stubRouter{}, &stubDecider{}, "").ServeHTTP(w, req)
+			Handler(&stubRouter{}, &stubDecider{}, nil, "").ServeHTTP(w, req)
 			if w.Code != c.status || !strings.Contains(w.Body.String(), c.want) {
 				t.Errorf("got %d %s, want %d containing %s", w.Code, w.Body, c.status, c.want)
 			}
@@ -245,7 +245,7 @@ func TestDecisionEndpoints_SourceFailureIsAGatewayError(t *testing.T) {
 func TestDecisionEndpoints_RequireTheToken(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/v1/decisions", strings.NewReader(`{}`))
 	w := httptest.NewRecorder()
-	Handler(&stubRouter{}, &stubDecider{}, "secret").ServeHTTP(w, req)
+	Handler(&stubRouter{}, &stubDecider{}, nil, "secret").ServeHTTP(w, req)
 	if w.Code != http.StatusUnauthorized {
 		t.Errorf("status %d without a token, want 401", w.Code)
 	}

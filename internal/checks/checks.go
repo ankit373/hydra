@@ -20,6 +20,7 @@ import (
 	"github.com/ankit373/hydra/internal/linkcheck"
 	"github.com/ankit373/hydra/internal/oracle"
 	"github.com/ankit373/hydra/internal/trust"
+	"github.com/ankit373/hydra/internal/util"
 	"github.com/ankit373/hydra/internal/workspace"
 )
 
@@ -129,11 +130,20 @@ func ReadLabels(path string) ([]string, error) {
 // Verdict is one check on one answer. Checked false means the check could not
 // run, which is never a pass; Detail then says why.
 type Verdict struct {
-	Source      string
-	Checked     bool
-	Passed      bool
-	Detail      string
-	Unsupported []ground.Claim // ground only: the spans the prompt does not hold
+	Source      string         `json:"source"`
+	Checked     bool           `json:"checked"`
+	Passed      bool           `json:"passed"`
+	Detail      string         `json:"detail"`
+	Unsupported []ground.Claim `json:"unsupported,omitempty"` // ground only: spans the prompt does not hold
+}
+
+// SourcePrompt fences a caller's source the way a dispatch prompt carries
+// context, so ground finds it; "" when there is none.
+func SourcePrompt(source string) string {
+	if source == "" {
+		return ""
+	}
+	return util.WrapUntrusted("SOURCE", source)
 }
 
 // Run parses spec and judges answer with it. The error is a bad spec only.

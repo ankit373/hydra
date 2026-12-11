@@ -118,8 +118,8 @@ type Router interface {
 }
 
 // Handler is the OpenAI-compatible surface: the two endpoints every client
-// touches, plus the two decision endpoints d answers.
-func Handler(r Router, d Decider, token string) http.Handler {
+// touches, the two decision endpoints d answers and POST /v1/check, which c answers.
+func Handler(r Router, d Decider, c Checker, token string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/models", guard(token, func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodGet {
@@ -137,6 +137,7 @@ func Handler(r Router, d Decider, token string) http.Handler {
 	}))
 	mux.HandleFunc("/v1/decisions", guard(token, decisions(d, decisionsShape)))
 	mux.HandleFunc("/v1/systemone", guard(token, decisions(d, systemOneShape)))
+	mux.HandleFunc("/v1/check", guard(token, check(c)))
 	return mux
 }
 
