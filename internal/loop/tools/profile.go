@@ -20,18 +20,18 @@ import (
 
 // byName is every tool a run can ask for.
 var byName = map[string]func(Env) loop.Tool{
-	"run": Run, "read": Read, "edit": Edit, "list": List, "search": Search,
+	"run": Run, "read": Read, "edit": Edit, "list": List, "search": Search, "notes": Notes,
 }
 
-// Profiles name tool sets. ReadOnly reads documents and changes nothing.
+// Profiles name tool sets. ReadOnly reads documents and writes only its notes.
 const (
 	ReadOnly = "read"
 	Code     = "code"
 )
 
 var profiles = map[string][]string{
-	ReadOnly: {"read", "list", "search"},
-	Code:     {"run", "read", "edit"},
+	ReadOnly: {"read", "list", "search", "notes"},
+	Code:     {"run", "read", "edit", "notes"},
 }
 
 // nonCode are the kinds of work that read documents rather than change them.

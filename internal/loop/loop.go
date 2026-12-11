@@ -8,6 +8,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 )
 
 // Tool is one thing the model may call. An error from Call goes back to the
@@ -15,6 +17,12 @@ import (
 type Tool interface {
 	Def() ToolDef
 	Call(ctx context.Context, args json.RawMessage) (string, error)
+}
+
+// Pinner is a tool whose text joins the system turn on every step, such as
+// notes the model keeps. It is never part of the history, so nothing masks it.
+type Pinner interface {
+	Pinned() string
 }
 
 // Stop is why a run ended.
@@ -51,10 +59,14 @@ type Result struct {
 func Run(ctx context.Context, cfg Config, system, task string) (Result, error) {
 	tools := make(map[string]Tool, len(cfg.Tools))
 	defs := make([]ToolDef, 0, len(cfg.Tools))
+	var pinned []Pinner
 	for _, t := range cfg.Tools {
 		d := t.Def()
 		tools[d.Function.Name] = t
 		defs = append(defs, d)
+		if p, ok := t.(Pinner); ok {
+			pinned = append(pinned, p)
+		}
 	}
 	maxSteps := cfg.MaxSteps
 	if maxSteps <= 0 {
@@ -71,7 +83,7 @@ func Run(ctx context.Context, cfg Config, system, task string) (Result, error) {
 			res.Stop = Canceled
 			return res, ctx.Err()
 		}
-		reply, usage, err := cfg.Client.Chat(ctx, res.History, defs)
+		reply, usage, err := cfg.Client.Chat(ctx, withPinned(res.History, pinned), defs)
 		if err != nil {
 			if ctx.Err() != nil {
 				res.Stop = Canceled
@@ -99,6 +111,26 @@ func Run(ctx context.Context, cfg Config, system, task string) (Result, error) {
 	}
 	res.Stop = StepCap
 	return res, nil
+}
+
+// withPinned returns history with each pinner's text added to the system turn,
+// copying only that turn so the history itself stays as the model wrote it.
+func withPinned(history []Message, pinned []Pinner) []Message {
+	var extra strings.Builder
+	for _, p := range pinned {
+		if text := p.Pinned(); text != "" {
+			extra.WriteString("\n\n" + text)
+		}
+	}
+	if extra.Len() == 0 {
+		return history
+	}
+	if len(history) > 0 && history[0].Role == "system" {
+		out := slices.Clone(history)
+		out[0].Content += extra.String()
+		return out
+	}
+	return append([]Message{{Role: "system", Content: strings.TrimPrefix(extra.String(), "\n\n")}}, history...)
 }
 
 func runTool(ctx context.Context, tools map[string]Tool, call ToolCall) string {

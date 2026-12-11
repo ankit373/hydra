@@ -177,3 +177,29 @@ func TestLoop_ImportsOnlyServeClient(t *testing.T) {
 		}
 	}
 }
+
+type pinTool struct {
+	echoTool
+	text string
+}
+
+func (p *pinTool) Pinned() string { return p.text }
+
+func TestLoop_PinnedJoinsSystemTurn(t *testing.T) {
+	for _, system := range []string{"sys", ""} {
+		s := &serveStub{turns: []Message{call("a"), {Role: "assistant", Content: "done"}}}
+		pin := &pinTool{text: "plan: step 1"}
+		res, err := Run(context.Background(), Config{Client: s.start(t), Tools: []Tool{pin}}, system, "task")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, sent := range s.got {
+			if sent[0].Role != "system" || !strings.HasSuffix(sent[0].Content, "plan: step 1") {
+				t.Errorf("system %q, request %d opens with %+v, want the pinned text in the system turn", system, i, sent[0])
+			}
+		}
+		if strings.Contains(res.History[0].Content, "plan") {
+			t.Errorf("the pinned text leaked into the history: %+v", res.History[0])
+		}
+	}
+}

@@ -27,8 +27,8 @@ func toolNames(t *testing.T, env Env, spec string) []string {
 
 func TestReadProfile_HasNoRunOrEdit(t *testing.T) {
 	got := strings.Join(toolNames(t, testEnv(t), ReadOnly), ",")
-	if got != "read,list,search" {
-		t.Errorf("read profile = %s, want read,list,search and nothing that runs or writes", got)
+	if got != "read,list,search,notes" {
+		t.Errorf("read profile = %s, want read,list,search,notes and nothing that runs or edits", got)
 	}
 	if got := strings.Join(toolNames(t, testEnv(t), "run, edit"), ","); got != "run,edit" {
 		t.Errorf("named tools = %s", got)
