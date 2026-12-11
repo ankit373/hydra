@@ -203,3 +203,45 @@ func TestLoop_PinnedJoinsSystemTurn(t *testing.T) {
 		}
 	}
 }
+
+func TestLoop_StallNotice(t *testing.T) {
+	s := &serveStub{turns: []Message{call("a")}}
+	var steps []Step
+	cfg := Config{Client: s.start(t), Tools: []Tool{&echoTool{}}, MaxSteps: 5, OnStep: func(st Step) { steps = append(steps, st) }}
+	res, err := Run(context.Background(), cfg, "", "task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	notices := 0
+	for _, m := range res.History {
+		if m.Content == StallNotice {
+			notices++
+		}
+	}
+	if notices != 1 {
+		t.Errorf("%d stall notices over 5 identical calls, want exactly one", notices)
+	}
+	if last := s.got[3]; last[len(last)-1].Content != StallNotice {
+		t.Errorf("the fourth request should end with the notice, ends with %+v", last[len(last)-1])
+	}
+	if len(steps) != 5 || steps[0].ResultBytes != len("echo a") || len(steps[0].Calls) != 1 {
+		t.Errorf("steps = %+v", steps)
+	}
+}
+
+func TestLoop_CompactSavedBytes(t *testing.T) {
+	s := &serveStub{turns: []Message{call("a"), call("b"), {Role: "assistant", Content: "done"}}}
+	var steps []Step
+	drop := func(h []Message) []Message { return h[:1] }
+	cfg := Config{Client: s.start(t), Tools: []Tool{&echoTool{}}, Compact: drop, OnStep: func(st Step) { steps = append(steps, st) }}
+	res, err := Run(context.Background(), cfg, "", "a long task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.got[1]) != 1 || len(res.History) != 6 {
+		t.Errorf("sent %d turns, history %d; want the request cut and the history whole", len(s.got[1]), len(res.History))
+	}
+	if len(steps) != 2 || steps[0].SavedBytes != 0 || steps[1].SavedBytes != len("echo a") {
+		t.Errorf("steps = %+v, want the second to have saved the first result", steps)
+	}
+}
