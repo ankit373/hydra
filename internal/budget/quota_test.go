@@ -55,6 +55,15 @@ func TestParseState_NonNumericHistoryIsNoHistory(t *testing.T) {
 	}
 }
 
+// After /compact the orchestrator writes 20 before any sync trims the history,
+// and the old session's climb to 75 must not govern the new one (#1326).
+func TestParseState_LevelBelowHistoryDropsIt(t *testing.T) {
+	qs := ParseState([]byte(`{"claude_pct":20,"claude_pct_history":[55,65,75]}`)).Quotas
+	if len(qs) != 1 || qs[0].History != nil || qs[0].Mode() != ModeNormal {
+		t.Errorf("got %+v, want no history and mode normal", qs)
+	}
+}
+
 // Nothing writes the quotas key at checkpoint A; reading it safely needs
 // validation and timestamps, which is #1326 (E2). Until then it is ignored.
 func TestParseState_IgnoresTheQuotasKey(t *testing.T) {

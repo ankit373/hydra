@@ -45,6 +45,7 @@ import (
 	"github.com/ankit373/hydra/internal/signals"
 	"github.com/ankit373/hydra/internal/sketch"
 	"github.com/ankit373/hydra/internal/trust"
+	"github.com/ankit373/hydra/internal/util"
 	"github.com/ankit373/hydra/registry"
 )
 
@@ -2073,6 +2074,14 @@ func (d *Dispatcher) syncStateJSON(r *Result) {
 	stateDir := filepath.Join(config.Dir(), "logs")
 	statePath := filepath.Join(stateDir, "state.json")
 
+	// stateMu covers this process only; the file lock covers another hyctl.
+	_ = os.MkdirAll(stateDir, 0o700)
+	lock, err := util.Lock(util.LockPath(statePath))
+	if err != nil {
+		return
+	}
+	defer lock.Unlock()
+
 	existing := map[string]any{}
 	if raw, err := os.ReadFile(statePath); err == nil {
 		_ = json.Unmarshal(raw, &existing)
@@ -2114,12 +2123,19 @@ func (d *Dispatcher) syncStateJSON(r *Result) {
 		return
 	}
 
-	_ = os.MkdirAll(stateDir, 0o700)
-	tmp := statePath + ".tmp"
-	if err := os.WriteFile(tmp, updated, 0o600); err != nil {
+	// A unique name, so a jq writer's state.json.tmp is never written over.
+	tmp, err := os.CreateTemp(stateDir, "state.json.*.tmp")
+	if err != nil {
 		return
 	}
-	_ = os.Rename(tmp, statePath)
+	_, werr := tmp.Write(updated)
+	if cerr := tmp.Close(); werr != nil || cerr != nil {
+		_ = os.Remove(tmp.Name())
+		return
+	}
+	if os.Rename(tmp.Name(), statePath) != nil {
+		_ = os.Remove(tmp.Name())
+	}
 }
 
 // firstPick is the head the router chose first, the probability it chose it

@@ -5,6 +5,7 @@ package budget
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"testing"
 )
@@ -164,6 +165,14 @@ func TestAppendPctHistory(t *testing.T) {
 	}
 	if len(h) != 5 || h[0] != 16 || h[4] != 20 {
 		t.Errorf("bounding failed: %v", h)
+	}
+}
+
+// The level only climbs within a session; a drop is /compact or a new session,
+// and keeping the old points would read as a large negative step (#1326).
+func TestAppendPctHistory_DropStartsANewSeries(t *testing.T) {
+	if h := AppendPctHistory([]int{50, 60, 70}, 20, 12); !reflect.DeepEqual(h, []int{20}) {
+		t.Errorf("70 then 20 gave %v, want a fresh series [20]", h)
 	}
 }
 
