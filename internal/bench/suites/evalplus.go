@@ -49,9 +49,11 @@ type evalplusTask struct {
 }
 
 // evalplus is one EvalPlus dataset. Grade runs the base and plus inputs, as EvalPlus
-// scores "plus"; BaseTests runs the original tests alone, the cheap check.
+// scores "plus"; BaseTests runs the original tests alone, the cheap check. mbpp marks
+// MBPP+, whose prompt is a docstring and whose inputs and oracles need EvalPlus's MBPP rules.
 type evalplus struct {
 	name, file string
+	mbpp       bool
 	deadline   time.Duration
 	tasks      map[string]evalplusTask
 }
@@ -72,7 +74,11 @@ func (s *evalplus) Rows(ds bench.Dataset, dataDir string) ([]bench.Row, error) {
 	if err != nil {
 		return nil, fmt.Errorf("suites: %s %s: %w", s.name, s.file, err)
 	}
-	dec := json.NewDecoder(zr)
+	data, err := io.ReadAll(zr)
+	if err != nil {
+		return nil, fmt.Errorf("suites: %s %s: %w", s.name, s.file, err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(finite(data)))
 	tasks := map[string]evalplusTask{}
 	var rows []bench.Row
 	for {
@@ -95,15 +101,50 @@ func (s *evalplus) Rows(ds bench.Dataset, dataDir string) ([]bench.Row, error) {
 	return rows, nil
 }
 
-// Prompt is the function stub as given, asking for the whole function back.
+var infinity = []byte("Infinity")
+
+// finite rewrites the bare Infinity that Python's json writes (MBPP+ task 404) as 1e999,
+// which Go's decoder takes as a number and Python's reads back as inf.
+func finite(b []byte) []byte {
+	out := make([]byte, 0, len(b))
+	inString, escaped := false, false
+	for i := 0; i < len(b); i++ {
+		c := b[i]
+		switch {
+		case inString && escaped:
+			escaped = false
+		case inString && c == '\\':
+			escaped = true
+		case c == '"':
+			inString = !inString
+		case !inString && bytes.HasPrefix(b[i:], infinity):
+			out = append(out, "1e999"...)
+			i += len(infinity) - 1
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// Prompt is the stub or task as given, asking for the whole function back. An MBPP+
+// task is a docstring with one example, so the function is asked for by name.
 func (s *evalplus) Prompt(it bench.Item) (executor.Request, error) {
 	stub, err := it.Text()
 	if err != nil {
 		return executor.Request{}, err
 	}
+	system := "Complete the Python function."
+	if s.mbpp {
+		entry, err := it.Label()
+		if err != nil {
+			return executor.Request{}, err
+		}
+		system = "Write the Python function " + entry + " that the task describes."
+	}
 	zero := 0.0
 	return executor.Request{
-		System: "Complete the Python function. Answer with the whole function, its imports and " +
+		System: system + " Answer with the whole function, its imports and " +
 			"signature included, in one ```python code block.",
 		Prompt:      stub,
 		Temperature: &zero,
@@ -139,9 +180,13 @@ func (s *evalplus) run(ctx context.Context, it bench.Item, answer string, plus b
 		return bench.Grade{}, err
 	}
 	defer os.RemoveAll(dir)
+	reference := t.Prompt + t.Canonical
+	if s.mbpp {
+		reference = t.Canonical
+	}
 	job, err := json.Marshal(map[string]any{
-		"code": solution(answer, t), "reference": t.Prompt + t.Canonical, "entry_point": t.EntryPoint,
-		"atol": t.Atol, "base": t.Base, "plus": t.Plus, "use_plus": plus,
+		"code": solution(answer, t), "reference": reference, "entry_point": t.EntryPoint, "task_id": it.ID,
+		"mbpp": s.mbpp, "atol": t.Atol, "base": t.Base, "plus": t.Plus, "use_plus": plus,
 	})
 	if err != nil {
 		return bench.Grade{}, err
