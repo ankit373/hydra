@@ -142,6 +142,10 @@ internal/loop/          ← The thin agent loop (#1892): history, tool calls thr
                           an answer with no tool call, a step cap, a cost cap read from serve's `usage.cost`, or
                           a cancelled context. Imports only the standard library and reaches the router through
                           `hyctl serve` (`Client`), so it can move to its own repo.
+internal/loop/tools/    ← The loop's tools; may import hydra. `run`: a shell command in the task directory, asked of the
+                          ledger first (deny or ask refuses with the rule), `sandbox.Confine` + `WithLimits`, a timeout.
+                          `read`: a file through `os.Root`, so nothing outside the directory. Every result keeps its
+                          first and last half within `Env.Cap` (8 KB) and says how many bytes were cut.
 internal/decide/        ← Routes one decision: the first source answers alone when it clears the
                           target, otherwise the SPRT asks on. Logs a `KindDecision` span per answer.
                           `Cascade` is the chat path's twin: a served class's answer is checked by its
