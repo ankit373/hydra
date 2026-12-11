@@ -142,6 +142,18 @@ name = "HumanEvalPlus.jsonl.gz"
 url = "https://github.com/evalplus/humanevalplus_release/releases/download/v0.1.10/HumanEvalPlus.jsonl.gz"
 sha256 = "272720b90ac375502c8ed23cd791c2a93dfb22a911641a494da74a426c09f101"
 
+# A release asset, like HumanEval+. Here it matches the file committed at the tag.
+[mbppplus]
+public_since = 2021
+revision = "evalplus/mbppplus_release@v0.2.0 (64fc4195b858a17cdfdb3324f0baf37939144e14)"
+licence = "Apache-2.0"
+licence_verified = "https://github.com/evalplus/mbppplus_release/blob/64fc4195b858a17cdfdb3324f0baf37939144e14/LICENSE, 2026-12-11"
+
+[[mbppplus.file]]
+name = "MbppPlus.jsonl.gz"
+url = "https://github.com/evalplus/mbppplus_release/releases/download/v0.2.0/MbppPlus.jsonl.gz"
+sha256 = "af43697e8791c4c149bdfd6b489d8b5412507551ac20e28a439f650b8225db63"
+
 [snips]
 public_since = 2017
 revision = "sonos/nlu-benchmark@b86ac7f1577868c42158d0dec77db50956046696"

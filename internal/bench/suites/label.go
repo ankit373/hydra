@@ -30,6 +30,9 @@ func Registry() map[string]func() bench.Suite {
 		"humanevalplus": func() bench.Suite {
 			return &evalplus{name: "humanevalplus", file: "HumanEvalPlus.jsonl.gz", deadline: evalplusDeadline}
 		},
+		"mbppplus": func() bench.Suite {
+			return &evalplus{name: "mbppplus", file: "MbppPlus.jsonl.gz", mbpp: true, deadline: evalplusDeadline}
+		},
 		"snips":      func() bench.Suite { return &snips{} },
 		"faithbench": func() bench.Suite { return &faithbench{} },
 	}
