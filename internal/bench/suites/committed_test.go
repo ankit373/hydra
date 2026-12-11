@@ -35,6 +35,7 @@ func TestCommittedSplits_CountsAndRanks(t *testing.T) {
 		"clinc150":      {23700, 9},
 		"gsm8k":         {1319, 0},
 		"humanevalplus": {164, 0},
+		"mbppplus":      {378, 0},
 		"snips":         {700, 0},
 	} {
 		rows := committedSplits(t, suite)
@@ -125,6 +126,14 @@ func TestCommittedSplits_GoldenIDs(t *testing.T) {
 			{"HumanEval/99", bench.SplitTest, 3741250572565018553},
 			{"HumanEval/132", bench.SplitTest, 833649430340342743},
 		},
+		// Mbpp/104 and /569 are one task twice, so they share a split.
+		"mbppplus": {
+			{"Mbpp/2", bench.SplitCalibration, 7715073935266366679},
+			{"Mbpp/104", bench.SplitTest, 12270513255081554477},
+			{"Mbpp/404", bench.SplitTest, 14406892474312990512},
+			{"Mbpp/569", bench.SplitTest, 11432756662793165905},
+			{"Mbpp/600", bench.SplitCalibration, 4404982550066409399},
+		},
 		// GetWeather/038 and /091 are one utterance twice, so they share a split.
 		"snips": {
 			{"AddToPlaylist/000", bench.SplitTest, 6877933496308745925},
@@ -160,7 +169,7 @@ func TestCommittedSmokeIDs_AreTheFirstTestItemsByRank(t *testing.T) {
 		t.Fatal(err)
 	}
 	var want strings.Builder
-	for _, suite := range []string{"banking77", "clinc150", "gsm8k", "humanevalplus", "snips"} {
+	for _, suite := range []string{"banking77", "clinc150", "gsm8k", "humanevalplus", "mbppplus", "snips"} {
 		for _, it := range bench.FirstByRank(SplitItems(committedSplits(t, suite)), bench.SplitTest, SmokeTestItems) {
 			want.WriteString(suite + "\t" + it.ID + "\n")
 		}
@@ -177,7 +186,8 @@ func TestCommittedLock_PinsWhatTheLoadersRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string][]string{"banking77": {"categories.json", "train.csv", "test.csv"}, "clinc150": {"data_full.json"},
-		"gsm8k": {"test.jsonl"}, "humanevalplus": {"HumanEvalPlus.jsonl.gz"}, "snips": snipsFiles(), "faithbench": faithFiles()}
+		"gsm8k": {"test.jsonl"}, "humanevalplus": {"HumanEvalPlus.jsonl.gz"},
+		"mbppplus": {"MbppPlus.jsonl.gz"}, "snips": snipsFiles(), "faithbench": faithFiles()}
 	if len(lock) != len(Registry()) {
 		t.Fatalf("lock pins %v, registry has %d suites", bench.Names(lock), len(Registry()))
 	}

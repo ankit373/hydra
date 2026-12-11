@@ -88,3 +88,25 @@ func TestEvalPlus_NoVerdictIsAnErrorNotAFail(t *testing.T) {
 		t.Errorf("no python3 gave %+v, %v", g, err)
 	}
 }
+
+// Each answer is graded as EvalPlus 0.3.1 grades it: inputs it stores as lists reach
+// the function as tuples, Mbpp/2 compares as sets, and Infinity reads as a float.
+func TestEvalPlus_MbppGradesLikeEvalPlus(t *testing.T) {
+	s, items := loadMbpp(t)
+	for _, c := range []struct {
+		name, id, answer string
+		pass             bool
+	}{
+		{"tuple input", "Mbpp/116", "def tuple_to_int(nums):\n    assert isinstance(nums, tuple)\n    return int(''.join(map(str, nums)))\n", true},
+		{"wrong on plus", "Mbpp/116", "def tuple_to_int(nums):\n    return int(''.join(map(str, nums))) if nums[-1] else 0\n", false},
+		{"set order", "Mbpp/2", "```python\ndef similar_elements(a, b):\n    return tuple(sorted(set(a) & set(b), reverse=True))\n```", true},
+		{"set wrong", "Mbpp/2", "def similar_elements(a, b):\n    return tuple(set(a) | set(b))\n", false},
+		{"infinity", "Mbpp/404", "def minimum(a, b):\n    return a if a <= b else b\n", true},
+		{"infinity wrong", "Mbpp/404", "def minimum(a, b):\n    return max(a, b) if abs(a) == float('inf') else min(a, b)\n", false},
+	} {
+		g, err := s.Grade(t.Context(), items[c.id], c.answer)
+		if err != nil || g.Passed != c.pass || g.Timeout {
+			t.Errorf("%s: got %+v, %v; want passed=%v", c.name, g, err, c.pass)
+		}
+	}
+}
