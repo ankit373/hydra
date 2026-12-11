@@ -58,3 +58,20 @@ func TestReleaseSize_IsTheOneDefinition(t *testing.T) {
 		}
 	}
 }
+
+// RC tags are lightweight, so creatordate is the commit's date and an RC cut
+// from an old commit starts its soak already aged (#1441).
+func TestReleaseGates_SoakRunsFromRCPublishTime(t *testing.T) {
+	body := workflowFile(t, "ci.yml")
+	_, step, ok := strings.Cut(body, "- name: Check the RC soak")
+	if !ok {
+		t.Fatal("ci.yml has no \"Check the RC soak\" step; this test no longer checks what it thinks")
+	}
+	step, _, _ = strings.Cut(step, "\n      - ")
+	if strings.Contains(step, "creatordate") {
+		t.Error("the RC soak reads the tag's creatordate, which is its commit's date")
+	}
+	if !strings.Contains(step, "publishedAt") {
+		t.Error("the RC soak does not read the RC release's publishedAt")
+	}
+}
