@@ -11,11 +11,13 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ankit373/hydra/internal/budget"
 	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/provider"
 	"github.com/ankit373/hydra/internal/testutil"
+	"github.com/ankit373/hydra/internal/util"
 )
 
 // The governor's whole purpose is to downgrade before the orchestrator runs
@@ -107,7 +109,7 @@ func TestQuotaMode_EmergencyStillForcesLocal(t *testing.T) {
 }
 
 // In-process only: goroutines sharing stateMu must never write back a stale
-// read and roll the level back. Another process (jq, a second hyctl) is not covered.
+// read and roll the level back. A second hyctl is covered by the file lock; jq is not.
 func TestSyncStateJSON_InProcessSyncsNeverRollTheLevelBack(t *testing.T) {
 	testutil.NewSandbox(t)
 	writeStatePct(t, 10, nil)
@@ -149,6 +151,58 @@ func TestSyncStateJSON_InProcessSyncsNeverRollTheLevelBack(t *testing.T) {
 	if state["claude_pct"] != float64(last) || len(hist) == 0 || hist[len(hist)-1] != float64(last) {
 		t.Errorf("after %d concurrent syncs the last level written was %d, but state.json holds "+
 			"claude_pct=%v with history %v", writes, last, state["claude_pct"], hist)
+	}
+}
+
+// Another hyctl holds the lock: the sync must wait for it and then build on what
+// that process wrote, not on what it read before (#1326).
+func TestSyncStateJSON_WaitsForAnotherProcessesLock(t *testing.T) {
+	testutil.NewSandbox(t)
+	writeStatePct(t, 10, nil)
+	path := filepath.Join(config.Dir(), "logs", "state.json")
+	lock, err := util.Lock(util.LockPath(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		(&Dispatcher{}).syncStateJSON(&Result{Head: provider.Head{ID: "h"}})
+	}()
+	select {
+	case <-done:
+		lock.Unlock()
+		t.Fatal("syncStateJSON wrote state.json while another process held its lock")
+	case <-time.After(300 * time.Millisecond):
+	}
+	writeStatePct(t, 42, nil)
+	if err := lock.Unlock(); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+
+	if state := readState(t); state["claude_pct"] != float64(42) {
+		t.Errorf("claude_pct = %v after the sync, want the 42 written under the lock", state["claude_pct"])
+	}
+}
+
+// A jq writer's state.json.tmp is its own; the sync must not write over it.
+func TestSyncStateJSON_LeavesAnotherWritersTempFile(t *testing.T) {
+	testutil.NewSandbox(t)
+	writeStatePct(t, 10, nil)
+	theirs := filepath.Join(config.Dir(), "logs", "state.json.tmp")
+	if err := os.WriteFile(theirs, []byte(`{"claude_pct":33}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	(&Dispatcher{}).syncStateJSON(&Result{Head: provider.Head{ID: "h"}})
+
+	if got, err := os.ReadFile(theirs); err != nil || string(got) != `{"claude_pct":33}` {
+		t.Errorf("state.json.tmp = %q, %v; want the other writer's bytes untouched", got, err)
+	}
+	if state := readState(t); state["last_status"] != "ok" {
+		t.Errorf("the sync did not land: %v", state)
 	}
 }
 

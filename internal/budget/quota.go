@@ -81,16 +81,21 @@ func ParseState(raw []byte) State {
 }
 
 // legacySessionQuota derives SessionClaudeCode from claude_pct and its history
-// on every read, so the next `jq` write needs no migration step.
+// on every read, so the next `jq` write needs no migration step. A level below
+// the history's last point means that history is a previous session's.
 func legacySessionQuota(pct, history any) (Quota, bool) {
 	level, ok := legacyLevel(pct)
 	if !ok {
 		return Quota{}, false
 	}
+	hist := parseHistory(history)
+	if newSession(hist, level) {
+		hist = nil
+	}
 	return Quota{
 		Scope:       SessionClaudeCode,
 		ContextFrac: float64(level) / 100,
-		History:     parseHistory(history),
+		History:     hist,
 	}, true
 }
 
