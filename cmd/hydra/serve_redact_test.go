@@ -25,7 +25,7 @@ func TestServe_RedactHeaderEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(d.Close)
-	h := serve.Handler(serveRouter{d: d, objective: rank.Cost}, nil, "")
+	h := serve.Handler(serveRouter{d: d, objective: rank.Cost}, nil, nil, "")
 
 	body := `{"model":"hydra","messages":[{"role":"user","content":"reply to sam.lee@example.com"}]}`
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
