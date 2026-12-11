@@ -309,7 +309,7 @@ func (e *editRun) apply(ctx context.Context, r *dispatch.Result) (*Result, strin
 	}
 
 	// ── Atomic write ──────────────────────────────────────────────────────────
-	if err := atomicWrite(req.File, newContent+"\n"); err != nil {
+	if err := AtomicWrite(req.File, newContent+"\n"); err != nil {
 		return fail("write_failed: "+err.Error(), nil, false), "", nil
 	}
 
@@ -318,16 +318,8 @@ func (e *editRun) apply(ctx context.Context, r *dispatch.Result) (*Result, strin
 	// reported as "passed".
 	var validatorPassed *bool
 	if req.Validate {
-		ext := fileExt(req.File)
-		vtmpl := e.reg.ValidatorFor(ext)
-
-		// TypeScript fallback: use workspace-local tsc
-		if vtmpl == "" && (ext == "ts" || ext == "tsx") && gitRoot != "" {
-			vtmpl = tscTemplate(gitRoot)
-		}
-
-		if vtmpl != "" {
-			vout, vrc, verr := runValidatorCmd(ctx, vtmpl, req.File, e.reg.ValidatorEnv())
+		if vtmpl := ValidatorFor(e.reg, req.File, gitRoot); vtmpl != "" {
+			vout, vrc, verr := RunValidator(ctx, vtmpl, req.File, e.reg.ValidatorEnv())
 			if errors.Is(verr, ErrValidatorUnavailable) {
 				// Not the head's fault and not a verdict, so nothing is
 				// recorded: validatorPassed stays nil and says so.
@@ -581,7 +573,7 @@ func ResolveLink(path string) string {
 	return target
 }
 
-// atomicWrite replaces path's contents via a temp file and a rename, so a
+// AtomicWrite replaces path's contents via a temp file and a rename, so a
 // crash mid-write can never leave a half-written source file on disk.
 //
 // It preserves the existing file's permissions. os.CreateTemp creates at 0600,
@@ -593,7 +585,7 @@ func ResolveLink(path string) string {
 // On Windows a FileMode only toggles the read-only attribute, so the Chmod is
 // close to a no-op there; that is the platform's behaviour, not a bug here
 // (same caveat as #273).
-func atomicWrite(path, content string) error {
+func AtomicWrite(path, content string) error {
 	mode := os.FileMode(0o644) // a new file: the usual default
 	if info, err := os.Stat(path); err == nil {
 		mode = info.Mode().Perm()
@@ -756,12 +748,12 @@ func Rollback(file, origContent string, origExisted bool) {
 	_ = os.WriteFile(file, []byte(origContent), mode)
 }
 
-// runValidatorCmd executes a validator template safely.
+// RunValidator executes a validator template safely.
 // Splits around {file} so paths containing spaces are never fragmented by Fields.
 // A non-nil error means the run was cancelled, which is not an exit code: a
 // killed validator exits non-zero exactly like a failing one. env names the
 // extra variables it may see, on top of sandbox.ValidatorEnv's default set.
-func runValidatorCmd(ctx context.Context, vtmpl, file string, env []string) (output string, exitCode int, err error) {
+func RunValidator(ctx context.Context, vtmpl, file string, env []string) (output string, exitCode int, err error) {
 	var parts []string
 	if idx := strings.Index(vtmpl, "{file}"); idx >= 0 {
 		parts = append(strings.Fields(vtmpl[:idx]), file)
@@ -788,6 +780,17 @@ func runValidatorCmd(ctx context.Context, vtmpl, file string, env []string) (out
 		return string(out), 0, fmt.Errorf("%w: %w", ErrValidatorUnavailable, runErr)
 	}
 	return string(out), 0, nil
+}
+
+// ValidatorFor is the check `hyctl edit` runs on file: the workspace's
+// template for its extension, else the repo's own tsc for TypeScript.
+func ValidatorFor(reg *workspace.Registry, file, gitRoot string) string {
+	ext := fileExt(file)
+	vtmpl := reg.ValidatorFor(ext)
+	if vtmpl == "" && (ext == "ts" || ext == "tsx") && gitRoot != "" {
+		vtmpl = tscTemplate(gitRoot)
+	}
+	return vtmpl
 }
 
 func tscTemplate(gitRoot string) string {

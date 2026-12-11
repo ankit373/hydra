@@ -146,6 +146,9 @@ internal/loop/tools/    ← The loop's tools; may import hydra. `run`: a shell c
                           ledger first (deny or ask refuses with the rule), `sandbox.Confine` + `WithLimits`, a timeout.
                           `read`: a file through `os.Root`, so nothing outside the directory. Every result keeps its
                           first and last half within `Env.Cap` (8 KB) and says how many bytes were cut.
+                          `edit`: old text must match exactly once (else the count), written with `editor.AtomicWrite`,
+                          checked by `editor.ValidatorFor` (the check `hyctl edit` runs), rolled back with the check's
+                          output on a fail, and only a kept edit goes to `runlog.LogEdit`.
 internal/decide/        ← Routes one decision: the first source answers alone when it clears the
                           target, otherwise the SPRT asks on. Logs a `KindDecision` span per answer.
                           `Cascade` is the chat path's twin: a served class's answer is checked by its
