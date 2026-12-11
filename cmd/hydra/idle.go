@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -240,7 +241,7 @@ func cmdIdleReplay() *cobra.Command {
 				return fmt.Errorf("%s is not a local model; a replay never calls a paid one", head.ID)
 			}
 			if !jsonOut {
-				fmt.Fprintf(stdout, "model %s (%s), digest %s; local only, no paid calls\n\n", head.ID, head.Name, orUnknown(head.Meta["model_digest"]))
+				fmt.Fprintf(stdout, "model %s (%s), digest %s; local only, no paid calls\n\n", head.ID, head.Name, cmp.Or(head.Meta["model_digest"], "not reported"))
 			}
 			rows, err := idle.Replay(ctx, idleHead{head: head, ask: dispatch.HeadAsk(head, idleMaxTokens)}, fixtures, idle.ReplayConfig{})
 			if err != nil {
@@ -256,11 +257,4 @@ func cmdIdleReplay() *cobra.Command {
 	cmd.Flags().StringVar(&headID, "head", "", "the local model to use (default: the first routable local one)")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "one JSON object with every row")
 	return cmd
-}
-
-func orUnknown(s string) string {
-	if s == "" {
-		return "not reported"
-	}
-	return s
 }
