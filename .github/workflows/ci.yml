@@ -798,14 +798,18 @@ jobs:
             exit 0
           fi
 
-          rc=$(git for-each-ref --sort=-creatordate --count=1 \
-                 --format='%(refname:short) %(creatordate:unix)' "refs/tags/$next-rc.*")
+          # Soak runs from the RC's publish time. A lightweight tag carries the date
+          # of its commit, so an RC cut from an old commit looked aged (#1441).
+          releases=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 \
+                       --json tagName,publishedAt,isDraft \
+                       -q '.[] | select(.isDraft | not) | "\(.publishedAt) \(.tagName)"')
+          rc=$(grep -F " $next-rc." <<<"$releases" | sort -r | head -n 1 || true)
           if [ -z "$rc" ]; then
             echo "::error::$next is $SIZE and has no RC. Cut one with: gh workflow run rc.yml -f sha=<sha>. Or label the PR release:urgent and re-run this check."
             exit 1
           fi
-          rc_tag=${rc% *}
-          age_hours=$(( ($(date +%s) - ${rc#* }) / 3600 ))
+          rc_tag=${rc#* }
+          age_hours=$(( ($(date +%s) - $(date -d "${rc% *}" +%s)) / 3600 ))
           if [ "$age_hours" -lt "$need_hours" ]; then
             echo "::error::$rc_tag is ${age_hours}h old; a $SIZE release needs ${need_hours}h."
             exit 1
