@@ -2,7 +2,7 @@ module github.com/ankit373/hydra
 
 go 1.26.0
 
-toolchain go1.26.11
+toolchain go1.26.12
 
 require (
 	charm.land/bubbletea/v2 v2.1.1
