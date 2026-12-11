@@ -139,7 +139,7 @@ func TestRead_Capped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(out, "START") || !strings.HasSuffix(out, "END") || !strings.Contains(out, "bytes cut") {
+	if !strings.Contains(out, "\nSTART") || !strings.Contains(out, "END\n") || !strings.Contains(out, "bytes cut") {
 		t.Errorf("want the first and last parts with the cut counted, got %q", out)
 	}
 }

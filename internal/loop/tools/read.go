@@ -11,12 +11,13 @@ import (
 	"os"
 
 	"github.com/ankit373/hydra/internal/loop"
+	"github.com/ankit373/hydra/internal/util"
 )
 
 type readTool struct{ env Env }
 
-// Read is a file inside the task directory. os.Root refuses a path, or a
-// symlink, that resolves outside it.
+// Read is a file inside the task directory, fenced as untrusted. os.Root
+// refuses a path, or a symlink, that resolves outside it.
 func Read(env Env) loop.Tool { return readTool{env} }
 
 func (readTool) Def() loop.ToolDef {
@@ -49,11 +50,11 @@ func (t readTool) Call(_ context.Context, args json.RawMessage) (string, error) 
 		if _, err := f.ReadAt(tail, info.Size()-int64(len(tail))); err != nil {
 			return "", err
 		}
-		return joinCut(head, tail, int(info.Size())-limit), nil
+		return util.WrapUntrusted("file "+a.Path, joinCut(head, tail, int(info.Size())-limit)), nil
 	}
 	out := newClip(limit)
 	if _, err := io.Copy(out, f); err != nil {
 		return "", err
 	}
-	return out.String(), nil
+	return util.WrapUntrusted("file "+a.Path, out.String()), nil
 }
