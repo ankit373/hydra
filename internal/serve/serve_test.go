@@ -131,6 +131,22 @@ func post(t *testing.T, r Router, token, auth, body string) *httptest.ResponseRe
 
 const oneTurn = `{"model":"hydra","messages":[{"role":"user","content":"hi"}]}`
 
+// A caller's loop stops on spend, so the usage block must carry what was paid.
+func TestChat_UsageCarriesCost(t *testing.T) {
+	w := post(t, &stubRouter{answer: Answer{Output: "x", CostUSD: 0.25}}, "", "", oneTurn)
+	var out struct {
+		Usage struct {
+			Cost float64 `json:"cost"`
+		} `json:"usage"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Usage.Cost != 0.25 {
+		t.Errorf("usage.cost = %v, want 0.25: %s", out.Usage.Cost, w.Body)
+	}
+}
+
 // An agent loop sends its tool definitions and reads back structured calls.
 // Anything lost in between is a loop that never terminates.
 func TestChat_ToolsGoDownAndCallsComeBack(t *testing.T) {

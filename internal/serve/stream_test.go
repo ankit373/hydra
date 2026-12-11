@@ -198,7 +198,7 @@ func TestStream_DoesNotRepeatWhatItAlreadyStreamed(t *testing.T) {
 }
 
 func TestStream_UsageOnlyWhenTheClientAsks(t *testing.T) {
-	answer := Answer{Output: "x", InputTokens: 31, OutputTokens: 64}
+	answer := Answer{Output: "x", InputTokens: 31, OutputTokens: 64, CostUSD: 0.5}
 
 	w := stream(t, &stubRouter{answer: answer}, streamTurn)
 	if strings.Contains(w.Body.String(), "usage") {
@@ -216,6 +216,9 @@ func TestStream_UsageOnlyWhenTheClientAsks(t *testing.T) {
 	}
 	if usage["total_tokens"] != float64(95) {
 		t.Errorf("total_tokens = %v, want 95", usage["total_tokens"])
+	}
+	if usage["cost"] != 0.5 {
+		t.Errorf("cost = %v, want 0.5", usage["cost"])
 	}
 	if choices, _ := last["choices"].([]any); len(choices) != 0 {
 		t.Errorf("the usage chunk must carry an empty choices array, got %v", choices)

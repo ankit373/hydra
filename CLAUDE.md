@@ -137,6 +137,11 @@ internal/serve/         ← OpenAI-compatible endpoint in front of the router, s
                           `POST /v1/decisions` and `/v1/systemone`, each answered in its own shape.
                           `X-Hydra-Check` names a request's checks; the verdict comes back passed,
                           failed or not_checked in `X-Hydra-Check-Result` (stream: final chunk) (#1889).
+                          `usage.cost` is the USD paid for the answer, escalations included (#1912).
+internal/loop/          ← The thin agent loop (#1892): history, tool calls through a `Tool` interface, stops on
+                          an answer with no tool call, a step cap, a cost cap read from serve's `usage.cost`, or
+                          a cancelled context. Imports only the standard library and reaches the router through
+                          `hyctl serve` (`Client`), so it can move to its own repo.
 internal/decide/        ← Routes one decision: the first source answers alone when it clears the
                           target, otherwise the SPRT asks on. Logs a `KindDecision` span per answer.
                           `Cascade` is the chat path's twin: a served class's answer is checked by its
