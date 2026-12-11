@@ -131,12 +131,12 @@ func (s *Server) handle(ctx context.Context, raw []byte) (response, bool) {
 	}
 	switch m.Method {
 	case "server/discover":
-		return s.result(m.ID, map[string]any{"supportedVersions": []string{Modern}, "capabilities": capabilities(),
-			"instructions": instructions}), true
+		return s.result(m.ID, cacheable(map[string]any{"supportedVersions": []string{Modern}, "capabilities": capabilities(),
+			"instructions": instructions})), true
 	case "ping":
 		return s.result(m.ID, map[string]any{}), true
 	case "tools/list":
-		return s.result(m.ID, map[string]any{"tools": []any{tool()}}), true
+		return s.result(m.ID, cacheable(map[string]any{"tools": []any{tool()}})), true
 	case "tools/call":
 		if p.Name != ToolName {
 			return errorReply(m.ID, codeInvalidParams, "unknown tool: "+p.Name), true
@@ -208,6 +208,13 @@ func (s *Server) result(id json.RawMessage, r map[string]any) response {
 		r["_meta"] = map[string]any{metaPrefix + "serverInfo": s.info()}
 	}
 	return response{JSONRPC: "2.0", ID: id, Result: r}
+}
+
+// cacheable adds the fields 2026-07-28 requires on a CacheableResult. Nothing here
+// changes while the process runs, and nothing is per user.
+func cacheable(r map[string]any) map[string]any {
+	r["ttlMs"], r["cacheScope"] = 3600000, "public"
+	return r
 }
 
 func (s *Server) info() implementation { return implementation{Name: "hydra", Version: s.Version} }

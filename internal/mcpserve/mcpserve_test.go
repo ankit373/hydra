@@ -150,3 +150,20 @@ func TestMCPServe_ModernNeedsMeta(t *testing.T) {
 		t.Errorf("discover = %s, want the modern revision", r[2].Result)
 	}
 }
+
+// DiscoverResult and ListToolsResult extend CacheableResult, whose two fields are
+// required; Codex's client refuses a discover reply without them.
+func TestMCPServe_CacheableResults(t *testing.T) {
+	r := exchange(t,
+		`{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{`+metaJSON+`}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{`+metaJSON+`}}`)
+	for i, x := range r {
+		var c struct {
+			TTL   *int   `json:"ttlMs"`
+			Scope string `json:"cacheScope"`
+		}
+		if err := json.Unmarshal(x.Result, &c); err != nil || c.TTL == nil || c.Scope != "public" {
+			t.Errorf("reply %d = %s, want ttlMs and cacheScope", i+1, x.Result)
+		}
+	}
+}
