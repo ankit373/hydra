@@ -132,6 +132,10 @@ const (
 	// KindIdleUsed is a served request that was sent a pack in place of the turns it covers.
 	KindIdleUsed Kind = "idle_used"
 
+	// KindLoopStep is one step of `hyctl run --agent`: the tools called in Detail,
+	// result and saved bytes in Meta.
+	KindLoopStep Kind = "loop_step"
+
 	KindError Kind = "error"
 )
 

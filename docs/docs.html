@@ -214,6 +214,7 @@
       <a href="#review"><code translate="no">hyctl review</code></a>
       <a href="#parallel"><code translate="no">hyctl parallel</code></a>
       <a href="#serve"><code translate="no">hyctl serve</code></a>
+      <a href="#run-agent"><code translate="no">hyctl run --agent</code></a>
 
       <div class="grp" data-grp>Verification &amp; graph</div>
       <a href="#trust"><code translate="no">hyctl trust</code></a>
@@ -972,6 +973,17 @@ curl -s http://127.0.0.1:8787/v1/chat/completions -H 'Content-Type: application/
         <p>A routed answer echoes <span class="fx">X-Hydra-Objective</span> and <span class="fx">X-Hydra-P-Pass-Basis</span> (<span class="fx">measured</span>, <span class="fx">borrowed</span> or <span class="fx">catalogue_prior</span>). Under quota pressure the governor routes it as <span class="fx">STANDARD</span>.</p>
         <p><b>Deprecated: the implicit default.</b> In v2.0.0 <span class="fx">quality</span> becomes the default for <span class="fx">hydra</span>. Until then, a <span class="fx">hydra</span> request naming no objective, on a server started with neither <span class="fx">--enum</span> nor <span class="fx">--objective</span>, still routes as <span class="fx">STANDARD</span> but gets <span class="fx">Deprecation: @1794441600</span> (RFC 9745) and a <span class="fx">Link</span> to this section, and the server prints one warning per start (<span class="fx">HYDRA_NO_DEPRECATION_WARNINGS=1</span> silences it). To keep today's route after v2.0.0, send <span class="fx">model: "hydra/standard"</span> or start the server with <span class="fx">--enum STANDARD</span>. To opt in now, use <span class="fx">--objective</span> or the header. policy.yaml's <span class="fx">max_cost_usd</span> caps what <span class="fx">quality</span> may spend.</p>
       </div>
+    </section>
+
+    <section class="doc" id="run-agent">
+      <h2><span class="cmd">hyctl run --agent</span> <span class="tagline">a small loop of tool calls</span></h2>
+      <p class="sum">Gives a model tools inside one directory and loops until it answers. For local models and for work no coding agent fits, such as reading a folder of reports.</p>
+      <div class="sub"><div class="lbl">How it works</div><p>It reaches the router only through <span class="fx">hyctl serve</span>: the one at <span class="fx">HYDRA_SERVE_URL</span> (token in <span class="fx">HYDRA_SERVE_TOKEN</span>), or one it starts on a loopback port with a fresh token and stops at the end. Each step sends the history and the tools and runs the calls the model makes. It ends when the model answers with no tool call, at <span class="fx">--max-steps</span> (30), at <span class="fx">--max-cost</span> read from serve's <span class="fx">usage.cost</span>, or on Ctrl+C.</p>
+        <p>The tools stay inside <span class="fx">--dir</span>. <span class="fx">run</span> asks the MCP ledger first, so a deny or ask rule refuses it, and runs confined with a timeout. <span class="fx">read</span>, <span class="fx">list</span> and <span class="fx">search</span> fence what they return as untrusted data. <span class="fx">edit</span> replaces text that must match exactly once, runs the check <span class="fx">hyctl edit</span> would, and rolls back when it fails. <span class="fx">notes</span> is a plan of up to 2 KB shown to the model on every step. Each result is cut to 8 KB, keeping the first and last half, and results before the last three are masked to one line. <span class="fx">--kind</span> extraction, summary, answer or writing picks the read-only tools.</p>
+        <p>It prints one line per step and why it stopped, and the steps, edits and notes go to one run in the run log. A check on the result (<span class="fx">--check</span>) is not built yet, so the verdict says not checked.</p></div>
+      <div class="sub"><div class="lbl">Usage</div><pre translate="no">hyctl run <span class="fl">--agent</span> "make the tests in ./pkg pass" <span class="fl">--local</span>
+hyctl run <span class="fl">--agent</span> <span class="fl">--kind</span> summary "summarise the reports in ./q3" <span class="fl">--dir</span> ./q3
+hyctl run <span class="fl">--agent</span> <span class="fl">--tools</span> run,read "why does make build fail?" <span class="fl">--max-steps</span> 10</pre></div>
     </section>
 
     <!-- ══ TRUST / GRAPH / CONTEXT ══ -->

@@ -49,10 +49,10 @@ Never do work yourself that belongs to a lower tier. Never escalate work to your
 
 **The `hyctl` Go CLI is the entire interface** (`cmd/hydra` + `internal/`). The legacy
 `dispatch/*.sh` shell layer and the `internal/company` playbook engine have been **removed**
-(#86, #88), there is no shell fallback and no `hyctl run`. Everything is native Go.
+(#86, #88), there is no shell fallback; `hyctl run` is only the agent loop (`--agent`). Everything is native Go.
 ```
 cmd/hydra/              ← CLI entry point (Cobra): dispatch, probe, status, cost, stats,
-                          pricing, edit, review, parallel, trust, compare, init.
+                          pricing, edit, review, parallel, trust, compare, init, run --agent.
 cmd/hyverify/           ← A second binary, the standalone verifier: run the command that judges
                           a repo against a candidate file and record the verdict as a labelled
                           example. No router, no head selection, no Hydra config, so a corpus
@@ -145,6 +145,8 @@ internal/loop/          ← The thin agent loop (#1892): history, tool calls thr
                           request (the history stays whole) and `OnStep` reports the calls, result bytes and bytes saved;
                           three identical calls in a row get `StallNotice` once. Imports only the standard library and reaches the router through
                           `hyctl serve` (`Client`), so it can move to its own repo.
+                          `hyctl run --agent` (`cmd/hydra/run_agent.go`) drives it: serve in-process on a loopback port with a
+                          fresh token unless `HYDRA_SERVE_URL` is set, one line and one `loop_step` event per step.
 internal/loop/tools/    ← The loop's tools; may import hydra. `run`: a shell command in the task directory, asked of the
                           ledger first (deny or ask refuses with the rule), `sandbox.Confine` + `WithLimits`, a timeout.
                           `read`: a file through `os.Root`, so nothing outside the directory. Every result keeps its
@@ -649,6 +651,10 @@ hyctl serve --addr 0.0.0.0:8788 --token "$HYDRA_SERVE_TOKEN"
 # Typed decisions on the same server; X-Hydra-Domain picks the calibration domain
 hyctl serve --confidence 0.9   # POST /v1/decisions or /v1/systemone
 OCR_LLM_URL=http://127.0.0.1:8787/v1 OCR_LLM_MODEL=hydra ocr review   # any OpenAI client
+
+# The thin agent loop through serve (HYDRA_SERVE_URL, else one started on loopback and stopped)
+hyctl run --agent "make the tests in ./pkg pass" --local
+hyctl run --agent --kind summary "summarise the reports in ./q3" --dir ./q3   # read-only tools
 
 # Tasks parked waiting on a human (ledger `ask` verdict)
 hyctl ask list ; hyctl ask answer <task-id> "go ahead" ; hyctl ask decline <task-id> "not prod"

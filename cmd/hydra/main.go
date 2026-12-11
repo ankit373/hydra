@@ -164,7 +164,7 @@ func rootCmd() *cobra.Command {
 		cmdInit(), cmdProbe(), cmdStatus(), cmdTui(), cmdDispatch(),
 		cmdEdit(), cmdReview(), cmdVet(), cmdParallel(), cmdCost(), cmdStats(),
 		cmdPricing(), cmdTrust(), cmdGraph(), cmdContext(), cmdMCP(), cmdOracle(), cmdEval(), cmdTrace(), cmdModels(),
-		cmdWorkflow(), cmdRecipe(), cmdCompare(), cmdServe(), cmdBench(),
+		cmdWorkflow(), cmdRecipe(), cmdCompare(), cmdServe(), cmdRun(), cmdBench(),
 		cmdSecurity(), cmdPolicy(), cmdEgress(), cmdAsk(), cmdIdle(), cmdVersion(), cmdUpgrade(),
 		cmdRlimitExec(),
 	)
