@@ -123,6 +123,10 @@ const (
 	// Confidence the probability it stated that its answer is right.
 	KindDecision Kind = "decision"
 
+	// KindCheck is a named check run on a caller's answer with no head behind it
+	// (POST /v1/check). Status is passed, failed or not_checked; Detail says why.
+	KindCheck Kind = "check"
+
 	// The idle kinds are compaction work done between requests. They are
 	// written to a run of their own so they never mix with a user's runs.
 	KindIdleStarted  Kind = "idle_started"

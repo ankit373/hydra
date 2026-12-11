@@ -138,6 +138,8 @@ internal/serve/         ← OpenAI-compatible endpoint in front of the router, s
                           `X-Hydra-Check` names a request's checks; the verdict comes back passed,
                           failed or not_checked in `X-Hydra-Check-Result` (stream: final chunk) (#1889).
                           `usage.cost` is the USD paid for the answer, escalations included (#1912).
+                          `POST /v1/check` runs one check on an answer the client already has, no model,
+                          logged as a `check` span; `cmd:` is refused (#1909).
 internal/loop/          ← The thin agent loop (#1892): history, tool calls through a `Tool` interface, stops on
                           an answer with no tool call, a step cap, a cost cap read from serve's `usage.cost`, or
                           a cancelled context. Imports only the standard library and reaches the router through
@@ -636,6 +638,8 @@ hyctl serve --objective quality ; hyctl serve --objective cost   # or X-Hydra-Ob
 # Each request is its own run, keyed to its chat (system + first user message, or X-Hydra-Conversation)
 # Per request: X-Hydra-Check: ground (or match:pattern=<re>, gen); the verdict comes back in
 # X-Hydra-Check-Result passed|failed|not_checked and X-Hydra-Check-Detail
+# Check an answer you already have, no model: {passed, checked, detail, unsupported}
+curl -s localhost:8788/v1/check -H 'Content-Type: application/json' -d '{"check":"ground","answer":"...","source":"..."}'
 hyctl serve --addr 0.0.0.0:8788 --token "$HYDRA_SERVE_TOKEN"
 # Typed decisions on the same server; X-Hydra-Domain picks the calibration domain
 hyctl serve --confidence 0.9   # POST /v1/decisions or /v1/systemone

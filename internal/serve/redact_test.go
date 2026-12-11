@@ -84,7 +84,7 @@ func TestServe_RedactHeaderOptsIn(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(streamTurn))
 	req.Header.Set(RedactHeader, "on")
 	w := &flushRecorder{ResponseRecorder: httptest.NewRecorder()}
-	Handler(r, nil, "").ServeHTTP(w, req)
+	Handler(r, nil, nil, "").ServeHTTP(w, req)
 
 	if !r.got.Redact || r.got.Vault == nil {
 		t.Errorf("router got Redact=%v Vault=%v, want the header passed on", r.got.Redact, r.got.Vault)
@@ -96,7 +96,7 @@ func TestServe_RedactHeaderOptsIn(t *testing.T) {
 	bad := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(streamTurn))
 	bad.Header.Set(RedactHeader, "yes please")
 	w = &flushRecorder{ResponseRecorder: httptest.NewRecorder()}
-	Handler(r, nil, "").ServeHTTP(w, bad)
+	Handler(r, nil, nil, "").ServeHTTP(w, bad)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("an unreadable %s answered %d, want 400", RedactHeader, w.Code)
 	}

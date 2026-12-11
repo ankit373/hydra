@@ -103,3 +103,12 @@ func TestParse_RefusesBadSpecs(t *testing.T) {
 		t.Error("a command without {answer} or {file} was accepted")
 	}
 }
+
+func TestSourcePrompt_FencesForGround(t *testing.T) {
+	if SourcePrompt("") != "" {
+		t.Error("no source should be no prompt, so ground says not checked")
+	}
+	if v := run(t, "ground", "The total is 120 dollars.", SourcePrompt("The invoice total is 120 dollars."), Options{}); !v.Checked || !v.Passed {
+		t.Errorf("verdict %+v, want a pass against the fenced source", v)
+	}
+}
