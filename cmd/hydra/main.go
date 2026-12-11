@@ -1854,7 +1854,7 @@ holding ~30 KB of events can occupy 240 KB.`,
 	)
 	evaluate := &cobra.Command{
 		Use:   "evaluate",
-		Short: "What a different routing policy would have cost, from the log alone",
+		Short: "What a different routing policy would have cost, and how often it passed, from the log alone",
 		Long: `hyctl trace evaluate estimates the cost of a routing policy you did not run,
 from the dispatches you did.
 
@@ -1868,7 +1868,11 @@ without running it.
 It only works where the router had some chance of doing what the candidate
 policy would do. Where it had none the question is not hard but unanswerable,
 and this refuses rather than returning a confident wrong number. Setting
-explore_rate in config.toml above 0 is what creates that overlap.`,
+explore_rate in config.toml above 0 is what creates that overlap.
+
+The pass rate uses the same weights over the rows whose span has a verdict
+(trace score, oracle verify --span, a review). Rows with no verdict are left
+out, not counted as fails, and the rate is refused when too few have one.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			rows, err := cost.LoadRows(cost.DefaultLogPath())
 			if err != nil {
@@ -1921,6 +1925,29 @@ explore_rate in config.toml above 0 is what creates that overlap.`,
 			}
 			est, evalErr := ope.Evaluate(samples, ope.Options{Level: level, ClipAt: clipAt})
 
+			// The same rows and weights again, over the rows a check has judged. A
+			// row with no verdict is left out, never counted as a fail.
+			passed, verdictErr := evalset.VerdictBySpan(evalset.VerdictsPath())
+			var passSamples []ope.CounterfactualSample
+			for i, r := range rows {
+				if p, ok := passed[r.SpanID]; ok {
+					s := samples[i]
+					s.Value = 0
+					if p {
+						s.Value = 1
+					}
+					passSamples = append(passSamples, s)
+				}
+			}
+			var passEst ope.Estimate
+			passErr := errNoVerdicts
+			if verdictErr != nil {
+				passErr = fmt.Errorf("verdict log: %w", verdictErr)
+			} else if len(passSamples) > 0 {
+				passEst, passErr = ope.Evaluate(passSamples,
+					ope.Options{Level: level, ClipAt: clipAt, MinRows: passRateMinRows})
+			}
+
 			// The constraint policy reads a field older rows do not carry.
 			// Reported separately because "the policy would have routed
 			// elsewhere" and "these rows cannot say" look identical in the
@@ -1952,6 +1979,11 @@ explore_rate in config.toml above 0 is what creates that overlap.`,
 					out["rows_with_domain"] = withDomain
 				}
 				out["rows_without_first_pick"] = withoutFirst
+				out["pass_rate"] = passEst
+				if passErr != nil {
+					out["pass_rate_refused"] = passErr.Error()
+				}
+				out["rows_with_verdict"] = len(passSamples)
 				raw, _ := json.MarshalIndent(out, "", "  ")
 				fmt.Fprintln(stdout, string(raw))
 				return nil
@@ -1998,6 +2030,15 @@ explore_rate in config.toml above 0 is what creates that overlap.`,
 			if loggedErr == nil && logged > 0 {
 				fmt.Fprintf(stdout, "  %s\n", dimStyle.Render(fmt.Sprintf("%.1f%% of what actually ran", est.Mean/logged*100)))
 			}
+			if passErr != nil {
+				fmt.Fprintf(stdout, "  Passed   %s\n", warnStyle.Render("no answer: "+passErr.Error()))
+			} else {
+				fmt.Fprintf(stdout, "  Passed   %.1f%% of answers  [%.1f%%, %.1f%%] at %.0f%%\n",
+					passEst.Mean*100, passEst.Lo*100, passEst.Hi*100, passEst.Level*100)
+			}
+			fmt.Fprintf(stdout, "  %s\n", dimStyle.Render(fmt.Sprintf(
+				"%d of %d rows have a verdict; the pass rate is over dispatches that produced an answer",
+				len(passSamples), len(rows))))
 			fmt.Fprintln(stdout)
 			fmt.Fprintf(stdout, "  %s\n", dimStyle.Render(fmt.Sprintf(
 				"%d of %d rows support this policy · effective sample size %.1f · %d weights clipped",
@@ -2251,6 +2292,12 @@ func postOTLP(endpoint string, body []byte, spans int) error {
 	fmt.Fprintf(stdout, "  %d span%s exported to %s\n", spans, plural(spans), endpoint)
 	return nil
 }
+
+// At 30 rows a 95% interval on a rate near 0.8 is already about ±0.14; fewer
+// leaves it wider than the gaps between policies worth choosing on.
+const passRateMinRows = 30
+
+var errNoVerdicts = errors.New("no dispatch row has a verdict yet; hyctl trace score, oracle verify --span and review add them")
 
 // decisionOf is the action a row's act_prob belongs to: the first pick when
 // logged, else the answering head, which older rows name in its place.

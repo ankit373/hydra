@@ -211,7 +211,8 @@ internal/drift/         ← When a pass rate changed, and the record since: chan
 internal/reliability/   ← Is a stated confidence honest? Brier + Murphy decomposition + ECE over
                           (stated confidence, recorded verdict) pairs. `hyctl trust reliability`.
 internal/ope/           ← Off-policy estimation: IPW over sampled logs, plus counterfactual policy
-                          evaluation with bootstrap intervals. `hyctl trace evaluate`.
+                          evaluation with bootstrap intervals. `hyctl trace evaluate` (cost, and pass
+                          rate from verdicts joined by span).
 internal/stats/         ← Pure maths, one implementation each: seeded paired bootstrap, Tango, exact
                           McNemar, binomial CDF, Clopper–Pearson, Wilson, pass^k, BetaCDF and
                           BetaQuantile, and `Z95`, the one 95% z every Wilson caller passes.
@@ -671,7 +672,7 @@ hyctl trace seal --dry-run ; hyctl trace seal --older-than 168h
 # The opt-in payload store (off unless chosen at init)
 hyctl trace payloads ; hyctl trace payloads --json
 
-# What a policy you did not run would have cost, from the log alone
+# What a policy you did not run would have cost, and how often it passed, from the log alone
 hyctl trace evaluate --policy cheaper ; hyctl trace evaluate --policy tier:8 --json
 
 # Dispatches as OpenTelemetry spans. Nothing is sent without --otlp.
