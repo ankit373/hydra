@@ -123,7 +123,7 @@ func cmdBenchTable() *cobra.Command {
 }
 
 func cmdBenchReplay() *cobra.Command {
-	var candidates, check, outcomes string
+	var candidates, check, outcomes, report string
 	var policies []string
 	var alphas []float64
 	var delta float64
@@ -139,6 +139,9 @@ func cmdBenchReplay() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if splits < 1 {
 				return fmt.Errorf("bench: --splits must be at least 1, got %d", splits)
+			}
+			if report != "" && (report != "md" || jsonOut) {
+				return fmt.Errorf("bench: --report takes md, without --json; got %q", report)
 			}
 			f, err := os.Open(candidates)
 			if err != nil {
@@ -177,10 +180,14 @@ func cmdBenchReplay() *cobra.Command {
 					return err
 				}
 			}
-			if jsonOut {
+			switch {
+			case jsonOut:
 				return json.NewEncoder(stdout).Encode(rep)
+			case report == "md":
+				fmt.Fprint(stdout, replay.Markdown(rep))
+			default:
+				fmt.Fprint(stdout, replay.Table(rep))
 			}
-			fmt.Fprint(stdout, replay.Table(rep))
 			return nil
 		},
 	}
@@ -194,6 +201,7 @@ func cmdBenchReplay() *cobra.Command {
 	f.IntVar(&splits, "splits", 20, "random calibrate/test splits, seeded 0..n-1")
 	f.StringVar(&check, "check", "", "the primary check first_check_pass accepts on")
 	f.BoolVar(&jsonOut, "json", false, "print every split and summary as JSON")
+	f.StringVar(&report, "report", "", "md: print the summaries as a markdown page, one section per kind")
 	f.StringVar(&outcomes, "outcomes", "", "also write one JSON line per test task, policy, alpha and split to this file")
 	_ = cmd.MarkFlagRequired("candidates")
 	return cmd

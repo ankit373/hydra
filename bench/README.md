@@ -69,6 +69,7 @@ calibrates every policy on one half and runs it on the other. Each kind is repla
 hyctl bench replay --candidates answers.jsonl --check tests
 hyctl bench replay --candidates answers.jsonl --policy always_strongest --alpha 0.05 --splits 20 --json
 hyctl bench replay --candidates answers.jsonl --check tests --outcomes outcomes.jsonl
+hyctl bench replay --candidates answers.jsonl --policy sprt,aver_gated --splits 200 --report md > results.md
 ```
 
 One JSON line per (task, head) candidate:
@@ -116,8 +117,11 @@ One JSON line per (task, head) candidate:
   `tried` (heads bought, in order) and `cost_usd`. They sum to the per-split counts, which do not change.
 - False accept per task is wrong accepted answers over all test tasks, with a two-sided 95%
   Clopper-Pearson interval. The table shows the mean over splits, the first seed's interval,
-  the worst split and the share of splits over alpha, then refusal, cost per task and cost per
-  correct accepted answer (`n/a` when none was correct). `--json` adds every split.
+  the worst split and the share of splits over alpha, then refusal, cost per task, cost per
+  correct accepted answer (`n/a` when none was correct) and how often an accepted answer was wrong,
+  pooled over splits, with its counts. `--json` adds every split.
+- `--report md` prints the same summaries as a markdown page, one section per kind with every
+  policy and alpha, then the notes and the seeds, so a results page is generated, never typed.
 
 The pilot's public answers (HumanEval+, MBPP+, GSM8K, RAGTruth) are rebuilt into these rows by the
 scripts in `bench/aver/`; see its README for sources, licences and prices.

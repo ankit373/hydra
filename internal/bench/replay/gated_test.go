@@ -60,4 +60,7 @@ func TestReplay_GatedPrintsUntestablePairs(t *testing.T) {
 	if !strings.Contains(Table(rep), "1 check pair(s) linked for lack of shared wrong answers") {
 		t.Fatalf("table does not say so:\n%s", Table(rep))
 	}
+	if md := Markdown(rep); !strings.Contains(md, "\n- bars per candidate, ") || !strings.Contains(md, "\n- code aver_gated alpha 0.05: 1 check pair(s)") {
+		t.Fatalf("markdown lacks the notes as a list:\n%s", md)
+	}
 }
