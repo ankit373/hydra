@@ -3,15 +3,14 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/ankit373/hydra/internal/checks"
 	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/decide"
 	"github.com/ankit373/hydra/internal/dispatch"
@@ -52,7 +51,7 @@ func serveVerifier(e config.ServeVerifier) (string, decide.Verifier, error) {
 	}
 	var labels []string
 	if e.Labels != "" {
-		if labels, err = readLabels(configRelative(e.Labels)); err != nil {
+		if labels, err = checks.ReadLabels(configRelative(e.Labels)); err != nil {
 			return "", decide.Verifier{}, err
 		}
 	}
@@ -70,29 +69,6 @@ func configRelative(path string) string {
 		return path
 	}
 	return filepath.Join(config.Dir(), path)
-}
-
-// readLabels is one label per line; blank lines and '#' comments are skipped.
-func readLabels(path string) ([]string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, fmt.Errorf("labels: %w", err)
-	}
-	defer f.Close()
-	var labels []string
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		if l := strings.TrimSpace(sc.Text()); l != "" && !strings.HasPrefix(l, "#") {
-			labels = append(labels, l)
-		}
-	}
-	if err := sc.Err(); err != nil {
-		return nil, fmt.Errorf("labels %s: %w", path, err)
-	}
-	if len(labels) == 0 {
-		return nil, fmt.Errorf("labels %s holds no label", path)
-	}
-	return labels, nil
 }
 
 // escalation is one request's cascade and every answer it judged, in order.

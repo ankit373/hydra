@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/ankit373/hydra/internal/checks"
 	"github.com/ankit373/hydra/internal/decide"
 	"github.com/ankit373/hydra/internal/dispatch"
 	"github.com/ankit373/hydra/internal/serve"
@@ -18,7 +19,8 @@ type servedChecks struct {
 	gen    genChecks
 }
 
-// parseServedChecks builds them before anything routes; a bad pattern is the client's mistake.
+// parseServedChecks builds them before anything routes; a bad pattern is the client's
+// mistake. A client is not the local user, so cmd: checks are off.
 func parseServedChecks(specs []string, prompt string) (servedChecks, error) {
 	var out servedChecks
 	for _, s := range specs {
@@ -26,11 +28,11 @@ func parseServedChecks(specs []string, prompt string) (servedChecks, error) {
 			out.gen.all = true
 			continue
 		}
-		c, err := parseCheck(s, prompt)
+		c, err := checks.Parse(s, prompt, checks.Options{})
 		if err != nil {
 			return servedChecks{}, fmt.Errorf("%w: %s %q: %w", serve.ErrBadRequest, serve.CheckHeader, s, err)
 		}
-		out.checks = append(out.checks, c)
+		out.checks = append(out.checks, newAnswerCheck(c))
 	}
 	return out, nil
 }

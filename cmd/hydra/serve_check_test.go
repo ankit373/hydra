@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ankit373/hydra/internal/checks"
 	"github.com/ankit373/hydra/internal/executor"
 	"github.com/ankit373/hydra/internal/serve"
 	"github.com/ankit373/hydra/internal/util"
@@ -88,6 +89,16 @@ func TestServe_BadCheckPatternIs400(t *testing.T) {
 		Messages: []executor.Message{{Role: "user", Content: "q"}}})
 	if !errors.Is(err, serve.ErrBadRequest) {
 		t.Errorf("err = %v, want a bad request", err)
+	}
+}
+
+// A client is not the local user, so a header must not run a command on the server.
+func TestServe_CmdCheckHeaderIs400(t *testing.T) {
+	_, r := newCascadeFixture(t, map[string]string{"first": "ok"}, false)
+	_, err := r.Chat(context.Background(), serve.Request{Checks: []string{"cmd:touch {file}"},
+		Messages: []executor.Message{{Role: "user", Content: "q"}}})
+	if !errors.Is(err, serve.ErrBadRequest) || !errors.Is(err, checks.ErrCmdOff) {
+		t.Errorf("err = %v, want a bad request refusing the command", err)
 	}
 }
 
