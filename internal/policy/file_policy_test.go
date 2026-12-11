@@ -101,3 +101,27 @@ func TestMatchCondition_MultipleConditions(t *testing.T) {
 		t.Error("file_count 5 > 3 and has_git true, should match")
 	}
 }
+
+func TestFilePolicy_CertifyAlphaFromRule(t *testing.T) {
+	e := engineWith(policyRule{
+		Name:  "certify_extraction",
+		When:  map[string]interface{}{"task_type": "extraction"},
+		Apply: map[string]interface{}{"certify_alpha": 0.05},
+	})
+	if got := e.Decide(Spec{TaskType: "extraction"}).CertifyAlpha; got != 0.05 {
+		t.Errorf("certify_alpha for the named kind = %v, want 0.05", got)
+	}
+	if got := e.Decide(Spec{TaskType: "summary"}).CertifyAlpha; got != 0 {
+		t.Errorf("certify_alpha for another kind = %v, want 0", got)
+	}
+}
+
+func TestFilePolicy_CertifyOffByDefault(t *testing.T) {
+	e, err := LoadFilePolicy(t.TempDir()) // the embedded registry/policy.yaml
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := e.Decide(Spec{TaskType: "extraction"}).CertifyAlpha; got != 0 {
+		t.Errorf("shipped policy certifies by default: certify_alpha = %v", got)
+	}
+}

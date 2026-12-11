@@ -1044,8 +1044,8 @@ func cmdDispatch() *cobra.Command {
 				(math.IsNaN(confidence) || confidence <= 0 || confidence >= 1) {
 				return fmt.Errorf("--confidence must be in (0,1), got %v", confidence)
 			}
-			if cmd.Flags().Changed("certify") && !(certify > 0 && certify < 0.5) {
-				return fmt.Errorf("--certify must be in (0, 0.5), got %v", certify)
+			if cmd.Flags().Changed("certify") && certify != 0 && !(certify > 0 && certify < 0.5) {
+				return fmt.Errorf("--certify must be 0 (off) or in (0, 0.5), got %v", certify)
 			}
 			if certifyN < 1 {
 				return fmt.Errorf("--certify-candidates must be at least 1, got %d", certifyN)
@@ -1160,7 +1160,25 @@ func cmdDispatch() *cobra.Command {
 				Prompt:       prompt,
 				PromptLength: len(prompt),
 				EnumTier:     enumTier,
+				TaskType:     trust.KindLabel(domain),
 			})
+			// An explicit --certify, 0 included, wins over the policy for this kind of work.
+			certifyFrom := ""
+			switch {
+			case cmd.Flags().Changed("certify"):
+				if certify > 0 {
+					certifyFrom = "--certify"
+				}
+			case fp.CertifyAlpha != 0:
+				certify, certifyFrom = fp.CertifyAlpha, "policy.yaml certify_alpha"
+				if !(certify > 0 && certify < 0.5) {
+					return fmt.Errorf("%s must be in (0, 0.5), got %v", certifyFrom, certify)
+				}
+				if cmd.Flags().Changed("confidence") || doSwarm {
+					return fmt.Errorf("%s certifies %s work; it does not combine with --confidence or --swarm "+
+						"(--certify 0 turns it off)", certifyFrom, trust.KindLabel(domain))
+				}
+			}
 
 			// Placeholders are restored inside Dispatch; the ensembles call heads directly.
 			if redact != "" && (effectiveConf > 0 || doSwarm) {
@@ -1168,7 +1186,7 @@ func cmdDispatch() *cobra.Command {
 					"with --swarm or a confidence run (--confidence, --file, --irreversible, --production)")
 			}
 			if certify > 0 && effectiveConf > 0 {
-				return errors.New("--certify judges one answer by its checks; this request needs a confidence run " +
+				return errors.New(certifyFrom + " judges one answer by its checks; this request needs a confidence run " +
 					"(--file, --irreversible, --production, or PII in the prompt)")
 			}
 			// A check judges one answer and scores its span; an ensemble has neither yet.
@@ -1331,6 +1349,7 @@ func cmdDispatch() *cobra.Command {
 				Redact:       redact != "",
 				RedactNames:  redact == "names",
 				CertifyAlpha: certify,
+				CertifyFrom:  certifyFrom,
 			}
 
 			// Streamed on a terminal only. A pipe keeps the buffered rendering
@@ -1356,7 +1375,7 @@ func cmdDispatch() *cobra.Command {
 			var walk *certifyWalk
 			if certify > 0 {
 				if chunked {
-					return errors.New("--certify judges whole answers; it does not combine with a schema asked for in chunks")
+					return errors.New(certifyFrom + " judges whole answers; it does not combine with a schema asked for in chunks")
 				}
 				if walk, err = newCertifyWalk(certify, certifyN, answerChecks, esc, domain); err != nil {
 					return err
@@ -1560,7 +1579,8 @@ func cmdDispatch() *cobra.Command {
 	cmd.Flags().StringVar(&schemaPath, "schema", "", "JSON Schema file whose top-level properties, types and required list are the fields check's field list, with no model call to write it; implies --check gen:fields")
 	cmd.Flags().IntVar(&maxFields, "max-fields", 30, "with --schema, ask for at most this many fields per call; a wider schema is split into chunks on one head and merged")
 	cmd.Flags().Float64Var(&certify, "certify", 0, "accept only if the checks bound the chance of accepting a wrong answer, per task, "+
-		"at this alpha, e.g. 0.05; otherwise print not verified and why. Asks the next model while one is not certified (0 = off)")
+		"at this alpha, e.g. 0.05; otherwise print not verified and why. Asks the next model while one is not certified. "+
+		"Default from policy.yaml certify_alpha for the kind of work; 0 turns it off")
 	cmd.Flags().IntVar(&certifyN, "certify-candidates", 3, "with --certify, how many models may answer in turn; alpha is split over them, 1/2, 1/4, ... fixed before the first call")
 	cmd.Flags().IntVar(&maxEsc, "max-escalations", 1, "with --check, how many stronger heads a failed check may ask; default from policy.yaml max_retries and escalate_on_fail, 0 turns it off")
 	cmd.Flags().StringVar(&graphPath, "graph", "graph.json", "path to the dependency graph used with --file")
