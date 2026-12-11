@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/ankit373/hydra/internal/cost"
+	"github.com/ankit373/hydra/internal/evalset"
 	"github.com/ankit373/hydra/internal/ope"
 )
 
@@ -188,6 +190,119 @@ func TestCLI_TraceEvaluateWithAnEmptyLog(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "nothing to evaluate") {
 		t.Errorf("error = %v, want it to say there is nothing to evaluate", err)
+	}
+}
+
+// spannedRows gives each explored row a span, so verdicts can join it.
+func spannedRows(n int) []cost.Row {
+	rows := exploredRows(n)
+	for i := range rows {
+		rows[i].SpanID = fmt.Sprintf("s%d", i)
+	}
+	return rows
+}
+
+// seedVerdicts files a verdict for each row pass names, from a mix of checks.
+func seedVerdicts(t *testing.T, rows []cost.Row, pass func(i int, r cost.Row) (passed, judged bool)) {
+	t.Helper()
+	checks := []string{"tests", "grounding", "label", "human"}
+	for i, r := range rows {
+		p, judged := pass(i, r)
+		if !judged {
+			continue
+		}
+		v := evalset.Verdict{SpanID: r.SpanID, Check: checks[i%len(checks)], Passed: p}
+		if err := evalset.AddVerdict(evalset.VerdictsPath(), v); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+type passRateOut struct {
+	PassRate struct {
+		Mean float64 `json:"mean"`
+		Lo   float64 `json:"lo"`
+		Hi   float64 `json:"hi"`
+	} `json:"pass_rate"`
+	Refused  string `json:"pass_rate_refused"`
+	Verdicts int    `json:"rows_with_verdict"`
+}
+
+func evaluatePassRate(t *testing.T, policy string) passRateOut {
+	t.Helper()
+	out, _, err := run(t, "trace", "evaluate", "--policy", policy, "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got passRateOut
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("--json did not emit parseable JSON: %v\n%s", err, out)
+	}
+	return got
+}
+
+// Tier 8 passes half its answers and tier 3 all of them, so a cheaper policy's
+// pass rate is tier 8's, which the cost estimate alone cannot show (#1543).
+func TestTraceEvaluate_PassRateFromJoinedVerdicts(t *testing.T) {
+	cliSandbox(t)
+	rows := spannedRows(3000)
+	seedCostLog(t, rows)
+	seedVerdicts(t, rows, func(i int, r cost.Row) (bool, bool) {
+		return r.Tier != 8 || i%2 == 0, true
+	})
+
+	got := evaluatePassRate(t, "tier:8")
+	if got.Refused != "" {
+		t.Fatalf("pass rate refused: %s", got.Refused)
+	}
+	if got.PassRate.Mean < 0.4 || got.PassRate.Mean > 0.6 {
+		t.Errorf("pass rate %v does not recover tier 8's 0.5", got.PassRate.Mean)
+	}
+	if !(got.PassRate.Lo <= 0.5 && 0.5 <= got.PassRate.Hi) {
+		t.Errorf("interval [%v, %v] misses the true 0.5", got.PassRate.Lo, got.PassRate.Hi)
+	}
+	if got.Verdicts != 3000 {
+		t.Errorf("rows_with_verdict = %d, want 3000", got.Verdicts)
+	}
+
+	out, _, err := run(t, "trace", "evaluate", "--policy", "tier:8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "Passed   ") || !strings.Contains(out, "3000 of 3000 rows have a verdict") {
+		t.Errorf("text output does not report the pass rate:\n%s", out)
+	}
+}
+
+func TestTraceEvaluate_RefusesPassRateWithFewVerdicts(t *testing.T) {
+	cliSandbox(t)
+	rows := spannedRows(3000)
+	seedCostLog(t, rows)
+	seedVerdicts(t, rows, func(i int, _ cost.Row) (bool, bool) { return true, i < 20 })
+
+	got := evaluatePassRate(t, "cheaper")
+	if !strings.Contains(got.Refused, "below the floor of 30") {
+		t.Errorf("pass_rate_refused = %q, want a refusal for too few rows", got.Refused)
+	}
+	if got.Verdicts != 20 {
+		t.Errorf("rows_with_verdict = %d, want 20", got.Verdicts)
+	}
+}
+
+// Half the rows were never judged; counting them as fails would halve a rate
+// that is really 1.
+func TestTraceEvaluate_RowsWithoutVerdictAreNotFails(t *testing.T) {
+	cliSandbox(t)
+	rows := spannedRows(3000)
+	seedCostLog(t, rows)
+	seedVerdicts(t, rows, func(i int, _ cost.Row) (bool, bool) { return true, i%2 == 0 })
+
+	got := evaluatePassRate(t, "tier:4")
+	if got.Refused != "" || got.PassRate.Mean != 1 {
+		t.Errorf("pass rate = %v (refused %q), want 1 over the judged rows", got.PassRate.Mean, got.Refused)
+	}
+	if got.Verdicts != 1500 {
+		t.Errorf("rows_with_verdict = %d, want 1500", got.Verdicts)
 	}
 }
 
