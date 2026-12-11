@@ -140,7 +140,8 @@ internal/serve/         ← OpenAI-compatible endpoint in front of the router, s
                           `usage.cost` is the USD paid for the answer, escalations included (#1912).
 internal/loop/          ← The thin agent loop (#1892): history, tool calls through a `Tool` interface, stops on
                           an answer with no tool call, a step cap, a cost cap read from serve's `usage.cost`, or
-                          a cancelled context. Imports only the standard library and reaches the router through
+                          a cancelled context. A tool that is a `Pinner` has its text added to the system turn of every
+                          request and never to the history, so masking cannot drop it. Imports only the standard library and reaches the router through
                           `hyctl serve` (`Client`), so it can move to its own repo.
 internal/loop/tools/    ← The loop's tools; may import hydra. `run`: a shell command in the task directory, asked of the
                           ledger first (deny or ask refuses with the rule), `sandbox.Confine` + `WithLimits`, a timeout.
@@ -151,8 +152,9 @@ internal/loop/tools/    ← The loop's tools; may import hydra. `run`: a shell c
                           output on a fail, and only a kept edit goes to `runlog.LogEdit`.
                           `list` (files, hidden dirs skipped) and `search` (plain text, capped). `read` and `search` fence
                           what they return with `util.WrapUntrusted`, so a grounding check can find it. `Select` takes a
-                          profile (`read` = read, list, search; `code` = run, read, edit) or tool names; `ProfileFor`
+                          profile (`read` = read, list, search, notes; `code` = run, read, edit, notes) or tool names; `ProfileFor`
                           picks `read` for extraction, summary, answer and writing.
+                          `notes`: text the model replaces (2 KB cap), pinned every step, saved at `NotesPath(run)`.
 internal/decide/        ← Routes one decision: the first source answers alone when it clears the
                           target, otherwise the SPRT asks on. Logs a `KindDecision` span per answer.
                           `Cascade` is the chat path's twin: a served class's answer is checked by its
