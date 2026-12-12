@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: MIT
+
+package loop
+
+import (
+	"context"
+	"encoding/json"
+	"go/parser"
+	"go/token"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// serveStub plays hyctl serve: it answers each request with the next scripted
+// turn and keeps every history it was sent.
+type serveStub struct {
+	mu    sync.Mutex
+	turns []Message
+	cost  float64
+	got   [][]Message
+}
+
+func (s *serveStub) start(t *testing.T) *Client {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer tok" {
+			http.Error(w, "wrong path or token", http.StatusUnauthorized)
+			return
+		}
+		var req struct{ Messages []Message }
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.got = append(s.got, req.Messages)
+		turn := s.turns[min(len(s.got), len(s.turns))-1]
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []any{map[string]any{"message": turn}},
+			"usage":   map[string]any{"cost": s.cost},
+		})
+	}))
+	t.Cleanup(srv.Close)
+	return &Client{URL: srv.URL, Token: "tok", Model: "hydra"}
+}
+
+func call(id string) Message {
+	return Message{Role: "assistant", ToolCalls: []ToolCall{{
+		ID: id, Type: "function", Function: FunctionCall{Name: "echo", Arguments: `{"text":"` + id + `"}`},
+	}}}
+}
+
+type echoTool struct{ calls int }
+
+func (e *echoTool) Def() ToolDef {
+	return ToolDef{Type: "function", Function: Function{Name: "echo", Parameters: json.RawMessage(`{"type":"object"}`)}}
+}
+
+func (e *echoTool) Call(_ context.Context, args json.RawMessage) (string, error) {
+	e.calls++
+	var a struct{ Text string }
+	err := json.Unmarshal(args, &a)
+	return "echo " + a.Text, err
+}
+
+func TestLoop_StopsWithoutToolCall(t *testing.T) {
+	s := &serveStub{turns: []Message{call("a"), {Role: "assistant", Content: "done"}}}
+	tool := &echoTool{}
+	res, err := Run(context.Background(), Config{Client: s.start(t), Tools: []Tool{tool}}, "sys", "task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Stop != Answered || res.Answer != "done" || res.Steps != 2 || tool.calls != 1 {
+		t.Errorf("got stop=%s answer=%q steps=%d calls=%d, want answered after one tool call",
+			res.Stop, res.Answer, res.Steps, tool.calls)
+	}
+}
+
+func TestLoop_StepCap(t *testing.T) {
+	s := &serveStub{turns: []Message{call("a")}}
+	res, err := Run(context.Background(), Config{Client: s.start(t), Tools: []Tool{&echoTool{}}, MaxSteps: 3}, "", "task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Stop != StepCap || res.Steps != 3 || len(s.got) != 3 {
+		t.Errorf("stop=%s steps=%d requests=%d, want step_cap after 3", res.Stop, res.Steps, len(s.got))
+	}
+}
+
+func TestLoop_CostCap(t *testing.T) {
+	s := &serveStub{turns: []Message{call("a")}, cost: 0.4}
+	tool := &echoTool{}
+	cfg := Config{Client: s.start(t), Tools: []Tool{tool}, MaxCostUSD: 1}
+	res, err := Run(context.Background(), cfg, "", "task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 0.4 + 0.4 is under the cap, the third reply crosses it and its call never runs.
+	if res.Stop != CostCap || res.Steps != 3 || tool.calls != 2 {
+		t.Errorf("stop=%s steps=%d calls=%d, want cost_cap on the third reply", res.Stop, res.Steps, tool.calls)
+	}
+	if res.CostUSD < 1.2-1e-9 || res.CostUSD > 1.2+1e-9 {
+		t.Errorf("cost %v, want the three replies summed", res.CostUSD)
+	}
+}
+
+func TestLoop_Canceled(t *testing.T) {
+	s := &serveStub{turns: []Message{call("a")}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	res, err := Run(ctx, Config{Client: s.start(t)}, "", "task")
+	if res.Stop != Canceled || err == nil || len(s.got) != 0 {
+		t.Errorf("stop=%s err=%v requests=%d, want canceled before any request", res.Stop, err, len(s.got))
+	}
+}
+
+func TestLoop_ToolResultAppended(t *testing.T) {
+	s := &serveStub{turns: []Message{call("a"), {Role: "assistant", ToolCalls: []ToolCall{{
+		ID: "b", Type: "function", Function: FunctionCall{Name: "nope", Arguments: "{}"},
+	}}}, {Role: "assistant", Content: "done"}}}
+	if _, err := Run(context.Background(), Config{Client: s.start(t), Tools: []Tool{&echoTool{}}}, "", "task"); err != nil {
+		t.Fatal(err)
+	}
+	second := s.got[1]
+	last := second[len(second)-1]
+	if last.Role != "tool" || last.ToolCallID != "a" || last.Content != "echo a" {
+		t.Errorf("second request ends with %+v, want the echo result for call a", last)
+	}
+	third := s.got[2]
+	if got := third[len(third)-1].Content; !strings.Contains(got, `no tool named "nope"`) {
+		t.Errorf("an unknown tool came back as %q, want an error the model can read", got)
+	}
+}
+
+func TestLoop_ServeErrorEndsRun(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "no head", http.StatusBadGateway)
+	}))
+	t.Cleanup(srv.Close)
+	_, err := Run(context.Background(), Config{Client: &Client{URL: srv.URL}}, "", "task")
+	if err == nil || !strings.Contains(err.Error(), strconv.Itoa(http.StatusBadGateway)) {
+		t.Errorf("err = %v, want the serve status", err)
+	}
+}
+
+// The loop must stay movable to its own repo: standard library only.
+func TestLoop_ImportsOnlyServeClient(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parsed, err := parser.ParseFile(fset, f, src, parser.ImportsOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, imp := range parsed.Imports {
+			path, _ := strconv.Unquote(imp.Path.Value)
+			if first, _, _ := strings.Cut(path, "/"); strings.Contains(first, ".") {
+				t.Errorf("%s imports %s; the loop reaches hydra only through serve", f, path)
+			}
+		}
+	}
+}

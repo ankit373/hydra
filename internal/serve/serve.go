@@ -100,7 +100,9 @@ type Answer struct {
 	Model        string
 	InputTokens  int
 	OutputTokens int
-	Evidence     *Evidence
+	// CostUSD is every call paid for this answer, escalations included.
+	CostUSD  float64
+	Evidence *Evidence
 }
 
 // Model is one entry in the /v1/models listing.
@@ -260,14 +262,21 @@ func chat(w http.ResponseWriter, req *http.Request, r Router) {
 			},
 			"finish_reason": finishReason(ans),
 		}},
-		"usage": map[string]int{
-			"prompt_tokens":     ans.InputTokens,
-			"completion_tokens": ans.OutputTokens,
-			"total_tokens":      ans.InputTokens + ans.OutputTokens,
-		},
+		"usage": usageBlock(ans),
 	}
 	writeEvidence(w, body, ans.Evidence)
 	writeJSON(w, http.StatusOK, body)
+}
+
+// usageBlock is the OpenAI usage block plus cost, the name OpenRouter gives it, so a
+// caller's loop can stop on spend without knowing hydra's prices.
+func usageBlock(ans Answer) map[string]any {
+	return map[string]any{
+		"prompt_tokens":     ans.InputTokens,
+		"completion_tokens": ans.OutputTokens,
+		"total_tokens":      ans.InputTokens + ans.OutputTokens,
+		"cost":              ans.CostUSD,
+	}
 }
 
 // parseTarget reads what a request asks of the router beyond its conversation:

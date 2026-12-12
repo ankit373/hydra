@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -298,6 +299,10 @@ func TestServe_ClassificationCascadeEndToEnd(t *testing.T) {
 	}
 	if ans.InputTokens != 20 || ans.OutputTokens != 4 {
 		t.Errorf("usage %d/%d, want both calls summed (20/4)", ans.InputTokens, ans.OutputTokens)
+	}
+	// 12 tokens at $1/M on the first head, 12 at $2/M on the second.
+	if want := 36e-6; math.Abs(ans.CostUSD-want) > 1e-12 {
+		t.Errorf("cost %g, want both calls summed (%g)", ans.CostUSD, want)
 	}
 	if rows := costRowsByHead(t); rows["litellm/first"] != 1 || rows["litellm/second"] != 1 {
 		t.Errorf("cost rows %v, want one per paid call", rows)

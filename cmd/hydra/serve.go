@@ -125,6 +125,7 @@ func (r serveRouter) Chat(ctx context.Context, req serve.Request) (serve.Answer,
 		ans.FinishReason = res.Response.FinishReason
 	}
 	for _, p := range paid {
+		ans.CostUSD += p.CostUSD
 		if p.Response != nil {
 			ans.InputTokens += p.Response.InputTokens
 			ans.OutputTokens += p.Response.OutputTokens

@@ -149,11 +149,7 @@ func (s *streamer) finish(ans Answer, usage bool) {
 			"id": s.id, "object": "chat.completion.chunk",
 			"created": time.Now().Unix(), "model": s.model,
 			"choices": []any{},
-			"usage": map[string]int{
-				"prompt_tokens":     ans.InputTokens,
-				"completion_tokens": ans.OutputTokens,
-				"total_tokens":      ans.InputTokens + ans.OutputTokens,
-			},
+			"usage":   usageBlock(ans),
 		})
 	}
 	s.write("data: [DONE]\n\n")
