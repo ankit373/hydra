@@ -230,8 +230,8 @@ internal/bench/         ← Benchmark harness: pinned datasets, committed splits
                           suite that implements `SecondGrader` re-extract each answer with a second model; the
                           table adds a `+ second model` row per field row, and `Call`s of it are marked `Grader`.
                           `replay/` runs acceptance policies on cached labelled answers over seeded
-                          splits, with no model calls. `hyctl bench replay`. A check arm (`checks` in
-                          the config) answers with the suite's own check, no model; a check suite
+                          splits, with no model calls. `hyctl bench replay`, `--report md` for a page.
+                          A check arm (`checks` in the config) answers with the suite's own check, no model; a check suite
                           (faithbench) reports recall and false flags per arm with Wilson intervals.
 internal/sketch/        ← Mergeable relative-error quantile sketch (DDSketch-style). Bounded memory.
 internal/embed/         ← Vectors from an embedding model already on the machine. No new dependency.

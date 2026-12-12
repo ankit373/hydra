@@ -182,6 +182,8 @@ type Summary struct {
 	Refusal          float64   `json:"refusal"`
 	CostPerTask      float64   `json:"cost_per_task_usd"`
 	CostPerCorrect   USD       `json:"cost_per_correct_usd"`
+	Accepted         int       `json:"accepted"`                   // summed over splits
+	WrongAccepted    int       `json:"wrong_accepted"`             // summed over splits
 	Bars             []float64 `json:"bars,omitempty"`             // the first split's
 	Untestable       int       `json:"untestable_pairs,omitempty"` // the first split's
 }
@@ -387,6 +389,8 @@ func summarise(res []Result) Summary {
 		spent += r.SpentUSD
 		tasks += r.Tasks
 		correct += r.CorrectAccepted
+		s.Accepted += r.Accepted
+		s.WrongAccepted += r.WrongAccepted
 	}
 	k := float64(len(res))
 	s.MeanFalseAccept /= k
