@@ -30,6 +30,7 @@ import (
 	"github.com/ankit373/hydra/internal/budget"
 	"github.com/ankit373/hydra/internal/build"
 	"github.com/ankit373/hydra/internal/capabilities"
+	namedchecks "github.com/ankit373/hydra/internal/checks"
 	"github.com/ankit373/hydra/internal/classify"
 	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/cost"
@@ -938,7 +939,7 @@ func cmdDispatch() *cobra.Command {
 				return errors.New("--verify cannot judge a dispatch: the answer is never written to " +
 					"disk, so the verifier checks the repository as it already was.\n" +
 					"  To check the answer itself: `hyctl dispatch --check <check>`, one of " +
-					strings.Join(dispatchChecks, ", ") + ".\n" +
+					strings.Join(namedchecks.Specs, ", ") + ".\n" +
 					"  To verify an answer, apply it: " +
 					"`hyctl edit --file <path> --enum <enum> --prompt \"<instruction>\"` " +
 					"validates the file it just wrote.\n" +

@@ -6,27 +6,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 
-	"github.com/ankit373/hydra/internal/cache"
-	"github.com/ankit373/hydra/internal/checkgen"
+	"github.com/ankit373/hydra/internal/checks"
 	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/decide"
 	"github.com/ankit373/hydra/internal/dispatch"
 	"github.com/ankit373/hydra/internal/evalset"
 	"github.com/ankit373/hydra/internal/ground"
-	"github.com/ankit373/hydra/internal/linkcheck"
 	"github.com/ankit373/hydra/internal/oracle"
 	"github.com/ankit373/hydra/internal/rank"
 	"github.com/ankit373/hydra/internal/runlog"
 	"github.com/ankit373/hydra/internal/trust"
-	"github.com/ankit373/hydra/internal/workspace"
 )
-
-// dispatchChecks are the checks that read the answer itself, so a dispatch,
-// which writes no file, can still run them.
-var dispatchChecks = []string{"ground", "links", "citations", "match:labels=<file>", "match:pattern=<re>", "sum:<total>=<list>[].<field> or sum:<total>=<field>,<field>", "cmd:<command with {answer} or {file}>"}
 
 // answerCheck is one parsed --check, built before anything routes.
 type answerCheck struct {
@@ -55,61 +47,14 @@ func parseChecks(specs []string, prompt string) ([]answerCheck, genChecks, error
 	return checks, gen, nil
 }
 
+// parseCheck builds one check the local user typed, so cmd: checks are allowed.
 func parseCheck(spec, prompt string) (answerCheck, error) {
-	kind, arg, _ := strings.Cut(spec, ":")
-	switch {
-	case spec == "ground":
-		g := &ground.Oracle{Prompt: prompt}
-		return answerCheck{oracle: g, source: g.Key(), ground: g}, nil
-	case spec == "links":
-		o := &linkcheck.Oracle{Gate: linkcheck.LedgerGate(linkcheck.Source)}
-		return answerCheck{oracle: o, source: o.Key()}, nil
-	case spec == "citations":
-		o := &linkcheck.Citations{Gate: linkcheck.LedgerGate(linkcheck.CitationsSource), CacheDir: filepath.Join(cache.Dir(), "citations")}
-		return answerCheck{oracle: o, source: o.Key()}, nil
-	case kind == "match":
-		return parseMatch(arg)
-	case kind == "sum":
-		o, err := checkgen.NewSum(arg)
-		if err != nil {
-			return answerCheck{}, err
-		}
-		return answerCheck{oracle: o, source: o.Source}, nil
-	case kind == "cmd":
-		// Without a placeholder the command never sees the answer, which is why --verify is refused.
-		if !strings.Contains(arg, "{answer}") && !strings.Contains(arg, "{file}") {
-			return answerCheck{}, errors.New("the command has no {answer} or {file}, so it cannot see the answer")
-		}
-		fields := strings.Fields(arg)
-		o := &oracle.CommandOracle{Template: arg, Source: "verifier:" + fields[0], Env: workspace.ValidatorEnvNames(config.ScriptHome())}
-		return answerCheck{oracle: o, source: o.Source}, nil
-	}
-	return answerCheck{}, errors.New("unknown check, want one of " + strings.Join(dispatchChecks, ", "))
+	c, err := checks.Parse(spec, prompt, checks.Options{Cmd: true})
+	return newAnswerCheck(c), err
 }
 
-// parseMatch reads labels=<file> or pattern=<re>; the id is the file's name or the pattern.
-func parseMatch(arg string) (answerCheck, error) {
-	key, val, _ := strings.Cut(arg, "=")
-	var (
-		o   *oracle.MatchOracle
-		err error
-	)
-	switch key {
-	case "labels":
-		var labels []string
-		if labels, err = readLabels(val); err != nil {
-			return answerCheck{}, err
-		}
-		o, err = oracle.NewMatch(filepath.Base(val), labels, "")
-	case "pattern":
-		o, err = oracle.NewMatch(val, nil, val)
-	default:
-		return answerCheck{}, errors.New("match takes labels=<file> or pattern=<re>")
-	}
-	if err != nil {
-		return answerCheck{}, err
-	}
-	return answerCheck{oracle: o, source: o.Source}, nil
+func newAnswerCheck(c checks.Check) answerCheck {
+	return answerCheck{oracle: c.Oracle, source: c.Source, ground: c.Ground}
 }
 
 // checkRule sets every check as opts' escalation hook: a real fail asks up to
