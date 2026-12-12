@@ -251,6 +251,8 @@ type Route struct {
 
 	// CertifyAlpha is the alpha certified acceptance was asked for; 0 when it was not asked.
 	CertifyAlpha float64 `json:"certify_alpha,omitempty"`
+	// CertifyFrom says what set it: "--certify" or "policy.yaml certify_alpha".
+	CertifyFrom string `json:"certify_from,omitempty"`
 
 	// Candidates are in the order tried, then the heads dropped before any try.
 	Candidates []RouteCandidate `json:"candidates"`

@@ -27,6 +27,7 @@ type Spec struct {
 	Prompt        string `json:"prompt"`
 	PromptLength  int    `json:"prompt_length"`
 	ContextPct    int    `json:"context_pct"`
+	TaskType      string `json:"task_type"`
 }
 
 // FilePolicy is the merged output of policy evaluation. A field tagged
@@ -45,6 +46,7 @@ type FilePolicy struct {
 	EscalateOnFail      bool     `yaml:"escalate_on_fail" enforced:"true"`
 	RubberDuck          bool     `yaml:"rubber_duck"`
 	ConfidenceThreshold float64  `yaml:"confidence_threshold"`
+	CertifyAlpha        float64  `yaml:"certify_alpha" enforced:"true"`
 	DiffSizeCapPct      int      `yaml:"diff_size_cap_pct" enforced:"true"`
 	MaxCostUSD          float64  `yaml:"max_cost_usd" enforced:"true"`
 	MaxWallSeconds      int      `yaml:"max_wall_seconds" enforced:"true"`
@@ -285,6 +287,8 @@ func specField(field string, spec Spec) interface{} {
 		return spec.PromptLength
 	case "context_pct":
 		return spec.ContextPct
+	case "task_type":
+		return spec.TaskType
 	}
 	return ""
 }
