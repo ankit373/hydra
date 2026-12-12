@@ -5,7 +5,9 @@ package serve
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/ankit373/hydra/internal/checks"
 	"github.com/ankit373/hydra/internal/runid"
@@ -49,6 +51,10 @@ func check(c Checker) http.HandlerFunc {
 		}
 		if in.Check == "" || in.Answer == "" {
 			writeError(w, http.StatusBadRequest, "check and answer are both required")
+			return
+		}
+		if !clientCheck(in.Check) && !strings.HasPrefix(in.Check, "sum:") {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("unknown check %q, want one of %s", in.Check, strings.Join(AnswerChecks, ", ")))
 			return
 		}
 		id := runid.New()

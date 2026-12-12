@@ -139,7 +139,7 @@ internal/serve/         ← OpenAI-compatible endpoint in front of the router, s
                           failed or not_checked in `X-Hydra-Check-Result` (stream: final chunk) (#1889).
                           `usage.cost` is the USD paid for the answer, escalations included (#1912).
                           `POST /v1/check` runs one check on an answer the client already has, no model,
-                          logged as a `check` span; `cmd:` is refused (#1909).
+                          logged as a `check` span; only ground, match:pattern= and sum: (#1909).
 internal/loop/          ← The thin agent loop (#1892): history, tool calls through a `Tool` interface, stops on
                           an answer with no tool call, a step cap, a cost cap read from serve's `usage.cost`, or
                           a cancelled context. Imports only the standard library and reaches the router through

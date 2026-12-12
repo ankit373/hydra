@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -56,9 +58,21 @@ func TestCheckEndpoint_Ground(t *testing.T) {
 }
 
 func TestCheckEndpoint_UnknownIs400(t *testing.T) {
+	labels := filepath.Join(t.TempDir(), "labels.txt")
+	if err := os.WriteFile(labels, []byte("secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	probe, err := json.Marshal(map[string]string{"check": "match:labels=" + labels, "answer": "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, body := range []string{
+		string(probe),
 		`{"check":"spellcheck","answer":"x"}`,
 		`{"check":"cmd:touch {file}","answer":"x"}`,
+		`{"check":"match:labels=/etc/hosts","answer":"localhost"}`,
+		`{"check":"links","answer":"see http://127.0.0.1:9/"}`,
+		`{"check":"citations","answer":"see http://127.0.0.1:9/"}`,
 		`{"check":"ground"}`,
 		`not json`,
 	} {
@@ -75,5 +89,21 @@ func TestCheckEndpoint_NeedsToken(t *testing.T) {
 	}
 	if w := postCheck(t, &localChecker{}, "secret", "Bearer secret", body); w.Code != http.StatusOK {
 		t.Errorf("right token: status %d, want 200: %s", w.Code, w.Body)
+	}
+}
+
+func TestCheckEndpoint_SumRuns(t *testing.T) {
+	w := postCheck(t, &localChecker{}, "", "", `{"check":"sum:total=a,b","answer":"{\"total\":3,\"a\":1,\"b\":2}"}`)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"checked":true`) {
+		t.Errorf("status %d, body %s, want a sum check that ran", w.Code, w.Body)
+	}
+}
+
+func TestCheckEndpoint_NoCheckerIs404(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/v1/check", strings.NewReader(`{"check":"ground","answer":"x"}`))
+	w := httptest.NewRecorder()
+	Handler(&stubRouter{}, nil, nil, "").ServeHTTP(w, req)
+	if w.Code != http.StatusNotFound {
+		t.Errorf("status %d, want 404", w.Code)
 	}
 }
