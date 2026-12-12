@@ -77,39 +77,35 @@ type Call struct {
 	PriceRef        string  `json:"price_ref"` // the snapshot row used; "reserved" when an error left it unknown
 }
 
+// Local is the provider of a model served by Ollama on this machine: no key, $0.
+const Local = "ollama"
+
 // ParseModel splits "<provider>:<model id>" and refuses an id nobody pinned yet.
 func ParseModel(spec string) (prov, model string, err error) {
 	prov, model, ok := strings.Cut(spec, ":")
 	if !ok || model == "" || strings.ContainsAny(model, "<> ") {
 		return "", "", fmt.Errorf("bench: model %q is not a pinned \"<provider>:<model id>\"", spec)
 	}
-	if prov != "bedrock" && prov != "openrouter" {
-		return "", "", fmt.Errorf("bench: model %q: provider must be bedrock or openrouter", spec)
+	if prov != "bedrock" && prov != "openrouter" && prov != Local {
+		return "", "", fmt.Errorf("bench: model %q: provider must be bedrock, openrouter or %s", spec, Local)
 	}
 	return prov, model, nil
-}
-
-// ParseGrader is ParseModel that also takes "ollama:<model id>": a model on this machine, free.
-func ParseGrader(spec string) (prov, model string, err error) {
-	if p, m, ok := strings.Cut(spec, ":"); ok && p == "ollama" && m != "" && !strings.ContainsAny(m, "<> ") {
-		return p, m, nil
-	}
-	return ParseModel(spec)
 }
 
 // headFor builds the head a direct arm calls. The executor sends Meta["model"], so
 // any enabled model is reachable whatever the router's own heads are.
 func headFor(spec string) (provider.Head, string, error) {
-	prov, model, err := ParseGrader(spec)
+	prov, model, err := ParseModel(spec)
 	if err != nil {
 		return provider.Head{}, "", err
 	}
-	if prov == "ollama" {
-		id := "bench/ollama/" + model
-		return provider.Head{ID: id, Name: id, Provider: "local", Source: "port", Endpoint: provider.OllamaHost(),
-			LocalOnly: true, AuthReady: true, Meta: map[string]string{"model": model}}, model, nil
-	}
 	id := "bench/" + prov + "/" + model
+	if prov == Local {
+		// OpenAI-compatible, so the HTTP executor drives it. Thinking off: a suite's answer
+		// cap is a few tokens, and hidden reasoning would spend them all.
+		return provider.Head{ID: id, Name: id, Provider: "local", Source: "port", Endpoint: provider.OllamaHost(),
+			LocalOnly: true, AuthReady: true, Meta: map[string]string{"model": model, "reasoning_effort": "none"}}, model, nil
+	}
 	return provider.Head{ID: id, Name: id, Provider: prov, Source: "env", Meta: map[string]string{"model": model}}, model, nil
 }
 
