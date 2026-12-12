@@ -172,20 +172,16 @@ func TestExecute_GraderSpendCountsAgainstTheCap(t *testing.T) {
 	}
 }
 
-func TestParseGrader_TakesOllamaAndTheHostedTwo(t *testing.T) {
+func TestParseModel_TakesOllamaAndTheHostedTwo(t *testing.T) {
 	for spec, want := range map[string]string{"ollama:qwen2.5:7b": "ollama", "openrouter:m-mid": "openrouter", "bedrock:m": "bedrock"} {
-		if prov, _, err := ParseGrader(spec); err != nil || prov != want {
-			t.Errorf("ParseGrader(%q) = %q, %v", spec, prov, err)
+		if prov, _, err := ParseModel(spec); err != nil || prov != want {
+			t.Errorf("ParseModel(%q) = %q, %v", spec, prov, err)
 		}
 	}
 	for _, spec := range []string{"", "ollama:", "openai:gpt", "ollama:a b", "qwen"} {
-		if _, _, err := ParseGrader(spec); err == nil {
-			t.Errorf("ParseGrader(%q) was accepted", spec)
+		if _, _, err := ParseModel(spec); err == nil {
+			t.Errorf("ParseModel(%q) was accepted", spec)
 		}
-	}
-	// Arms stay hosted-only: the cheapest and the frontier are priced calls.
-	if _, _, err := ParseModel("ollama:qwen2.5:7b"); err == nil {
-		t.Error("an arm may not be a local model")
 	}
 	h, model, err := headFor("ollama:qwen2.5:7b")
 	if err != nil || model != "qwen2.5:7b" || h.Source != "port" || !h.LocalOnly || h.Endpoint == "" || h.Meta["model"] != "qwen2.5:7b" {
