@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -136,5 +137,37 @@ func TestBenchReplay_OutcomesFile(t *testing.T) {
 	}
 	if _, _, err := run(t, append(base, "--outcomes", filepath.Join(t.TempDir(), "missing", "x.jsonl"))...); err == nil {
 		t.Fatal("an unwritable --outcomes path was accepted")
+	}
+}
+
+func TestBenchReplay_ReportMarkdownHasEveryPolicyAndAlpha(t *testing.T) {
+	testutil.NewSandbox(t)
+	args := []string{"bench", "replay", "--candidates", replayFixture(t), "--check", "tests", "--splits", "3", "--report", "md"}
+	out, _, err := run(t, args...)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, want := range []string{
+		"## code\n\n3 splits per row.\n",
+		"| policy | alpha | false accept per task (mean) | 95% CI, seed 0 |",
+		"| always_strongest | 0.05 | 0.0000 | [0.0000, 0.8419] | 0.0000 | 0% | 0.0% | 0.100000 | 0.100000 | 0.0000 (0/6) |",
+		"| first_check_pass | 0.10 | 1.0000 | [0.1581, 1.0000] | 1.0000 | 100% | 0.0% | 0.012000 | n/a (none correct) | 1.0000 (6/6) |",
+		"\nSeeds: 0, 1, 2.\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in\n%s", want, out)
+		}
+	}
+	for _, p := range []string{"always_strongest", "first_check_pass"} {
+		for _, a := range []string{"0.01", "0.05", "0.10"} {
+			if !strings.Contains(out, "| "+p+" | "+a+" |") {
+				t.Errorf("no row for %s at alpha %s", p, a)
+			}
+		}
+	}
+	for _, bad := range [][]string{{"--report", "html"}, {"--report", "md", "--json"}} {
+		if _, _, err := run(t, slices.Concat(args[:len(args)-2], bad)...); err == nil || !strings.Contains(err.Error(), "--report") {
+			t.Errorf("%v: got %v, want a --report error", bad, err)
+		}
 	}
 }
