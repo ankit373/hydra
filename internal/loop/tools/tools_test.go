@@ -53,9 +53,11 @@ func printCmd(file string) string {
 	return "cat " + file
 }
 
+// On Windows it loops inside cmd.exe itself: Windows cannot kill a timed-out
+// command's children yet (#738), and a live child would lock the temp dir.
 func sleepCmd() string {
 	if runtime.GOOS == "windows" {
-		return "ping -n 30 127.0.0.1"
+		return "for /L %i in (1,0,2) do @rem"
 	}
 	return "sleep 30"
 }
