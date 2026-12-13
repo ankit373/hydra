@@ -37,9 +37,9 @@ func betaCDF(x, a, b, lbeta float64) (float64, error) {
 	switch {
 	case math.IsNaN(x):
 		return 0, fmt.Errorf("stats: Beta CDF at x=NaN")
-	case x <= 0:
+	case x <= 0.0:
 		return 0, nil
-	case x >= 1:
+	case x >= 1.0:
 		return 1, nil
 	}
 	if x > (a+1)/(a+b+2) {
