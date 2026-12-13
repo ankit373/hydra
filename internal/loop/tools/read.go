@@ -34,13 +34,19 @@ func (t readTool) Call(_ context.Context, args json.RawMessage) (string, error) 
 		return "", err
 	}
 	defer root.Close()
+	// Stat before Open: opening a FIFO blocks until a writer shows up.
+	if info, err := root.Stat(a.Path); err != nil {
+		return "", fmt.Errorf("cannot read %q in the task directory: %w", a.Path, err)
+	} else if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("%q is not a regular file", a.Path)
+	}
 	f, err := root.Open(a.Path)
 	if err != nil {
 		return "", fmt.Errorf("cannot read %q in the task directory: %w", a.Path, err)
 	}
 	defer f.Close()
 	limit := t.env.cap()
-	if info, err := f.Stat(); err == nil && info.Mode().IsRegular() && info.Size() > int64(limit) {
+	if info, err := f.Stat(); err == nil && info.Size() > int64(limit) {
 		// Read the two ends only, so a large file costs the cap, not its size.
 		head, tail := make([]byte, limit/2), make([]byte, limit-limit/2)
 		if _, err := f.ReadAt(head, 0); err != nil {

@@ -131,6 +131,16 @@ func TestRead_RefusesOutsideDir(t *testing.T) {
 	}
 }
 
+func TestRead_RefusesDirectory(t *testing.T) {
+	env := testEnv(t)
+	if err := os.Mkdir(filepath.Join(env.Dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Read(env).Call(context.Background(), args(t, "path", "sub")); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+		t.Errorf("err = %v, want a not a regular file refusal", err)
+	}
+}
+
 func TestRead_Capped(t *testing.T) {
 	env := testEnv(t)
 	if err := os.Mkdir(filepath.Join(env.Dir, "sub"), 0o700); err != nil {
