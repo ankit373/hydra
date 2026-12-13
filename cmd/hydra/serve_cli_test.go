@@ -327,7 +327,7 @@ func TestServeHeads_NoHeadOutsideTheList(t *testing.T) {
 	if err := restrictServeHeads(d, listed, true, false); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(serve.Handler(serveRouter{d: d, defaultEnum: "GRUNT"}, nil, ""))
+	srv := httptest.NewServer(serve.Handler(serveRouter{d: d, defaultEnum: "GRUNT"}, nil, nil, ""))
 	defer srv.Close()
 
 	resp, err := http.Get(srv.URL + "/v1/models")

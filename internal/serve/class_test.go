@@ -19,7 +19,7 @@ func postWith(t *testing.T, r Router, header http.Header, body string) *httptest
 		}
 	}
 	w := httptest.NewRecorder()
-	Handler(r, nil, "").ServeHTTP(w, req)
+	Handler(r, nil, nil, "").ServeHTTP(w, req)
 	return w
 }
 

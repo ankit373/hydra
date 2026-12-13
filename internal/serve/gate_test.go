@@ -23,7 +23,7 @@ func serveOn(t *testing.T, r Router, opts ...Option) string {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- Serve(ctx, ln, Handler(r, nil, ""), opts...) }()
+	go func() { done <- Serve(ctx, ln, Handler(r, nil, nil, ""), opts...) }()
 	t.Cleanup(func() {
 		cancel()
 		if err := <-done; err != nil {
@@ -144,7 +144,7 @@ func TestServe_AcceptsTheConfiguredAddress(t *testing.T) {
 
 // --addr naming a wildcard must not narrow a wildcard bind to that literal.
 func TestGate_AWildcardAddrStillAcceptsAnyHost(t *testing.T) {
-	g := newGate(Handler(&stubRouter{}, nil, ""), &net.TCPAddr{IP: net.IPv4zero, Port: 8788}, AllowHost("0.0.0.0:8788"))
+	g := newGate(Handler(&stubRouter{}, nil, nil, ""), &net.TCPAddr{IP: net.IPv4zero, Port: 8788}, AllowHost("0.0.0.0:8788"))
 	req := httptest.NewRequest(http.MethodGet, "http://myhost.lan:8788/v1/models", nil)
 	w := httptest.NewRecorder()
 	g.ServeHTTP(w, req)
@@ -191,7 +191,7 @@ var loopbackAddr = &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8787}
 
 func TestGate_RefusesOverTheInFlightCap(t *testing.T) {
 	b := &blockingRouter{entered: make(chan struct{}), release: make(chan struct{})}
-	g := newGate(Handler(b, nil, ""), loopbackAddr, Limit(1, 0))
+	g := newGate(Handler(b, nil, nil, ""), loopbackAddr, Limit(1, 0))
 
 	first := make(chan int)
 	go func() { first <- postJSON(t, g).Code }()
@@ -213,7 +213,7 @@ func TestGate_RefusesOverTheInFlightCap(t *testing.T) {
 
 func TestGate_RefusesOverThePerMinuteCap(t *testing.T) {
 	now := time.Unix(1_000_000, 0)
-	g := newGate(Handler(&stubRouter{}, nil, ""), loopbackAddr, Limit(0, 2))
+	g := newGate(Handler(&stubRouter{}, nil, nil, ""), loopbackAddr, Limit(0, 2))
 	g.now = func() time.Time { return now }
 
 	for i := range 2 {
