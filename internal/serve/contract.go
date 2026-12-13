@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ankit373/hydra/internal/checks"
 	"github.com/ankit373/hydra/internal/rank"
 	"github.com/ankit373/hydra/internal/trust"
 )
@@ -65,22 +66,13 @@ const (
 // Checks are the checks a request may name: the ones that need no file on this machine.
 var Checks = []string{"ground", "match:pattern=<re>", "gen"}
 
-// AnswerChecks are the checks POST /v1/check takes: ones that read only the request.
-var AnswerChecks = []string{"ground", "match:pattern=<re>", "sum:<spec>"}
-
-// clientCheck reports a check a client may name: it reads no file, fetches no URL
-// and runs no command, so a client cannot probe or reach out from this machine.
-func clientCheck(c string) bool {
-	return c == "ground" || strings.HasPrefix(c, "match:pattern=")
-}
-
 // requestChecks reads every CheckHeader value. Each is one check, never split on
 // commas, since a pattern may hold one.
 func requestChecks(h http.Header) ([]string, error) {
 	var out []string
 	for _, v := range h.Values(CheckHeader) {
 		c := strings.TrimSpace(v)
-		if c != "gen" && !clientCheck(c) {
+		if c != "gen" && (!checks.AnswerOnly(c) || strings.HasPrefix(c, "sum:")) {
 			return nil, fmt.Errorf("%s: unknown check %q, want one of %s", CheckHeader, c, strings.Join(Checks, ", "))
 		}
 		out = append(out, c)

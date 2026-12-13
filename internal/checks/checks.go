@@ -26,7 +26,18 @@ import (
 
 // Specs are the checks that read the answer itself, so a dispatch, which
 // writes no file, can still run them.
-var Specs = []string{"ground", "links", "citations", "match:labels=<file>", "match:pattern=<re>", "sum:<total>=<list>[].<field> or sum:<total>=<field>,<field>", "cmd:<command with {answer} or {file}>"}
+var Specs = []string{"ground", "links", "citations", "match:labels=<file>", "match:pattern=<re>", sumSpec, "cmd:<command with {answer} or {file}>"}
+
+const sumSpec = "sum:<total>=<list>[].<field> or sum:<total>=<field>,<field>"
+
+// AnswerSpecs read only the answer and its source: no file, no URL, no command.
+// They are all a client or a model may name, since either may not be the local user.
+var AnswerSpecs = []string{"ground", "match:pattern=<re>", sumSpec}
+
+// AnswerOnly reports whether spec is one of AnswerSpecs.
+func AnswerOnly(spec string) bool {
+	return spec == "ground" || strings.HasPrefix(spec, "match:pattern=") || strings.HasPrefix(spec, "sum:")
+}
 
 // ErrCmdOff refuses a cmd: check where the spec came from outside the machine's user.
 var ErrCmdOff = errors.New("cmd: checks run a command and are off here")

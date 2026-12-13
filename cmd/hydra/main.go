@@ -2506,7 +2506,7 @@ func cmdOracle() *cobra.Command {
 func cmdMCP() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "mcp",
-		Short: "Local accountability ledger: record and gate what agents touch",
+		Short: "Record and gate what agents touch, and serve hydra's checks to them over MCP",
 	}
 
 	// check: evaluate the policy for an access and record the decision.
@@ -2837,7 +2837,7 @@ func cmdMCP() *cobra.Command {
 	}
 	verifyChain.Flags().BoolVar(&chainJSON, "json", false, "machine-readable JSON output")
 
-	cmd.AddCommand(check, record, verify, logCmd, report, verifyChain, cmdMCPRegistry())
+	cmd.AddCommand(check, record, verify, logCmd, report, verifyChain, cmdMCPRegistry(), cmdMCPServe())
 	return cmd
 }
 
