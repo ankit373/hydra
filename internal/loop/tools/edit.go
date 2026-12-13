@@ -44,6 +44,12 @@ func (t editTool) Call(ctx context.Context, args json.RawMessage) (string, error
 	}
 	defer root.Close()
 	// Through the root first, so a path or symlink leading outside is refused before anything is written.
+	// Stat before reading: opening a FIFO blocks until a writer shows up.
+	if info, err := root.Stat(a.Path); err != nil {
+		return "", fmt.Errorf("cannot read %q in the task directory: %w", a.Path, err)
+	} else if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("%q is not a regular file", a.Path)
+	}
 	before, err := root.ReadFile(a.Path)
 	if err != nil {
 		return "", fmt.Errorf("cannot read %q in the task directory: %w", a.Path, err)

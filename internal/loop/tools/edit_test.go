@@ -83,6 +83,16 @@ func TestEdit_RefusesOutsideDir(t *testing.T) {
 	}
 }
 
+func TestEdit_RefusesDirectory(t *testing.T) {
+	env := editEnv(t)
+	if err := os.Mkdir(filepath.Join(env.Dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Edit(env).Call(context.Background(), editArgs(t, "sub", "a", "b")); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+		t.Errorf("err = %v, want a not a regular file refusal", err)
+	}
+}
+
 func TestEdit_Logged(t *testing.T) {
 	env := editEnv(t)
 	writeFile(t, filepath.Join(env.Dir, "p.go"), goSrc)
