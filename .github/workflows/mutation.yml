@@ -52,7 +52,7 @@ jobs:
               -out "$out/summary.md" "$out/changed.json"
             cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
           elif [ "$code" -eq 0 ]; then
-            echo "No Go code under cmd/ or internal/ changed, so nothing to mutate." >> "$GITHUB_STEP_SUMMARY"
+            echo "No Go code to mutate changed under cmd/ or internal/ (cmd/hydra is skipped until #2154)." >> "$GITHUB_STEP_SUMMARY"
           fi
           case "$code" in
             0) ;;

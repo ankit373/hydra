@@ -32,8 +32,7 @@ jobs:
       - name: One shard per top-level directory
         id: dirs
         run: |
-          mod="$(go list -m)"
-          dirs="$(go list ./internal/... ./cmd/... | sed -E "s#^$mod/((internal|cmd)/[^/]+).*#\1#" | sort -u | jq -Rcs 'split("\n") | map(select(. != ""))')"
+          dirs="$(scripts/mutation.sh --all --list | sed 's|^\./||' | jq -Rcs 'split("\n") | map(select(. != ""))')"
           echo "dirs=$dirs" >> "$GITHUB_OUTPUT"
           echo "$dirs" | jq -r '.[]'
 

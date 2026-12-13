@@ -7,12 +7,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
 
-// scripts/mutation.sh --diff picks what the PR mutation job runs on. Test-only
-// and non-Go changes must pick nothing, and a nested dir must fold into its parent.
+// scripts/mutation.sh --diff picks what the PR mutation job runs on. Test-only, non-Go and
+// cmd/hydra changes pick nothing, and a nested dir folds into its parent.
 func TestMutationScript_DiffPicksChangedPackages(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Fatal("git is needed to build the fixture repo")
@@ -60,8 +61,12 @@ func TestMutationScript_DiffPicksChangedPackages(t *testing.T) {
 
 	write("internal/a/a_test.go")
 	write("README.md")
+	write("cmd/hydra/main.go") // skipped until #2154
 	if got := list(); !strings.HasPrefix(got, "mutation.sh: no Go code") {
-		t.Fatalf("test-only change picked %q", got)
+		t.Fatalf("test-only and cmd/hydra changes picked %q", got)
+	}
+	if got := strings.TrimSpace(run("bash", script, "--list", "./cmd/hydra")); got != "./cmd/hydra" {
+		t.Fatalf("named explicitly, cmd/hydra should still run; got %q", got)
 	}
 
 	write("internal/b/b.go")
@@ -73,5 +78,31 @@ func TestMutationScript_DiffPicksChangedPackages(t *testing.T) {
 	}
 	if got, want := list(), "./cmd/c\n./internal/b"; got != want {
 		t.Fatalf("picked\n%s\nwant\n%s", got, want)
+	}
+}
+
+// --all is the weekly shard list: every top-level dir under internal/ and cmd/ but cmd/hydra (#2154).
+func TestMutationScript_AllSkipsCmdHydra(t *testing.T) {
+	script, err := filepath.Abs("../../scripts/mutation.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("bash", script, "--all", "--list")
+	cmd.Dir = "../.."
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("mutation.sh --all --list: %v", err)
+	}
+	dirs := strings.Fields(string(out))
+	if slices.Contains(dirs, "./cmd/hydra") {
+		t.Error("--all includes ./cmd/hydra")
+	}
+	for _, want := range []string{"./cmd/hyverify", "./internal/stats", "./internal/bench"} {
+		if !slices.Contains(dirs, want) {
+			t.Errorf("--all is missing %s", want)
+		}
+	}
+	if slices.Contains(dirs, "./internal/bench/replay") {
+		t.Error("--all should list top-level dirs only")
 	}
 }
