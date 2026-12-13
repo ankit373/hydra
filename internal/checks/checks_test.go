@@ -112,3 +112,14 @@ func TestSourcePrompt_FencesForGround(t *testing.T) {
 		t.Errorf("verdict %+v, want a pass against the fenced source", v)
 	}
 }
+
+func TestAnswerOnly(t *testing.T) {
+	for spec, want := range map[string]bool{
+		"ground": true, "match:pattern=^a$": true, "sum:total=a,b": true,
+		"match:labels=/etc/hosts": false, "links": false, "citations": false, "cmd:echo {answer}": false, "gen": false,
+	} {
+		if got := AnswerOnly(spec); got != want {
+			t.Errorf("AnswerOnly(%q) = %v, want %v", spec, got, want)
+		}
+	}
+}
