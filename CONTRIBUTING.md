@@ -295,6 +295,52 @@ go run ./ci/covergate -profile cover.out -config ci/coverage-floors.txt
 The gate has its own tests (`ci/covergate`), driven to both verdicts, a gate
 that cannot go red is not a gate.
 
+### Mutation testing
+
+Coverage says a line ran. It does not say a test would fail if that line were
+wrong. [Gremlins](https://gremlins.dev) checks that: it flips a `>` to `>=`, a
+`+` to `-`, and so on, reruns the tests, and lists each change no test caught
+as LIVED.
+
+On a PR that touches Go under `cmd/` or `internal/`, the `Mutation (changed
+lines)` job mutates only the lines the PR changed. The score and the surviving
+mutants go in the job summary, and the JSON is an artifact. It is report-only
+and not a required check: a low score never blocks a merge. A weekly run
+(Sundays, or **Run workflow** on `mutation.yml`) covers all of `internal/` and
+`cmd/`, one job per top-level directory, and the summary job joins them.
+
+Run it locally the same way:
+
+```bash
+scripts/mutation.sh ./internal/stats                 # a whole package, and the ones below it
+scripts/mutation.sh --diff origin/main               # only the lines your branch changed
+scripts/mutation.sh --diff origin/main --list        # which packages that would cover
+scripts/mutation.sh --out r.json ./internal/stats    # also write the JSON report
+go run ./ci/mutationreport r.json                    # the table CI prints
+```
+
+The first run installs Gremlins (pinned in the script) into
+`~/.cache/hydra/gremlins`. Its go.mod needs Go 1.27, so the script lets `go`
+fetch that toolchain for the build; the tests still run on this repo's.
+
+To fix a survivor, write a test that fails on the mutated code, then rerun
+just that mutant by the ID in the summary:
+
+```bash
+scripts/mutation.sh ./internal/stats -- --mutant 'internal/stats/beta.go:betaCDF:CONDITIONALS_BOUNDARY#1'
+```
+
+Anything after `--` goes to `gremlins unleash` as it is. The exit code is
+Gremlins' own ([exit codes](https://gremlins.dev/latest/usage/commands/unleash/#exit-codes)):
+0 passed, 1 could not run, 13 the `--mutant` LIVED, 20 the diff named no file
+it could mutate. A NOT COVERED mutant is a line no test runs; coverage is the
+fix there, not a sharper assert. A survivor can also be an equivalent mutant,
+one no test could catch because the behaviour does not change. Mark that line
+with a reason, `x := a + b //nomutant:arithmetic-base a is always 0 here`,
+rather than write a test that pins nothing. The colon matters: a bare
+`//nomutant` suppresses nothing
+([nomutant](https://gremlins.dev/latest/usage/nomutant-directive/)).
+
 ### The routing bench
 
 A PR touching `internal/`, `registry/`, `go.mod` or `go.sum` gets one comment
