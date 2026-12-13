@@ -9,13 +9,10 @@ on:
       - "scripts/mutation.sh"
       - "ci/mutationreport/**"
       - ".github/workflows/mutation.yml"
-  schedule:
-    - cron: "0 1 * * 0"
-  workflow_dispatch:
 
 concurrency:
-  group: mutation-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: mutation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -23,7 +20,6 @@ permissions:
 jobs:
   changed:
     name: Mutation (changed lines)
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
@@ -71,126 +67,3 @@ jobs:
           path: ${{ runner.temp }}/mutation
           if-no-files-found: ignore
           retention-days: 7
-
-  plan:
-    name: Mutation (plan)
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    outputs:
-      dirs: ${{ steps.dirs.outputs.dirs }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Set up Go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: One shard per top-level directory
-        id: dirs
-        run: |
-          mod="$(go list -m)"
-          dirs="$(go list ./internal/... ./cmd/... | sed -E "s#^$mod/((internal|cmd)/[^/]+).*#\1#" | sort -u | jq -Rcs 'split("\n") | map(select(. != ""))')"
-          echo "dirs=$dirs" >> "$GITHUB_OUTPUT"
-          echo "$dirs" | jq -r '.[]'
-
-  shard:
-    name: Mutation (${{ matrix.dir }})
-    needs: plan
-    runs-on: ubuntu-latest
-    timeout-minutes: 350
-    strategy:
-      fail-fast: false
-      max-parallel: 8
-      matrix:
-        dir: ${{ fromJSON(needs.plan.outputs.dirs) }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Set up Go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - uses: actions/cache@v6
-        with:
-          path: ~/.cache/hydra/gremlins
-          key: gremlins-${{ runner.os }}-${{ hashFiles('scripts/mutation.sh') }}
-
-      - name: Mutate ${{ matrix.dir }}
-        env:
-          DIR: ${{ matrix.dir }}
-        run: |
-          name="${DIR//\//_}"
-          out="$RUNNER_TEMP/mutation"
-          mkdir -p "$out"
-          start=$SECONDS
-          code=0
-          timeout 330m scripts/mutation.sh --out "$out/$name.json" "./$DIR" || code=$?
-          echo "$DIR $((SECONDS - start))s exit=$code" | tee "$out/$name.time"
-          if [ -f "$out/$name.json" ]; then
-            go run ./ci/mutationreport -title "Mutation testing: $DIR" "$out/$name.json" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "::warning::no report for $DIR (exit $code)"
-          fi
-
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: mutation-${{ strategy.job-index }}
-          path: ${{ runner.temp }}/mutation
-          if-no-files-found: ignore
-          retention-days: 30
-
-  summary:
-    name: Mutation (summary)
-    needs: shard
-    if: always() && needs.shard.result != 'skipped'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Set up Go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: mutation-*
-          path: ${{ runner.temp }}/mutation
-          merge-multiple: true
-
-      - name: Summarise every package
-        run: |
-          out="$RUNNER_TEMP/mutation"
-          shopt -s nullglob
-          reports=("$out"/*.json)
-          if [ ${#reports[@]} -eq 0 ]; then
-            echo "No shard wrote a report." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          go run ./ci/mutationreport -title "Mutation testing: internal/ and cmd/" \
-            -out "$out/summary.md" "${reports[@]}"
-          {
-            cat "$out/summary.md"
-            echo
-            echo "### Time per shard"
-            echo
-            sort "$out"/*.time | sed 's/^/- /'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: mutation-all
-          path: ${{ runner.temp }}/mutation
-          retention-days: 30

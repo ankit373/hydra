@@ -306,7 +306,7 @@ On a PR that touches Go under `cmd/` or `internal/`, the `Mutation (changed
 lines)` job mutates only the lines the PR changed. The score and the surviving
 mutants go in the job summary, and the JSON is an artifact. It is report-only
 and not a required check: a low score never blocks a merge. A weekly run
-(Sundays, or **Run workflow** on `mutation.yml`) covers all of `internal/` and
+(Sundays, or **Run workflow** on `mutation-weekly.yml`) covers all of `internal/` and
 `cmd/`, one job per top-level directory, and the summary job joins them.
 
 Run it locally the same way:
