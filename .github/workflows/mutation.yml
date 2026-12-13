@@ -1,0 +1,69 @@
+name: Mutation testing
+
+on:
+  pull_request:
+    branches: [main, "release/v*"]
+    paths:
+      - "cmd/**/*.go"
+      - "internal/**/*.go"
+      - "scripts/mutation.sh"
+      - "ci/mutationreport/**"
+      - ".github/workflows/mutation.yml"
+
+concurrency:
+  group: mutation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changed:
+    name: Mutation (changed lines)
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/hydra/gremlins
+          key: gremlins-${{ runner.os }}-${{ hashFiles('scripts/mutation.sh') }}
+
+      - name: Mutate the lines this PR changed
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          out="$RUNNER_TEMP/mutation"
+          mkdir -p "$out"
+          code=0
+          timeout 40m scripts/mutation.sh --diff "origin/$BASE_REF" --out "$out/changed.json" || code=$?
+          if [ -f "$out/changed.json" ]; then
+            go run ./ci/mutationreport -title "Mutation testing: lines this PR changed" \
+              -out "$out/summary.md" "$out/changed.json"
+            cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$code" -eq 0 ]; then
+            echo "No Go code to mutate changed under cmd/ or internal/ (cmd/hydra is skipped until #2154)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          case "$code" in
+            0) ;;
+            124) echo "::warning::mutation run passed 40 minutes and was stopped; no report" ;;
+            *) echo "::warning::gremlins exited $code; see the exit codes in CONTRIBUTING.md" ;;
+          esac
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mutation-changed
+          path: ${{ runner.temp }}/mutation
+          if-no-files-found: ignore
+          retention-days: 7
