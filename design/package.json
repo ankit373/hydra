@@ -11,5 +11,8 @@
     "@terrazzo/cli": "2.10.0",
     "@terrazzo/plugin-css": "2.10.0",
     "colorjs.io": "0.5.2"
+  },
+  "overrides": {
+    "mout": "^1.2.4"
   }
 }
