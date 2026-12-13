@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -90,10 +92,22 @@ func TestMCPServe_GroundVerdict(t *testing.T) {
 	}
 }
 
-func TestMCPServe_CmdCheckRefused(t *testing.T) {
-	res := callTool(t, `{"check":"cmd:touch {file}","answer":"x"}`)
-	if !res.IsError || !strings.Contains(res.Content[0].Text, checks.ErrCmdOff.Error()) {
-		t.Errorf("result %+v, want a tool error refusing the command", res)
+func TestMCPServe_OnlyAnswerChecks(t *testing.T) {
+	labels := filepath.Join(t.TempDir(), "labels.txt")
+	if err := os.WriteFile(labels, []byte("secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, spec := range []string{"cmd:touch {file}", "match:labels=" + labels, "links", "citations"} {
+		args, err := json.Marshal(map[string]string{"check": spec, "answer": "secret http://127.0.0.1:9/"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res := callTool(t, string(args)); !res.IsError || !strings.Contains(res.Content[0].Text, "unknown check") {
+			t.Errorf("%s: result %+v, want a tool error refusing it", spec, res)
+		}
+	}
+	if res := callTool(t, `{"check":"sum:total=a,b","answer":"{\"total\":3,\"a\":1,\"b\":2}"}`); res.IsError || !res.StructuredContent.Checked {
+		t.Errorf("sum: result %+v, want a check that ran", res)
 	}
 }
 

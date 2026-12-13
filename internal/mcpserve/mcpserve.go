@@ -179,6 +179,9 @@ func (s *Server) call(ctx context.Context, raw json.RawMessage) map[string]any {
 	if c.Check == "" || c.Answer == "" {
 		return toolError("check and answer are both required")
 	}
+	if !checks.AnswerOnly(c.Check) {
+		return toolError(fmt.Sprintf("unknown check %q, want one of %s", c.Check, strings.Join(checks.AnswerSpecs, ", ")))
+	}
 	v, err := s.Check(ctx, c)
 	if err != nil {
 		return toolError(err.Error())
@@ -232,7 +235,7 @@ func text(s string) map[string]string { return map[string]string{"type": "text",
 func capabilities() map[string]any { return map[string]any{"tools": map[string]any{}} }
 
 const instructions = "Call hydra_check on an answer before you report it done. No model is called; " +
-	"ground, match and sum run on this machine, and links and citations fetch only the URLs, behind hydra's ledger."
+	"ground, match:pattern= and sum run on this machine and read only the answer and source."
 
 func tool() map[string]any {
 	str := func(desc string) map[string]string { return map[string]string{"type": "string", "description": desc} }
@@ -240,8 +243,8 @@ func tool() map[string]any {
 		"name":  ToolName,
 		"title": "Check an answer with hydra",
 		"description": "Check an answer before you say it is done. check is one of: ground (every number, date, " +
-			"name and quote in the answer must appear in source), match:pattern=<re>, match:labels=<file>, sum:..., " +
-			"links, citations. cmd: checks are refused. checked=false means the check could not run, never a pass.",
+			"name and quote in the answer must appear in source), match:pattern=<re> or sum:.... " +
+			"Checks that read a file, fetch a URL or run a command are refused. checked=false means the check could not run, never a pass.",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{

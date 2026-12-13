@@ -53,8 +53,8 @@ func check(c Checker) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "check and answer are both required")
 			return
 		}
-		if !clientCheck(in.Check) && !strings.HasPrefix(in.Check, "sum:") {
-			writeError(w, http.StatusBadRequest, fmt.Sprintf("unknown check %q, want one of %s", in.Check, strings.Join(AnswerChecks, ", ")))
+		if !checks.AnswerOnly(in.Check) {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("unknown check %q, want one of %s", in.Check, strings.Join(checks.AnswerSpecs, ", ")))
 			return
 		}
 		id := runid.New()

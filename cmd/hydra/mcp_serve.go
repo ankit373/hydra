@@ -19,8 +19,8 @@ func cmdMCPServe() *cobra.Command {
 		Short: "Serve hydra's checks to any MCP harness over stdio, as the hydra_check tool",
 		Long: "Serve hydra's checks to any MCP harness over stdio, as the hydra_check tool.\n\n" +
 			"A harness starts this as a subprocess and asks it whether an answer passes a named\n" +
-			"check, for example ground against a source. No model is called and cmd: checks are\n" +
-			"refused. Each call is its own run with a check span.",
+			"check, for example ground against a source. No model is called. Only ground,\n" +
+			"match:pattern= and sum: are taken. Each call is its own run with a check span.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			s := &mcpserve.Server{Check: mcpCheck, Version: build.Version}
