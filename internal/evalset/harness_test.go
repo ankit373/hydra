@@ -63,7 +63,7 @@ func TestCleanHarness(t *testing.T) {
 		" opencode ":             "opencode",
 		"aider\x1b[2J\r\n":       "aider2j",
 		"head@harness/1.0":       "headharness1.0",
-		"\u202eevil":                  "evil",
+		"\u202eevil":             "evil",
 		strings.Repeat("a", 100): strings.Repeat("a", maxHarnessLen),
 		"\x00\x01":               "",
 		"":                       "",
