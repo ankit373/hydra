@@ -100,3 +100,12 @@ func TestSearch_StopsAtCap(t *testing.T) {
 		t.Errorf("got %q for no match", out)
 	}
 }
+
+func TestSearch_SaysWhenALineIsTooLong(t *testing.T) {
+	env := testEnv(t)
+	writeFile(t, filepath.Join(env.Dir, "big.txt"), strings.Repeat("x", 2<<20)+"\nmatch\n")
+	out, err := Search(env).Call(context.Background(), args(t, "text", "match"))
+	if err != nil || !strings.Contains(out, "big.txt: a line over 1 MiB") {
+		t.Errorf("got %q, %v; want the skipped file named", out, err)
+	}
+}

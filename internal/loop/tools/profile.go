@@ -149,6 +149,9 @@ func (t searchTool) Call(_ context.Context, args json.RawMessage) (string, error
 				}
 			}
 		}
+		if errors.Is(sc.Err(), bufio.ErrTooLong) {
+			fmt.Fprintf(&hits, "%s: a line over 1 MiB, rest of the file not searched\n", path)
+		}
 		return nil
 	})
 	switch {
