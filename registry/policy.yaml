@@ -42,6 +42,8 @@
 #   max_retries             int , how many stronger heads a failed check may ask
 #   escalate_on_fail        bool, false means a failed check asks no stronger head
 #   confidence_threshold    float (0-1), escalate if model confidence below
+#   certify_alpha           float (0-0.5), hyctl dispatch runs --certify at this alpha;
+#                           0 = off. An explicit --certify wins. Match on task_type.
 #   ── Observability ────────────────────────────────────────────
 #   track_tokens            bool, log token cost to logs/cost.jsonl
 #   ── Context ──────────────────────────────────────────────────
@@ -87,6 +89,7 @@ defaults:
   max_retries: 1
   escalate_on_fail: true
   confidence_threshold: 0.0
+  certify_alpha: 0.0         # 0 = off; a rule turns it on for one kind of work
   # Observability
   track_tokens: true
   # Context
@@ -229,6 +232,16 @@ rules:
       file_count_gt: 2
     apply:
       use_repo_map: true       # inject compressed repo summary
+
+  # ── Certified acceptance per kind of work ─────────────────────────────────
+  # task_type is the kind of work as given to --kind: extraction, or
+  # extraction.invoices for one area. Off until uncommented.
+  #
+  # - name: certify_extraction
+  #   when:
+  #     task_type: extraction
+  #   apply:
+  #     certify_alpha: 0.05
 
   # ── Always-on tail rule ────────────────────────────────────────────────────
 

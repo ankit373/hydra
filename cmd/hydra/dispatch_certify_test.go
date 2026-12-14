@@ -18,12 +18,12 @@ func labelArgs(t *testing.T, extra ...string) []string {
 	return append(append(args, extra...), "label this ticket: I was charged twice")
 }
 
-// seedLabels runs one plain dispatch to learn the head, kind and check names the
-// verdict log uses, then adds `wrong` wrong answers the check never passed and
-// 30 right ones it always did, all under those names, with ground truth.
-func seedLabels(t *testing.T, wrong int) {
+// seedLabels runs one plain dispatch, with extra flags, to learn the head, kind
+// and check names the verdict log uses, then adds `wrong` wrong answers the check
+// never passed and 30 right ones it always did, all under those names, with ground truth.
+func seedLabels(t *testing.T, wrong int, extra ...string) {
 	t.Helper()
-	if _, out, err := run(t, labelArgs(t)...); err != nil {
+	if _, out, err := run(t, labelArgs(t, extra...)...); err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, out)
 	}
 	joint, err := evalset.Joint(evalset.VerdictsPath())
@@ -78,7 +78,7 @@ func TestDispatch_CertifyAcceptsWithCalibratedChecks(t *testing.T) {
 	dispatchable(t, "billing")
 	seedLabels(t, 60)
 
-	out, cobraOut, err := run(t, labelArgs(t, "--certify", "0.05")...)
+	out, cobraOut, err := run(t, labelArgs(t, "--certify", "0.05", "--certify-candidates", "1")...)
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
 	}
@@ -110,7 +110,7 @@ func TestDispatch_CertifyNotVerifiedWithFewLabels(t *testing.T) {
 	dispatchable(t, "billing")
 	seedLabels(t, 20)
 
-	out, cobraOut, err := run(t, labelArgs(t, "--certify", "0.05")...)
+	out, cobraOut, err := run(t, labelArgs(t, "--certify", "0.05", "--certify-candidates", "1")...)
 	if err != nil {
 		t.Fatalf("not verified must not be an error: %v (%s)", err, cobraOut)
 	}
@@ -127,7 +127,7 @@ func TestDispatch_CertifyNotVerifiedWithFewLabels(t *testing.T) {
 func TestDispatch_CertifyFailedCheckIsFutile(t *testing.T) {
 	dispatchable(t, "refund")
 	seedLabels(t, 60) // the head answers "refund", which the label check fails
-	out, cobraOut, err := run(t, labelArgs(t, "--certify", "0.05")...)
+	out, cobraOut, err := run(t, labelArgs(t, "--certify", "0.05", "--certify-candidates", "1")...)
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
 	}

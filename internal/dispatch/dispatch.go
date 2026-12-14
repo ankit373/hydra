@@ -112,6 +112,8 @@ type Options struct {
 
 	// CertifyAlpha is the alpha certified acceptance was asked for, logged on the route; 0 when not.
 	CertifyAlpha float64
+	// CertifyFrom names what set CertifyAlpha: the flag or the policy.
+	CertifyFrom string
 
 	// Messages is a whole conversation, when the caller has one, and Tools the
 	// functions a head may call. Both exist for `hyctl serve`: an agent loop
