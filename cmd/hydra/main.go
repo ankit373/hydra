@@ -2443,7 +2443,7 @@ func cmdOracle() *cobra.Command {
 					Task:   taskText,
 					Domain: domain, Source: src, Candidate: candidate,
 					Passed: v.Passed, Detail: v.Detail,
-					Enum: enum, Tier: tier, Head: spanEv.Head,
+					Enum: enum, Tier: tier, Head: spanEv.Head, Harness: spanHarness(spanEv),
 				})
 			}
 			if candidate != "" || scoreSpan != "" {

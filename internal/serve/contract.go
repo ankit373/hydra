@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/ankit373/hydra/internal/checks"
+	"github.com/ankit373/hydra/internal/evalset"
 	"github.com/ankit373/hydra/internal/rank"
 	"github.com/ankit373/hydra/internal/trust"
 )
@@ -42,6 +43,10 @@ const (
 	CheckResultHeader = "X-Hydra-Check-Result"
 	// CheckDetailHeader is one line on that verdict: what failed, what could not run, or what passed.
 	CheckDetailHeader = "X-Hydra-Check-Detail"
+
+	// HarnessHeader names the client's agent loop, request only; recorded on
+	// the run so answers can be compared per harness. See harness.
+	HarnessHeader = "X-Hydra-Harness"
 
 	// CompactedHeader says the request went out with a checked pack in place of
 	// the turns it covers: the pack's id and how many probe questions agreed.
@@ -208,6 +213,28 @@ func conversation(h http.Header) (string, error) {
 		return "", fmt.Errorf("%s is %d bytes, over the %d byte limit", ConversationHeader, len(c), maxConversationKey)
 	}
 	return c, nil
+}
+
+// userAgentHarness maps a User-Agent's product token to the harness that
+// sends it, from each one's source: codex-rs/login/src/auth/default_client.rs
+// and opencode packages/core/src/app.ts. A client not listed is unknown.
+var userAgentHarness = map[string]string{
+	"codex_cli_rs": "codex",
+	"codex_exec":   "codex",
+	"opencode":     "opencode",
+}
+
+// harness is HarnessHeader cleaned, else a known User-Agent's harness, else
+// evalset.HarnessUnknown: a served request always has some loop around it.
+func harness(h http.Header) string {
+	if name := evalset.CleanHarness(h.Get(HarnessHeader)); name != "" {
+		return name
+	}
+	product, _, _ := strings.Cut(h.Get("User-Agent"), "/")
+	if name, ok := userAgentHarness[strings.ToLower(strings.TrimSpace(product))]; ok {
+		return name
+	}
+	return evalset.HarnessUnknown
 }
 
 // objective reads ObjectiveHeader; empty means the client left it to the route.

@@ -28,6 +28,7 @@ import (
 	"github.com/ankit373/hydra/internal/cost"
 	"github.com/ankit373/hydra/internal/egress"
 	"github.com/ankit373/hydra/internal/embed"
+	"github.com/ankit373/hydra/internal/evalset"
 	"github.com/ankit373/hydra/internal/executor"
 	"github.com/ankit373/hydra/internal/handoff"
 	"github.com/ankit373/hydra/internal/health"
@@ -162,6 +163,11 @@ type Options struct {
 	// one conversation can be found again. Empty for a single-shot dispatch.
 	Conversation string
 
+	// Harness is the loop of the client that sent a served request; empty when
+	// hydra asks the model itself. EditFormat is how the answer writes a file.
+	Harness    string
+	EditFormat string
+
 	// Decision is the routing rules' verdict, computed once by the caller.
 	// Nil means this dispatch computes it itself, which is right for callers
 	// that have no --confidence to apply and no blast radius to supply.
@@ -261,6 +267,9 @@ type Result struct {
 	// SpanID is the span of the attempt that answered, so a later verdict can be
 	// scored on it. Empty for a cached answer and a dry run.
 	SpanID string
+
+	// Harness is the loop that produced Output, from Harness(Head, Options.Harness).
+	Harness string
 
 	// CostUSD is this call's price, set once from CallCost: every cost row,
 	// runlog span and caller reads it rather than pricing the call again.
@@ -1027,7 +1036,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 			SpanID: span, ParentSpanID: taskSpan,
 			Head: h.ID, Model: h.Name, Tier: tier,
 			Detail: fmt.Sprintf("candidate %d of %d", i+1, of),
-			Meta:   attemptMeta(i, of, last, lastReason),
+			Meta:   attemptMeta(i, of, last, lastReason, Harness(h, opts.Harness)),
 		})
 		// What this head is sent: placeholders when it is remote and redaction is on.
 		out := outgoing{prompt: sentPrompt, parts: sentParts, system: opts.System, msgs: opts.Messages, class: class}
@@ -1266,7 +1275,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 		}
 		r := &Result{Output: resp.Output, Head: h, Fallbacks: candidates[i+1:], Retries: i, Attempts: attempts, Gates: gates, Response: resp,
 			Domain: domain, Scores: scores, Objective: opts.Objective, SpanID: span,
-			CostUSD: responseCost(d.pricing, h, resp)}
+			Harness: Harness(h, opts.Harness), CostUSD: responseCost(d.pricing, h, resp)}
 		if out.redacted {
 			r.Redacted, r.Unrestored, r.RedactionMiss = vault.Len(), unrestored, miss
 		}
@@ -1386,10 +1395,10 @@ func outside(all, in []provider.Head) []provider.Head {
 	return slices.DeleteFunc(all, func(h provider.Head) bool { return seen[h.ID] })
 }
 
-// attemptMeta is a head_selected event's Meta; past a rejected answer it names
-// that answer's span and why, so the two attempts read as one decision.
-func attemptMeta(i, n int, rejected *Result, reason string) map[string]any {
-	m := map[string]any{"attempt": i + 1, "candidates": n}
+// attemptMeta is a head_selected event's Meta, with the harness the head runs in;
+// past a rejected answer it names that answer's span and why, as one decision.
+func attemptMeta(i, n int, rejected *Result, reason, harness string) map[string]any {
+	m := map[string]any{"attempt": i + 1, "candidates": n, MetaHarness: harness}
 	if rejected != nil {
 		m["escalated_from"], m["reason"] = rejected.SpanID, reason
 	}
@@ -2024,8 +2033,34 @@ func taskMeta(opts Options) map[string]any {
 	if opts.Objective != "" {
 		meta["objective"] = string(opts.Objective)
 	}
+	if opts.Harness != "" {
+		meta[MetaHarness] = opts.Harness
+	}
+	if opts.EditFormat != "" {
+		meta[MetaEditFormat] = opts.EditFormat
+	}
 	maps.Copy(meta, conversationMeta(opts))
 	return meta
+}
+
+// Span meta keys for the harness and edit format; see evalset.Example.
+const (
+	MetaHarness    = "harness"
+	MetaEditFormat = "edit_format"
+)
+
+// Harness is the loop that produced h's answer. A CLI head is an agent with its
+// own loop, so it is its binary whoever called; otherwise the served client's, else direct.
+func Harness(h provider.Head, served string) string {
+	switch {
+	case h.Source == "cli":
+		return h.ID
+	case h.Source == "registry":
+		return "agy" // every registry head runs through the agy binary
+	case served != "":
+		return served
+	}
+	return evalset.HarnessDirect
 }
 
 // conversationMeta is the chat a served task continues and how many messages

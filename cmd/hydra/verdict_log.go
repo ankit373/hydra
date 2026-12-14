@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/ankit373/hydra/internal/dispatch"
 	"github.com/ankit373/hydra/internal/evalset"
 	"github.com/ankit373/hydra/internal/runlog"
 )
@@ -29,6 +30,15 @@ func loadSpan(runID, span string) (runlog.Event, error) {
 		return runlog.Event{}, fmt.Errorf("span %q not found in run %s, or ambiguous", span, runID)
 	}
 	return ev, nil
+}
+
+// spanHarness is the harness a span's head ran in. A candidate with no span, or
+// one logged before #1893, came from a loop hydra cannot name.
+func spanHarness(span runlog.Event) string {
+	if h, _ := span.Meta[dispatch.MetaHarness].(string); h != "" {
+		return h
+	}
+	return evalset.HarnessUnknown
 }
 
 // fileVerdict appends v to the verdict log, filling the answer's identity from
