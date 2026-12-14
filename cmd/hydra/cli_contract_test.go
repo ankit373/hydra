@@ -34,7 +34,8 @@ func run(t *testing.T, args ...string) (stdout, cobraOut string, err error) {
 	var buf bytes.Buffer
 	root.SetOut(&buf)
 	root.SetErr(&buf)
-	root.SetArgs(args)
+	// Never nil: cobra then reads os.Args, the test binary's own flags (#2154).
+	root.SetArgs(append([]string{}, args...))
 	// Cobra's default is to print usage on every error, which buries the actual
 	// message. Silenced here so the assertion sees what the handler returned.
 	root.SilenceUsage = true
@@ -79,6 +80,19 @@ func cliSandbox(t *testing.T) *testutil.Sandbox {
 		t.Fatal(err)
 	}
 	return s
+}
+
+// Gremlins maps each test by running it alone as `hydra.test -test.run ^Name$`. With no
+// args, run must not hand cobra that argv as if a user had typed it (#2154).
+func TestRun_NoArgsIgnoresTheTestBinarysArgv(t *testing.T) {
+	cliSandbox(t)
+	orig := os.Args
+	t.Cleanup(func() { os.Args = orig })
+	os.Args = []string{orig[0], "-test.run", "^TestSomething$"}
+
+	if _, _, err := run(t); err != nil {
+		t.Fatalf("the bare command read the test binary's argv: %v", err)
+	}
 }
 
 // Every subcommand must have help text, and none may panic when asked for it.
