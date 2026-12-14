@@ -76,6 +76,14 @@ type cliParsed struct {
 	CacheReadTokens  int
 	CacheWriteTokens int
 	CostUSD          float64 // 0 when the CLI reports no cost
+	Events           []cliEvent
+}
+
+// cliEvent is something the agent did on its own: a command it ran or a file
+// it changed. Parsed here; logging them is #1906.
+type cliEvent struct {
+	Kind   string // "command" or "file_change"
+	Detail string
 }
 
 // finish turns a CLI's stdout into a Response. A parser's answer and reported
@@ -141,9 +149,9 @@ var cliTemplates = map[string]cliTemplate{
 	// claude --print --output-format json "<prompt>"
 	// (https://code.claude.com/docs/en/cli-reference, https://code.claude.com/docs/en/headless).
 	"anthropic": {args: []string{"--print", "--output-format", "json", ""}, parse: parseClaudeJSON},
-	// codex exec "<prompt>": bare codex opens its TUI (#491). exec refuses to run outside a
+	// codex exec --json "<prompt>": bare codex opens its TUI (#491). exec refuses to run outside a
 	// git repo unless told; it stays read-only (https://learn.chatgpt.com/docs/non-interactive-mode).
-	"openai":      {args: []string{"exec", "--skip-git-repo-check", ""}},
+	"openai":      {args: []string{"exec", "--json", "--skip-git-repo-check", ""}, parse: parseCodexJSON},
 	"google":      {args: []string{""}},            // gemini "<prompt>"
 	"antigravity": {args: []string{"--print", ""}}, // agy --print "<prompt>", bare agy launches its interactive TUI and, unlike codex, still exits 0 (#492)
 	"cursor":      {args: []string{"--stdio"}, stdinPrompt: true},
