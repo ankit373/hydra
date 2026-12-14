@@ -9,8 +9,6 @@ set -euo pipefail
 
 GREMLINS_VERSION=v0.8.0
 BIN_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/hydra/gremlins/$GREMLINS_VERSION"
-# Left out of --diff and --all until #2154: its tests read os.Args, so none can be mapped.
-SKIP='cmd/hydra'
 
 diff_ref=""
 out=""
@@ -35,7 +33,7 @@ if [[ ${#pkgs[@]} -eq 0 && -n $all ]]; then
   mod="$(go list -m)"
   while IFS= read -r dir; do
     pkgs+=("./$dir")
-  done < <(go list ./internal/... ./cmd/... | sed -E "s#^$mod/((internal|cmd)/[^/]+).*#\1#" | sort -u | grep -v -x "$SKIP")
+  done < <(go list ./internal/... ./cmd/... | sed -E "s#^$mod/((internal|cmd)/[^/]+).*#\1#" | sort -u)
 elif [[ ${#pkgs[@]} -eq 0 ]]; then
   if [[ -z $diff_ref ]]; then
     echo "mutation.sh: name a package, e.g. ./internal/stats, or pass --diff <ref> or --all" >&2
@@ -47,9 +45,9 @@ elif [[ ${#pkgs[@]} -eq 0 ]]; then
   while IFS= read -r dir; do
     [[ -n $dir && -d $dir ]] && pkgs+=("./$dir")
   done < <(printf '%s\n' "$changed" | grep -v -e '_test\.go$' -e '/testdata/' | sed 's|/[^/]*$||' | sort -u |
-    awk 'root == "" || index($0, root "/") != 1 { print; root = $0 }' | grep -v -x "$SKIP" || true)
+    awk 'root == "" || index($0, root "/") != 1 { print; root = $0 }')
   if [[ ${#pkgs[@]} -eq 0 ]]; then
-    echo "mutation.sh: no Go code to mutate changed since $diff_ref ($SKIP is skipped, #2154)"
+    echo "mutation.sh: no Go code to mutate changed since $diff_ref"
     exit 0
   fi
 fi
