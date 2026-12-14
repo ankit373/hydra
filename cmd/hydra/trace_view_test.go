@@ -79,7 +79,7 @@ func TestCLI_TraceViewDefaultsToTheNewestRun(t *testing.T) {
 
 	out := captureStdout(t, func() {
 		cmd := cmdTraceView()
-		cmd.SetArgs(nil)
+		cmd.SetArgs([]string{})
 		if err := cmd.Execute(); err != nil {
 			t.Fatal(err)
 		}
