@@ -132,6 +132,7 @@ func Run(ctx context.Context, cfg Config, system, task string) (Result, error) {
 			return res, nil
 		}
 		step := Step{N: res.Steps, Calls: reply.ToolCalls, SavedBytes: saved}
+		stalled := false
 		for _, call := range reply.ToolCalls {
 			out := runTool(ctx, tools, call)
 			step.ResultBytes += len(out)
@@ -142,8 +143,9 @@ func Run(ctx context.Context, cfg Config, system, task string) (Result, error) {
 			} else {
 				lastCall, repeats = key, 1
 			}
+			stalled = stalled || repeats == stallAfter
 		}
-		if repeats == stallAfter {
+		if stalled {
 			res.History = append(res.History, Message{Role: "user", Content: StallNotice})
 		}
 		if cfg.OnStep != nil {

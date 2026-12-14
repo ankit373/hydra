@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -243,5 +244,21 @@ func TestLoop_CompactSavedBytes(t *testing.T) {
 	}
 	if len(steps) != 2 || steps[0].SavedBytes != 0 || steps[1].SavedBytes != len("echo a") {
 		t.Errorf("steps = %+v, want the second to have saved the first result", steps)
+	}
+}
+
+func TestLoop_StallNoticeWithinOneStep(t *testing.T) {
+	four := call("a")
+	four.ToolCalls = slices.Repeat(four.ToolCalls, 4)
+	s := &serveStub{turns: []Message{four, {Role: "assistant", Content: "done"}}}
+	res, err := Run(context.Background(), Config{Client: s.start(t), Tools: []Tool{&echoTool{}}}, "", "task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := s.got[1]; last[len(last)-1].Content != StallNotice {
+		t.Errorf("four identical calls in one step, next request ends with %+v, want the notice", last[len(last)-1])
+	}
+	if res.Answer != "done" {
+		t.Errorf("answer = %q", res.Answer)
 	}
 }
