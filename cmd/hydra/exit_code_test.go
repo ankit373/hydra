@@ -26,7 +26,6 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	defer os.RemoveAll(dir)
 
 	hyctlBin = filepath.Join(dir, "hyctl")
 	if runtime.GOOS == "windows" {
@@ -40,7 +39,10 @@ func TestMain(m *testing.M) {
 		_, _ = os.Stderr.WriteString("cli contract: could not build hyctl: " +
 			err.Error() + "\n" + string(out) + "\n")
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	// Not deferred: os.Exit skips defers, and every leaked build is a whole hyctl.
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
 }
 
 // requireHyctl skips when TestMain could not build the binary, which is an
