@@ -147,10 +147,13 @@ internal/loop/          ← The thin agent loop (#1892): history, tool calls thr
                           a cancelled context. A tool that is a `Pinner` has its text added to the system turn of every
                           request and never to the history, so masking cannot drop it. `Config.Compact` shortens each
                           request (the history stays whole) and `OnStep` reports the calls, result bytes and bytes saved;
-                          three identical calls in a row get `StallNotice` once. Imports only the standard library and reaches the router through
+                          three identical calls in a row get `StallNotice` once. `Config.Check` judges each answer: a fail goes back as
+                          `Verdict.Feedback` up to `Retries` times, then the run stops `checked` (#1915). Imports only the standard library and reaches the router through
                           `hyctl serve` (`Client`), so it can move to its own repo.
                           `hyctl run --agent` (`cmd/hydra/run_agent.go`) drives it: serve in-process on a loopback port with a
-                          fresh token unless `HYDRA_SERVE_URL` is set, one line and one `loop_step` event per step.
+                          fresh token unless `HYDRA_SERVE_URL` is set, one line and one `loop_step` event per step. `--check` takes
+                          the dispatch specs with `checks.Options{Cmd, Dir}`: a cmd: check runs in `--dir`, needs no placeholder,
+                          and each verdict is a `check` span in the run; the failure goes back fenced with `util.WrapUntrusted`.
 internal/loop/tools/    ← The loop's tools; may import hydra. `run`: a shell command in the task directory, asked of the
                           ledger first (deny or ask refuses with the rule), `sandbox.Confine` + `WithLimits`, a timeout.
                           `read`: a file through `os.Root`, so nothing outside the directory. Every result keeps its
@@ -674,7 +677,7 @@ hyctl mcp serve
 OCR_LLM_URL=http://127.0.0.1:8787/v1 OCR_LLM_MODEL=hydra ocr review   # any OpenAI client
 
 # The thin agent loop through serve (HYDRA_SERVE_URL, else one started on loopback and stopped)
-hyctl run --agent "make the tests in ./pkg pass" --local
+hyctl run --agent "make the tests in ./pkg pass" --check 'cmd:go test ./pkg' --local
 hyctl run --agent --kind summary "summarise the reports in ./q3" --dir ./q3   # read-only tools
 
 # Tasks parked waiting on a human (ledger `ask` verdict)

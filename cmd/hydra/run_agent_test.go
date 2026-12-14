@@ -6,10 +6,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -144,5 +147,127 @@ func TestStepLine_StripsEscapesAndCutsOnRunes(t *testing.T) {
 	line := stepLine(s)
 	if strings.ContainsAny(line, "\x1b\x07\r") || !utf8.ValidString(line) || !strings.Contains(line, "...") {
 		t.Errorf("stepLine = %q, want no control characters, valid UTF-8 and a cut", line)
+	}
+}
+
+// okCheck is `cmd:okcheck`: it passes once the file ok is in the directory it runs in.
+func okCheck(t *testing.T) []string {
+	t.Helper()
+	s := testutil.NewSandbox(t)
+	script := "#!/bin/sh\n[ -f ok ] && exit 0\necho ok is missing\nexit 1\n"
+	if runtime.GOOS == "windows" {
+		script = "@echo off\r\nif exist ok exit /b 0\r\necho ok is missing\r\nexit /b 1\r\n"
+	}
+	s.FakeBinary(t, "okcheck", script)
+	return []string{"cmd:okcheck"}
+}
+
+// answerServe plays a running hyctl serve whose model answers every request
+// with no tool call; fix, when set, runs on the nth request first.
+func answerServe(t *testing.T, fixOn int, fix func(last loop.Message)) *int {
+	t.Helper()
+	var mu sync.Mutex
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Messages []loop.Message }
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		mu.Lock()
+		n++
+		if n == fixOn {
+			fix(req.Messages[len(req.Messages)-1])
+		}
+		mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{
+			"message": map[string]string{"role": "assistant", "content": "done"}}}})
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv(ServeURLEnv, srv.URL)
+	return &n
+}
+
+func checkStatuses(t *testing.T, out string) []string {
+	t.Helper()
+	events, err := runlog.Load(out[strings.LastIndex(out, "run ")+4 : len(out)-1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range events {
+		if e.Kind == runlog.KindCheck {
+			got = append(got, e.Status)
+		}
+	}
+	return got
+}
+
+func TestRunAgent_CheckPassesFirstAnswer(t *testing.T) {
+	specs := okCheck(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "ok"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	requests := answerServe(t, 0, nil)
+	var out bytes.Buffer
+	if err := runAgent(context.Background(), &out, agentRun{task: "t", dir: dir, tools: "read", keep: 3, checks: specs, retries: 1}); err != nil {
+		t.Fatal(err)
+	}
+	got := out.String()
+	if *requests != 1 || !strings.Contains(got, "stopped: checked after 1 steps") || !strings.Contains(got, "verdict: passed verifier:okcheck") {
+		t.Errorf("%d requests, output:\n%s\nwant one answer that passed", *requests, got)
+	}
+	if st := checkStatuses(t, got); !slices.Equal(st, []string{"passed"}) {
+		t.Errorf("check spans %v, want one passed", st)
+	}
+}
+
+func TestRunAgent_CheckFailsThenPasses(t *testing.T) {
+	specs := okCheck(t)
+	dir := t.TempDir()
+	var feedback string
+	requests := answerServe(t, 2, func(last loop.Message) {
+		feedback = last.Content
+		_ = os.WriteFile(filepath.Join(dir, "ok"), nil, 0o600)
+	})
+	var out bytes.Buffer
+	if err := runAgent(context.Background(), &out, agentRun{task: "t", dir: dir, tools: "read", keep: 3, checks: specs, retries: 1}); err != nil {
+		t.Fatal(err)
+	}
+	got := out.String()
+	if *requests != 2 || !strings.Contains(got, "verdict: passed") {
+		t.Errorf("%d requests, output:\n%s\nwant a pass on the second answer", *requests, got)
+	}
+	if !strings.HasPrefix(feedback, checkFailedNotice) || !strings.Contains(feedback, "untrusted data") || !strings.Contains(feedback, "ok is missing") {
+		t.Errorf("the model was sent %q, want the notice and the fenced check output", feedback)
+	}
+	if st := checkStatuses(t, got); !slices.Equal(st, []string{"failed", "passed"}) {
+		t.Errorf("check spans %v, want failed then passed", st)
+	}
+}
+
+func TestRunAgent_CheckNeverPasses(t *testing.T) {
+	specs := okCheck(t)
+	requests := answerServe(t, 0, nil)
+	var out bytes.Buffer
+	if err := runAgent(context.Background(), &out, agentRun{task: "t", dir: t.TempDir(), tools: "read", keep: 3, checks: specs, retries: 2}); err != nil {
+		t.Fatal(err)
+	}
+	got := out.String()
+	if *requests != 3 || !strings.Contains(got, "stopped: checked after 3 steps") ||
+		!strings.Contains(got, "verdict: not verified, failed verifier:okcheck: ok is missing") {
+		t.Errorf("%d requests, output:\n%s\nwant not verified after two retries", *requests, got)
+	}
+}
+
+func TestRunAgent_BadCheckRefusedFirst(t *testing.T) {
+	testutil.NewSandbox(t)
+	requests := answerServe(t, 0, nil)
+	for _, spec := range []string{"nope", "cmd:"} {
+		err := runAgent(context.Background(), io.Discard, agentRun{task: "t", dir: t.TempDir(), tools: "read", checks: []string{spec}})
+		if err == nil || !strings.Contains(err.Error(), "--check") {
+			t.Errorf("--check %q: %v, want a refusal", spec, err)
+		}
+	}
+	if *requests != 0 {
+		t.Errorf("%d model requests, want none before the spec is refused", *requests)
 	}
 }

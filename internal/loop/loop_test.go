@@ -262,3 +262,100 @@ func TestLoop_StallNoticeWithinOneStep(t *testing.T) {
 		t.Errorf("answer = %q", res.Answer)
 	}
 }
+
+// passOn is a check that fails every answer but want, and counts the answers it saw.
+type passOn struct {
+	want string
+	seen []string
+}
+
+func (p *passOn) check(_ context.Context, answer string, _ []Message) Verdict {
+	p.seen = append(p.seen, answer)
+	return Verdict{Checked: true, Passed: answer == p.want, Feedback: "fix: " + answer}
+}
+
+func answer(text string) Message { return Message{Role: "assistant", Content: text} }
+
+func TestLoop_CheckPassEnds(t *testing.T) {
+	s := &serveStub{turns: []Message{call("a"), answer("good")}}
+	p := &passOn{want: "good"}
+	res, err := Run(context.Background(), Config{Client: s.start(t), Tools: []Tool{&echoTool{}}, Check: p.check, Retries: 1}, "", "task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Stop != Checked || res.Verdict == nil || !res.Verdict.Passed || res.Retried != 0 || len(p.seen) != 1 {
+		t.Errorf("stop=%s verdict=%+v retried=%d checks=%d, want one passing check", res.Stop, res.Verdict, res.Retried, len(p.seen))
+	}
+}
+
+func TestLoop_CheckFailRetriesOnce(t *testing.T) {
+	s := &serveStub{turns: []Message{answer("bad"), call("a"), answer("good")}}
+	p := &passOn{want: "good"}
+	res, err := Run(context.Background(), Config{Client: s.start(t), Tools: []Tool{&echoTool{}}, Check: p.check, Retries: 1}, "", "task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Stop != Checked || !res.Verdict.Passed || res.Retried != 1 || res.Answer != "good" || res.Steps != 3 {
+		t.Errorf("stop=%s verdict=%+v retried=%d answer=%q steps=%d, want a pass after one retry",
+			res.Stop, res.Verdict, res.Retried, res.Answer, res.Steps)
+	}
+	if last := s.got[1][len(s.got[1])-1]; last.Role != "user" || last.Content != "fix: bad" {
+		t.Errorf("the request after a fail ends with %+v, want the check's feedback", last)
+	}
+}
+
+func TestLoop_EndsNotVerified(t *testing.T) {
+	s := &serveStub{turns: []Message{answer("bad")}}
+	p := &passOn{want: "good"}
+	res, err := Run(context.Background(), Config{Client: s.start(t), Check: p.check, Retries: 2}, "", "task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Stop != Checked || res.Verdict.Passed || res.Retried != 2 || len(p.seen) != 3 || len(s.got) != 3 {
+		t.Errorf("stop=%s verdict=%+v retried=%d checks=%d requests=%d, want a fail after two retries",
+			res.Stop, res.Verdict, res.Retried, len(p.seen), len(s.got))
+	}
+}
+
+func TestLoop_CheckRetryStopsAtCaps(t *testing.T) {
+	s := &serveStub{turns: []Message{answer("bad")}, cost: 0.5}
+	p := &passOn{want: "good"}
+	res, err := Run(context.Background(), Config{Client: s.start(t), Check: p.check, Retries: 5, MaxSteps: 2}, "", "task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Stop != StepCap || res.Verdict.Passed || len(s.got) != 2 {
+		t.Errorf("stop=%s verdict=%+v requests=%d, want the step cap to win over retries", res.Stop, res.Verdict, len(s.got))
+	}
+	s = &serveStub{turns: []Message{answer("bad")}, cost: 0.5}
+	res, err = Run(context.Background(), Config{Client: s.start(t), Check: p.check, Retries: 5, MaxCostUSD: 1}, "", "task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Stop != CostCap || res.Verdict.Passed || len(s.got) != 2 {
+		t.Errorf("stop=%s verdict=%+v requests=%d, want the cost cap to win over retries", res.Stop, res.Verdict, len(s.got))
+	}
+}
+
+func TestLoop_CheckNotRunEnds(t *testing.T) {
+	s := &serveStub{turns: []Message{answer("bad")}}
+	off := func(context.Context, string, []Message) Verdict { return Verdict{} }
+	res, err := Run(context.Background(), Config{Client: s.start(t), Check: off, Retries: 3}, "", "task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Stop != Checked || res.Verdict.Checked || res.Retried != 0 || len(s.got) != 1 {
+		t.Errorf("stop=%s verdict=%+v retried=%d, want the run to end when the check cannot run", res.Stop, res.Verdict, res.Retried)
+	}
+}
+
+func TestLoop_NoCheckSaysNotChecked(t *testing.T) {
+	s := &serveStub{turns: []Message{answer("done")}}
+	res, err := Run(context.Background(), Config{Client: s.start(t), Retries: 1}, "", "task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Stop != Answered || res.Verdict != nil {
+		t.Errorf("stop=%s verdict=%+v, want answered with no verdict", res.Stop, res.Verdict)
+	}
+}
