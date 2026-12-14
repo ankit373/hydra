@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/loop"
@@ -134,5 +135,14 @@ func TestRunAgent_UsesServeURL(t *testing.T) {
 	err := runAgent(context.Background(), &out, agentRun{task: "t", dir: t.TempDir(), tools: "read", localOnly: true})
 	if err == nil || !strings.Contains(err.Error(), "--local") {
 		t.Errorf("--local with a running server: %v, want a refusal", err)
+	}
+}
+
+func TestStepLine_StripsEscapesAndCutsOnRunes(t *testing.T) {
+	args := `{"cmd":"\u001b[2K\r` + strings.Repeat("é", 80) + `"}`
+	s := loop.Step{N: 1, Calls: []loop.ToolCall{{Function: loop.FunctionCall{Name: "run\x1b[2K", Arguments: "\x1b]0;x\x07" + args}}}}
+	line := stepLine(s)
+	if strings.ContainsAny(line, "\x1b\x07\r") || !utf8.ValidString(line) || !strings.Contains(line, "...") {
+		t.Errorf("stepLine = %q, want no control characters, valid UTF-8 and a cut", line)
 	}
 }

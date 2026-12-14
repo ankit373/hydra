@@ -20,6 +20,7 @@ import (
 	"github.com/ankit373/hydra/internal/runid"
 	"github.com/ankit373/hydra/internal/runlog"
 	"github.com/ankit373/hydra/internal/serve"
+	"github.com/ankit373/hydra/internal/util"
 )
 
 // ServeURLEnv points `hyctl run --agent` at a running `hyctl serve`.
@@ -136,11 +137,12 @@ func runAgent(ctx context.Context, w io.Writer, a agentRun) error {
 func stepLine(s loop.Step) string {
 	calls := make([]string, len(s.Calls))
 	for i, c := range s.Calls {
-		args := c.Function.Arguments
+		args := []rune(c.Function.Arguments)
 		if len(args) > 60 {
-			args = args[:57] + "..."
+			args = append(args[:57], []rune("...")...)
 		}
-		calls[i] = c.Function.Name + " " + args
+		// The model wrote these, so no escape sequence reaches the terminal.
+		calls[i] = util.SafeTerminal(c.Function.Name + " " + string(args))
 	}
 	line := fmt.Sprintf("%s  -> %d bytes", strings.Join(calls, ", "), s.ResultBytes)
 	if s.SavedBytes > 0 {
