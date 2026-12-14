@@ -129,14 +129,14 @@ func TestCLI_Dispatch_SucceedsAndLogsTheSpend(t *testing.T) {
 		t.Errorf("prompt_tokens = %v, want > 0", costRow["prompt_tokens"])
 	}
 
-	// And the handoff, which is what the next agent's --a2a reads.
+	// And the handoff, which is what the next agent's --handoff reads.
 	if _, err := os.Stat(filepath.Join(config.Dir(), "logs", "last_handoff.json")); err != nil {
 		t.Errorf("no handoff was written: %v", err)
 	}
 }
 
 // --tier pins the tier directly, bypassing the enum table.
-func TestCLI_Dispatch_TierAndSystemPromptAndA2A(t *testing.T) {
+func TestCLI_Dispatch_TierAndSystemPromptAndHandoff(t *testing.T) {
 	_, repo := dispatchable(t, "answered")
 
 	if _, cobraOut, err := run(t, "dispatch", "--tier", "6",
@@ -144,12 +144,12 @@ func TestCLI_Dispatch_TierAndSystemPromptAndA2A(t *testing.T) {
 		t.Fatalf("`--tier 6 --system` failed: %v (%s)", err, cobraOut)
 	}
 
-	// --a2a names a file the user explicitly asked for: an absent one must fail
+	// --handoff names a file the user explicitly asked for: an absent one must fail
 	// the dispatch with a clear message, not silently proceed without it (#450).
 	absent := filepath.Join(repo, "absent.json")
 	if _, cobraOut, err := run(t, "dispatch", "--tier", "6",
-		"--a2a", absent, "hello"); err == nil {
-		t.Error("an absent --a2a file did not fail the dispatch")
+		"--handoff", absent, "hello"); err == nil {
+		t.Error("an absent --handoff file did not fail the dispatch")
 	} else if !strings.Contains(err.Error()+cobraOut, absent) {
 		t.Errorf("error = %v (%s), want it to name the offending path", err, cobraOut)
 	}
@@ -160,8 +160,8 @@ func TestCLI_Dispatch_TierAndSystemPromptAndA2A(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, cobraOut, err := run(t, "dispatch", "--tier", "6",
-		"--a2a", bad, "hello"); err == nil {
-		t.Errorf("a malformed --a2a file did not fail the dispatch (%s)", cobraOut)
+		"--handoff", bad, "hello"); err == nil {
+		t.Errorf("a malformed --handoff file did not fail the dispatch (%s)", cobraOut)
 	}
 
 	// A real handoff is read and injected.
@@ -169,8 +169,38 @@ func TestCLI_Dispatch_TierAndSystemPromptAndA2A(t *testing.T) {
 	if err := os.WriteFile(h, []byte(`{"from":"agent-1","task":"earlier","prior_output":"before"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, cobraOut, err := run(t, "dispatch", "--tier", "6", "--a2a", h, "continue"); err != nil {
-		t.Errorf("a real --a2a handoff failed the dispatch: %v (%s)", err, cobraOut)
+	if _, cobraOut, err := run(t, "dispatch", "--tier", "6", "--handoff", h, "continue"); err != nil {
+		t.Errorf("a real --handoff failed the dispatch: %v (%s)", err, cobraOut)
+	}
+}
+
+// --a2a is the old name of --handoff: hidden, still read, one deprecation line.
+func TestDispatch_A2AFlagStillWorks(t *testing.T) {
+	_, repo := dispatchable(t, "answered")
+
+	absent := filepath.Join(repo, "absent.json")
+	if _, cobraOut, err := run(t, "dispatch", "--tier", "6", "--a2a", absent, "hello"); err == nil {
+		t.Errorf("--a2a with an absent file did not fail, so the alias is not read (%s)", cobraOut)
+	}
+
+	h := filepath.Join(repo, "handoff.json")
+	if err := os.WriteFile(h, []byte(`{"from":"agent-1","task":"earlier","prior_output":"before"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, cobraOut, err := run(t, "dispatch", "--tier", "6", "--a2a", h, "continue")
+	if err != nil {
+		t.Fatalf("--a2a with a real handoff failed: %v (%s)", err, cobraOut)
+	}
+	if n := strings.Count(cobraOut, "deprecated, use --handoff"); n != 1 {
+		t.Errorf("deprecation lines = %d, want 1:\n%s", n, cobraOut)
+	}
+
+	_, help, err := run(t, "dispatch", "--help")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(help, "--a2a") || !strings.Contains(help, "--handoff") {
+		t.Errorf("help must list --handoff and hide --a2a:\n%s", help)
 	}
 }
 
@@ -321,11 +351,11 @@ func TestCLI_Dispatch_ConfidenceDryRunFiresNothing(t *testing.T) {
 	}
 }
 
-// #530: swarm.Options had no A2AFile field at all, so --a2a was silently
+// #530: swarm.Options had no HandoffFile field at all, so --handoff was silently
 // dropped the instant --swarm or --confidence was combined with it, a bad
 // handoff file must fail the run the same way it already does on plain
 // dispatch, in both --dry-run (Plan) and real (Run/RunSPRT) execution.
-func TestCLI_Dispatch_SwarmA2ABadFileRejectedIdenticallyDryRunAndReal(t *testing.T) {
+func TestCLI_Dispatch_SwarmHandoffBadFileRejectedIdenticallyDryRunAndReal(t *testing.T) {
 	for _, dryRun := range []bool{true, false} {
 		label := "real"
 		if dryRun {
@@ -334,13 +364,13 @@ func TestCLI_Dispatch_SwarmA2ABadFileRejectedIdenticallyDryRunAndReal(t *testing
 		t.Run(label, func(t *testing.T) {
 			dispatchable(t, "answered")
 			bad := filepath.Join(t.TempDir(), "absent.json")
-			args := []string{"dispatch", "--swarm", "--swarm-mode", "all", "--tier", "6", "--a2a", bad, "x"}
+			args := []string{"dispatch", "--swarm", "--swarm-mode", "all", "--tier", "6", "--handoff", bad, "x"}
 			if dryRun {
 				args = append(args, "--dry-run")
 			}
 			_, cobraOut, err := run(t, args...)
 			if err == nil {
-				t.Fatalf("a nonexistent --a2a file was accepted under --swarm (%s): %s", label, cobraOut)
+				t.Fatalf("a nonexistent --handoff file was accepted under --swarm (%s): %s", label, cobraOut)
 			}
 			if !strings.Contains(err.Error()+cobraOut, bad) {
 				t.Errorf("error = %v (%s), want it to name the offending path", err, cobraOut)
@@ -350,7 +380,7 @@ func TestCLI_Dispatch_SwarmA2ABadFileRejectedIdenticallyDryRunAndReal(t *testing
 }
 
 // Same contract on the --confidence (SPRT) path.
-func TestCLI_Dispatch_ConfidenceA2ABadFileRejectedIdenticallyDryRunAndReal(t *testing.T) {
+func TestCLI_Dispatch_ConfidenceHandoffBadFileRejectedIdenticallyDryRunAndReal(t *testing.T) {
 	for _, dryRun := range []bool{true, false} {
 		label := "real"
 		if dryRun {
@@ -359,13 +389,13 @@ func TestCLI_Dispatch_ConfidenceA2ABadFileRejectedIdenticallyDryRunAndReal(t *te
 		t.Run(label, func(t *testing.T) {
 			dispatchable(t, "answered")
 			bad := filepath.Join(t.TempDir(), "absent.json")
-			args := []string{"dispatch", "--confidence", "0.9", "--tier", "6", "--a2a", bad, "x"}
+			args := []string{"dispatch", "--confidence", "0.9", "--tier", "6", "--handoff", bad, "x"}
 			if dryRun {
 				args = append(args, "--dry-run")
 			}
 			_, cobraOut, err := run(t, args...)
 			if err == nil {
-				t.Fatalf("a nonexistent --a2a file was accepted under --confidence (%s): %s", label, cobraOut)
+				t.Fatalf("a nonexistent --handoff file was accepted under --confidence (%s): %s", label, cobraOut)
 			}
 			if !strings.Contains(err.Error()+cobraOut, bad) {
 				t.Errorf("error = %v (%s), want it to name the offending path", err, cobraOut)

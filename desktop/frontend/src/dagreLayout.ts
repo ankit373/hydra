@@ -28,7 +28,7 @@ export interface LayoutEdgeInput {
   from: string
   to: string
   /** True for a collaboration/handoff edge, distinct from ownership. */
-  a2a?: boolean
+  handoff?: boolean
 }
 
 export interface PlacedNode {
@@ -39,7 +39,7 @@ export interface PlacedNode {
 
 export interface PlacedEdge {
   points: string
-  a2a: boolean
+  handoff: boolean
 }
 
 export interface LayoutResult {
@@ -79,12 +79,12 @@ export function layoutDag(
     g.setNode(n.id, { width: size.nodeW, height: size.nodeH })
   }
   for (const n of nodes) {
-    if (n.parent && g.hasNode(n.parent)) g.setEdge(n.parent, n.id, { a2a: false })
+    if (n.parent && g.hasNode(n.parent)) g.setEdge(n.parent, n.id, { handoff: false })
   }
-  // Non-ownership edges (e.g. A2A handoffs) are laid out too, so a target is
+  // Non-ownership edges (e.g. handoffs) are laid out too, so a target is
   // placed sensibly rather than floating, but they stay visually distinct.
   for (const e of edges) {
-    if (g.hasNode(e.from) && g.hasNode(e.to)) g.setEdge(e.from, e.to, { a2a: Boolean(e.a2a) })
+    if (g.hasNode(e.from) && g.hasNode(e.to)) g.setEdge(e.from, e.to, { handoff: Boolean(e.handoff) })
   }
 
   dagre.layout(g)
@@ -102,7 +102,7 @@ export function layoutDag(
     if (pts.length === 0) continue
     lines.push({
       points: pts.map((pt: { x: number; y: number }) => `${pt.x},${pt.y}`).join(' '),
-      a2a: Boolean(g.edge(e)?.a2a),
+      handoff: Boolean(g.edge(e)?.handoff),
     })
   }
 

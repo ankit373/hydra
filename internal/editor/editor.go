@@ -368,7 +368,7 @@ func (e *editRun) apply(ctx context.Context, r *dispatch.Result) (*Result, strin
 	// an applied change, the rollback path returns above without reaching this.
 	logEdit(req, e.origContent, newContent+"\n", added, removed)
 
-	// ── A2A handoff ───────────────────────────────────────────────────────────
+	// ── Handoff ───────────────────────────────────────────────────────────
 	_ = writeLastEdit(req.File, req.Enum, e.wsName, r.Head.ID, added, removed)
 
 	return &Result{

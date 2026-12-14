@@ -213,7 +213,7 @@ func record(w *Workflow, f finished, save Saver) error {
 //
 // Each output is fenced, because a workflow exists to route a cheap head's step
 // into a stronger one's, and unfenced it is a model writing the next model's
-// instructions. a2a already fences exactly this (#740).
+// instructions. handoff already fences exactly this (#740).
 func (w Workflow) stepPrompt(i int) string {
 	var prior []Step
 	for _, n := range w.Needs(i) {

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 
-// Package a2a models agent-to-agent handoffs with causal ordering. Each handoff
-// carries a vector clock so Hydra can tell whether two handoffs are sequential
-// (one happened-before the other) or concurrent, and, when concurrent, whether
-// they touch overlapping files and therefore conflict.
-package a2a
+// Package handoff models handoffs between hydra agents with causal ordering.
+// It is not the A2A agent-to-agent protocol. Each handoff carries a vector
+// clock so Hydra can tell whether two handoffs are sequential (one
+// happened-before the other) or concurrent, and, when concurrent, whether they
+// touch overlapping files and therefore conflict.
+package handoff
 
 import (
 	"encoding/json"
@@ -148,7 +149,7 @@ func Load(path string) (*Handoff, error) {
 
 // Inject reads a handoff JSON file at path and prepends its structured context
 // to prompt. Unlike Load's "missing file = no prior handoff" contract for
-// other callers, path here always comes from an explicit --a2a flag, so a
+// other callers, path here always comes from an explicit --handoff flag, so a
 // missing or malformed file is a mistake the caller needs to hear about
 // rather than something to silently skip (#450, #530).
 func Inject(path, prompt string) (string, error) {
@@ -191,7 +192,7 @@ func (h *Handoff) PromptBlock(task string) string {
 		}
 		files += f
 	}
-	return "A2A HANDOFF\n\n" +
+	return "HANDOFF\n\n" +
 		util.WrapUntrusted("FROM", h.From) +
 		"\n\n" + util.WrapUntrusted("FILES IN SCOPE", files) +
 		"\n\n" + util.WrapUntrusted("CONVENTIONS", h.Conventions) +

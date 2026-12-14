@@ -79,7 +79,7 @@ func computeCoverage(pol ledger.Policy, sc SupplyChain, runs []trust.RunLog, cos
 	cats := []Category{
 		{ID: "LLM01", Name: "Prompt Injection", Status: Partial,
 			Detail: "every point where model output re-enters a prompt is fenced as data with a content-derived " +
-				"nonce (a2a, parallel, the swarm judge, workflow steps), and a head's answer comes back " +
+				"nonce (handoff, parallel, the swarm judge, workflow steps), and a head's answer comes back " +
 				"classified; but the injection-marker scan is an 11-phrase keyword heuristic that leaves an " +
 				"audit trail rather than preventing an attack, and a fence is an instruction a model may ignore"},
 		sensitiveInfoCategory(),
@@ -90,7 +90,7 @@ func computeCoverage(pol ledger.Policy, sc SupplyChain, runs []trust.RunLog, cos
 		unboundedConsumptionCategory(costCeilingDenials),
 		misinformationCategory(runs),
 		{ID: "LLM08", Name: "Hidden Context Exposure", Status: Partial,
-			Detail: "--system text and the a2a handoff are declared to the egress gate on the way in, and a " +
+			Detail: "--system text and the handoff are declared to the egress gate on the way in, and a " +
 				"response repeating either back is recorded as a finding naming the head; but the echo check " +
 				"is verbatim over a 96-character window, so a paraphrased or summarised disclosure is not " +
 				"caught, and it reports rather than refuses, since the answer is already the caller's"},

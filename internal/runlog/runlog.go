@@ -5,7 +5,7 @@
 // The other logs answer "what did this cost" and "what was the verdict".
 // This one answers "what happened, in what order, and under whom", the
 // lifecycle events a timeline or supervision-tree view is reconstructed from.
-// Nothing else in Hydra carries that: a2a's handoff file keeps only the latest
+// Nothing else in Hydra carries that: the handoff file keeps only the latest
 // hop, the MCP ledger is never called from the dispatch pipeline, and
 // dispatch/cost rows are per-call outcomes with no start/finish or parentage.
 //
@@ -97,7 +97,7 @@ const (
 	// per-source timestamp trust.Evidence lacks.
 	KindSample Kind = "sample"
 
-	// KindHandoff is an A2A context handoff. a2a keeps only the newest in
+	// KindHandoff is a context handoff. The handoff file keeps only the newest in
 	// last_handoff.json; appending it here is what makes a chain reconstructable.
 	KindHandoff Kind = "handoff"
 
@@ -182,7 +182,7 @@ type Event struct {
 	Level Level `json:"lvl,omitempty"`
 
 	// Agent is this node's id in the supervision tree; Parent is its ownership
-	// edge. Together they reconstruct the tree, separate from any A2A
+	// edge. Together they reconstruct the tree, separate from any
 	// collaboration edge, which is a KindHandoff event.
 	Agent  string `json:"agent,omitempty"`
 	Parent string `json:"parent,omitempty"`

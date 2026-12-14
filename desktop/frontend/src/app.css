@@ -1601,9 +1601,9 @@ body {
 }
 
 .edge { stroke: var(--hy-color-border-subtle); stroke-width: 1.5; }
-/* Dashed, not a different arrowhead: an A2A edge is a different *relation*
+/* Dashed, not a different arrowhead: a handoff edge is a different *relation*
    from ownership, and the distinction has to survive at a glance. */
-.edge--a2a { stroke: var(--hy-color-accent-secondary); stroke-dasharray: 4 4; }
+.edge--handoff { stroke: var(--hy-color-accent-secondary); stroke-dasharray: 4 4; }
 
 .gnode { fill: var(--hy-color-surface-raised); stroke: var(--hy-color-border-subtle); stroke-width: 1; }
 .gnode--ok       { stroke: var(--hy-color-status-success); }

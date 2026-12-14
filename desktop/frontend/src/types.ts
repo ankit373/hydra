@@ -170,7 +170,7 @@ export interface TimelineEntry {
   detail?: string
 }
 
-/** An A2A collaboration edge, distinct from Agent.parent, which is ownership. */
+/** A handoff (collaboration) edge, distinct from Agent.parent, which is ownership. */
 export interface Edge {
   from: string
   to: string
@@ -189,7 +189,7 @@ export interface Session {
   timeline: TimelineEntry[]
   agents: Agent[]
   edges: Edge[]
-  /** True only when a list cannot convey the shape: a fan-out or an A2A edge. */
+  /** True only when a list cannot convey the shape: a fan-out or a handoff edge. */
   nonLinear: boolean
   skipped: number
 }

@@ -19,9 +19,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/ankit373/hydra/internal/a2a"
 	"github.com/ankit373/hydra/internal/editor"
 	"github.com/ankit373/hydra/internal/graph"
+	"github.com/ankit373/hydra/internal/handoff"
 	"github.com/ankit373/hydra/internal/runlog"
 	"github.com/ankit373/hydra/internal/testutil"
 )
@@ -98,7 +98,7 @@ func TestQueue_SameFileQueuesThenAutoStartsOnApply(t *testing.T) {
 	}
 	// Thread 2 ran AFTER thread 1 applied: its clock must dominate thread 1's,
 	// not read as concurrent, that is the causal-ordering merge.
-	if got := th2.clock.Compare(m.threadByID(1).clock); got != a2a.After {
+	if got := th2.clock.Compare(m.threadByID(1).clock); got != handoff.After {
 		t.Errorf("released thread's clock ordering = %v, want After", got)
 	}
 }
@@ -259,7 +259,7 @@ func TestQueue_GraphCoupledTargetsQueue(t *testing.T) {
 	}
 }
 
-// The a2a backstop: concurrent clocks + overlapping files warn at apply;
+// The handoff backstop: concurrent clocks + overlapping files warn at apply;
 // causally ordered clocks stay silent.
 func TestConcurrentWarnings_VectorClockBackstop(t *testing.T) {
 	m := testCockpit()
@@ -268,8 +268,8 @@ func TestConcurrentWarnings_VectorClockBackstop(t *testing.T) {
 	t1.files = []string{"pkg/main.go"}
 	t2.files = []string{"pkg/main.go"}
 	// Independent ticks → concurrent.
-	t1.clock = a2a.Clock{}.Tick(ckThreadAgent(1))
-	t2.clock = a2a.Clock{}.Tick(ckThreadAgent(2))
+	t1.clock = handoff.Clock{}.Tick(ckThreadAgent(1))
+	t2.clock = handoff.Clock{}.Tick(ckThreadAgent(2))
 	warns := m.concurrentWarnings(t1)
 	if len(warns) != 1 || !strings.Contains(stripANSI(warns[0]), "thread 2 also touched pkg/main.go") {
 		t.Fatalf("warns = %v", warns)
@@ -280,7 +280,7 @@ func TestConcurrentWarnings_VectorClockBackstop(t *testing.T) {
 		t.Errorf("ordered clocks still warn: %v", warns)
 	}
 	// Disjoint files: concurrent but no overlap, no warning.
-	t2.clock = a2a.Clock{}.Tick(ckThreadAgent(2))
+	t2.clock = handoff.Clock{}.Tick(ckThreadAgent(2))
 	t2.files = []string{"pkg/other.go"}
 	if warns := m.concurrentWarnings(t1); len(warns) != 0 {
 		t.Errorf("disjoint files warned: %v", warns)

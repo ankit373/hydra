@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-package a2a
+package handoff
 
 import (
 	"encoding/json"
@@ -81,7 +81,7 @@ func TestInject(t *testing.T) {
 		t.Errorf("task appears %d times, want 1:\n%s", n, got)
 	}
 
-	// --a2a always names a file the caller explicitly asked for, so a missing
+	// --handoff always names a file the caller explicitly asked for, so a missing
 	// file must be an error, not silently treated as "no handoff".
 	if _, err := Inject(filepath.Join(dir, "absent.json"), "unchanged"); err == nil {
 		t.Error("a missing handoff file did not produce an error")

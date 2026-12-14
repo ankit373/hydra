@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ankit373/hydra/internal/a2a"
 	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/cost"
 	"github.com/ankit373/hydra/internal/dispatch"
+	"github.com/ankit373/hydra/internal/handoff"
 	"github.com/ankit373/hydra/internal/pricing"
 	"github.com/ankit373/hydra/internal/provider"
 	"github.com/ankit373/hydra/internal/testutil"
@@ -100,11 +100,11 @@ func TestRun_ModeAllRunsEveryHeadAndRanksThem(t *testing.T) {
 	}
 }
 
-// writeHandoffFile writes a minimal valid A2A handoff to a fresh temp file
-// and returns its path, for tests exercising Options.A2AFile.
+// writeHandoffFile writes a minimal valid handoff to a fresh temp file
+// and returns its path, for tests exercising Options.HandoffFile.
 func writeHandoffFile(t *testing.T) string {
 	t.Helper()
-	h := a2a.Handoff{From: "agent-1", Task: "earlier task", PriorOutput: "prior output"}
+	h := handoff.Handoff{From: "agent-1", Task: "earlier task", PriorOutput: "prior output"}
 	raw, err := json.Marshal(h)
 	if err != nil {
 		t.Fatal(err)
@@ -116,17 +116,17 @@ func writeHandoffFile(t *testing.T) string {
 	return path
 }
 
-// #530: a valid --a2a file must actually reach the heads Run fires, not just
-// pass validation, swarm.Options carrying an A2AFile field is only half the
+// #530: a valid --handoff file must actually reach the heads Run fires, not just
+// pass validation, swarm.Options carrying a HandoffFile field is only half the
 // fix if the injected content never makes it into the executed prompt.
-func TestRun_A2AFileInjectsHandoffIntoPrompt(t *testing.T) {
+func TestRun_HandoffFileInjectsHandoffIntoPrompt(t *testing.T) {
 	withTempConfig(t)
 	capturing := &capturingExecutor{}
 	withStubExecutor(t, capturing)
 
 	s := New(nil, []provider.Head{registryHead("h1", "H1", 90)}, fakePricing{per: 0.01})
 	if _, err := s.Run(context.Background(), "new instruction", Options{
-		Mode: ModeAll, A2AFile: writeHandoffFile(t),
+		Mode: ModeAll, HandoffFile: writeHandoffFile(t),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -508,10 +508,10 @@ func TestRunSPRT_EmptyDomainDefaults(t *testing.T) {
 	}
 }
 
-// #530: RunSPRT must honor --a2a exactly like Run does, the handoff's
+// #530: RunSPRT must honor --handoff exactly like Run does, the handoff's
 // context has to reach every sampled head's prompt, not just pass Options
 // validation.
-func TestRunSPRT_A2AFileInjectsHandoffIntoPrompt(t *testing.T) {
+func TestRunSPRT_HandoffFileInjectsHandoffIntoPrompt(t *testing.T) {
 	withTempConfig(t)
 	capturing := &capturingExecutor{}
 	withStubExecutor(t, capturing)
@@ -519,7 +519,7 @@ func TestRunSPRT_A2AFileInjectsHandoffIntoPrompt(t *testing.T) {
 
 	s := New(nil, []provider.Head{registryHead("h1", "H1", 90)}, fakePricing{per: 0.01})
 	res, err := s.RunSPRT(context.Background(), "new instruction", Options{
-		Confidence: 0.6, A2AFile: writeHandoffFile(t),
+		Confidence: 0.6, HandoffFile: writeHandoffFile(t),
 	})
 	if err != nil {
 		t.Fatal(err)
