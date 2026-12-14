@@ -308,9 +308,6 @@ mutants go in the job summary, and the JSON is an artifact. It is report-only
 and not a required check: a low score never blocks a merge. A weekly run
 (Sundays, or **Run workflow** on `mutation-weekly.yml`) covers all of `internal/` and
 `cmd/`, one job per top-level directory, and the summary job joins them.
-Both leave out `cmd/hydra` until #2154: its tests read the test binary's
-arguments, so Gremlins cannot map them and every mutant runs the whole suite.
-Name it to run it anyway: `scripts/mutation.sh ./cmd/hydra`.
 
 Run it locally the same way:
 
