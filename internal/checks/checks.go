@@ -45,6 +45,8 @@ var ErrCmdOff = errors.New("cmd: checks run a command and are off here")
 // Options says what a caller allows. The zero value is the safe one.
 type Options struct {
 	Cmd bool // allow cmd: checks; only for specs the local user typed
+	// Dir runs cmd: checks there. A command may then leave out {answer} and {file}, since it judges the directory.
+	Dir string
 }
 
 // Check is one parsed check.
@@ -80,11 +82,14 @@ func Parse(spec, prompt string, opt Options) (Check, error) {
 			return Check{}, ErrCmdOff
 		}
 		// Without a placeholder the command never sees the answer, which is why --verify is refused.
-		if !strings.Contains(arg, "{answer}") && !strings.Contains(arg, "{file}") {
+		if opt.Dir == "" && !strings.Contains(arg, "{answer}") && !strings.Contains(arg, "{file}") {
 			return Check{}, errors.New("the command has no {answer} or {file}, so it cannot see the answer")
 		}
 		fields := strings.Fields(arg)
-		o := &oracle.CommandOracle{Template: arg, Source: "verifier:" + fields[0], Env: workspace.ValidatorEnvNames(config.ScriptHome())}
+		if len(fields) == 0 {
+			return Check{}, errors.New("cmd: needs a command")
+		}
+		o := &oracle.CommandOracle{Template: arg, Source: "verifier:" + fields[0], Dir: opt.Dir, Env: workspace.ValidatorEnvNames(config.ScriptHome())}
 		return Check{Oracle: o, Source: o.Source}, nil
 	}
 	return Check{}, errors.New("unknown check, want one of " + strings.Join(Specs, ", "))
