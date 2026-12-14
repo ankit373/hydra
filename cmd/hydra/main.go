@@ -4438,7 +4438,7 @@ func logTrustRun(r *swarm.SPRTResult, prompt, domain string) {
 			models = append(models, a.Head.ID)
 		}
 	}
-	_, costSource, _ := cost.SourceLabels(anyEstimated(r.Attempts))
+	_, costSource, _ := cost.SourceLabels(anyEstimated(r.Attempts), allCostReported(r.Attempts))
 	_ = trust.LogRun(trust.DefaultLogPath(), trust.RunLog{
 		TaskHash:   trust.TaskHash(prompt),
 		Domain:     domain,
@@ -4490,6 +4490,17 @@ func replayTrustRun(spanID string, passed bool) {
 	}
 	fmt.Fprintf(stdout, "  %s\n", dimStyle.Render(fmt.Sprintf(
 		"trained %d source(s) from the ensemble under this span (%s)", n, run.TaskHash)))
+}
+
+// allCostReported is true only when every attempt's cost came from its head, so
+// one estimate in the sum keeps the total labelled an estimate.
+func allCostReported(attempts []swarm.Attempt) bool {
+	for _, a := range attempts {
+		if a.ReportedCostUSD <= 0 {
+			return false
+		}
+	}
+	return len(attempts) > 0
 }
 
 func anyEstimated(attempts []swarm.Attempt) bool {

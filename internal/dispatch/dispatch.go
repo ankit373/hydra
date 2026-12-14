@@ -1266,7 +1266,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 		}
 		r := &Result{Output: resp.Output, Head: h, Fallbacks: candidates[i+1:], Retries: i, Attempts: attempts, Gates: gates, Response: resp,
 			Domain: domain, Scores: scores, Objective: opts.Objective, SpanID: span,
-			CostUSD: CallCost(d.pricing, h, usageOf(resp))}
+			CostUSD: responseCost(d.pricing, h, resp)}
 		if out.redacted {
 			r.Redacted, r.Unrestored, r.RedactionMiss = vault.Len(), unrestored, miss
 		}
@@ -2200,9 +2200,9 @@ func (d *Dispatcher) logDispatch(r *Result, prompt string, opts Options, first f
 		// Provenance labels come from cost.SourceLabels so dispatch and swarm
 		// stay in lock-step: tokens_source reflects whether the provider
 		// reported usage or Hydra estimated it (char/4); cost_source is
-		// always "estimated" (est_cost_usd is pricing × tokens, never billed);
-		// the legacy `source` field mirrors tokens_source for older readers.
-		tokensSource, costSource, legacySource := cost.SourceLabels(r.Response.TokensEstimated)
+		// "reported" when the provider printed its cost, else "estimated"
+		// (pricing × tokens); the legacy `source` mirrors tokens_source.
+		tokensSource, costSource, legacySource := cost.SourceLabels(r.Response.TokensEstimated, r.Response.CostUSD > 0)
 		breadcrumb, _ := config.Breadcrumb()
 		costEntry := map[string]any{
 			"ts":              time.Now().UTC().Format(time.RFC3339),
@@ -2280,6 +2280,15 @@ func CallCost(db *pricing.DB, h provider.Head, u pricing.Usage) float64 {
 		return 0
 	}
 	return db.CostForUsage(h.Meta["model"], rank.UITier(h), u)
+}
+
+// responseCost is what a call cost: the provider's own figure when it reported
+// one, else its usage priced.
+func responseCost(db *pricing.DB, h provider.Head, r *executor.Response) float64 {
+	if r.CostUSD > 0 {
+		return r.CostUSD
+	}
+	return CallCost(db, h, usageOf(r))
 }
 
 // usageOf is what a response reports it used, cache reads and writes included.
