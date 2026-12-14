@@ -117,7 +117,7 @@ type ReplayConfig struct {
 
 // Replay compacts each fixture ReplayRounds times, on head, and scores every
 // arm after rounds 1, 3 and 5 on the needles planted so far. One chain of packs
-// is built, each on the one before; the checked arm uses a round's pack only
+// is built, each on the last one that passed; the checked arm uses a round's pack only
 // when it passes, and sends the full turns otherwise, as a swap would.
 func Replay(ctx context.Context, head Head, fixtures []Fixture, cfg ReplayConfig) ([]Row, error) {
 	if cfg.KeepLast <= 0 {
@@ -139,12 +139,15 @@ func Replay(ctx context.Context, head Head, fixtures []Fixture, cfg ReplayConfig
 			v := Verdict{Reason: fmt.Sprint(err)}
 			if built {
 				v = Verify(pack, cur, func(string) bool { return true })
-				prev = &pack
 			}
 			if v.Pass {
 				if v, err = RunProbes(ctx, head, pack, cur, v, cfg.MinAgree); err != nil {
 					return nil, fmt.Errorf("idle: replay %s round %d: %w", fx.Name, round, err)
 				}
+			}
+			// Only a pack that passed is built on, as the scheduler builds only on a staged one.
+			if v.Pass {
+				prev = &pack
 			}
 			if !slices.Contains(scoredRounds, round) {
 				continue

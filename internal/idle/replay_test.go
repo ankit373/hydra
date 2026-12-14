@@ -226,3 +226,27 @@ func TestReplay_ABadStateReplyIsAFailedRound(t *testing.T) {
 		t.Fatal("a cancelled replay returned rows")
 	}
 }
+
+type noteCounter struct {
+	*tickHead
+	notes int
+}
+
+func (h *noteCounter) Ask(ctx context.Context, prompt string) (string, error) {
+	if strings.HasPrefix(prompt, notePrompt) {
+		h.notes++
+	}
+	return h.tickHead.Ask(ctx, prompt)
+}
+
+// Round 1's pack fails, so round 2 starts over from turn 0, as the scheduler would
+// with nothing staged: 2+4 notes for rounds 1 and 2, then 3+2+3 on the chain.
+func TestReplay_BuildsOnlyOnAPassingPack(t *testing.T) {
+	h := &noteCounter{tickHead: replayHead("t2")}
+	if _, err := Replay(context.Background(), h, replayFixture(t), ReplayConfig{KeepLast: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if h.notes != 14 {
+		t.Errorf("%d notes built, want 14: a failed pack was built on", h.notes)
+	}
+}
