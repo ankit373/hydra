@@ -14,6 +14,7 @@ import (
 	"github.com/ankit373/hydra/internal/loop"
 	"github.com/ankit373/hydra/internal/runid"
 	"github.com/ankit373/hydra/internal/runlog"
+	"github.com/ankit373/hydra/internal/util"
 )
 
 // NotesCap bounds the notes, so they stay a plan and not a second history.
@@ -66,5 +67,6 @@ func (n *notesTool) Pinned() string {
 	if n.text == "" {
 		return ""
 	}
-	return "Your notes so far:\n" + n.text
+	// Fenced: notes can carry text the model copied from a file it read.
+	return "Your notes so far:\n" + util.WrapUntrusted("notes", n.text)
 }
