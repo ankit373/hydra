@@ -91,6 +91,12 @@ func runNamedCheck(ctx context.Context, spec, answer, source, runID string) (che
 	if err != nil {
 		return v, err
 	}
+	logCheck(runID, "", v)
+	return v, nil
+}
+
+// logCheck files one verdict as a check span in the run.
+func logCheck(runID, taskID string, v checks.Verdict) {
 	status := serve.CheckPassed
 	switch {
 	case !v.Checked:
@@ -98,7 +104,6 @@ func runNamedCheck(ctx context.Context, spec, answer, source, runID string) (che
 	case !v.Passed:
 		status = serve.CheckFailed
 	}
-	_ = runlog.New(runID).Append(runlog.Event{Kind: runlog.KindCheck, SpanID: runlog.NewSpanID(),
+	_ = runlog.New(runID).Append(runlog.Event{Kind: runlog.KindCheck, TaskID: taskID, SpanID: runlog.NewSpanID(),
 		Status: status, Detail: v.Source + ": " + oneLine(v.Detail)})
-	return v, nil
 }
