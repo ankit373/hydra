@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/ankit373/hydra/internal/oracle"
 	"github.com/ankit373/hydra/internal/util"
 )
 
@@ -121,5 +122,20 @@ func TestAnswerOnly(t *testing.T) {
 		if got := AnswerOnly(spec); got != want {
 			t.Errorf("AnswerOnly(%q) = %v, want %v", spec, got, want)
 		}
+	}
+}
+
+// With a directory the command judges that directory, so it needs no placeholder.
+func TestParse_CmdInDir(t *testing.T) {
+	dir := t.TempDir()
+	c, err := Parse("cmd:go test ./pkg", "", Options{Cmd: true, Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o, ok := c.Oracle.(*oracle.CommandOracle); !ok || o.Dir != dir || c.Source != "verifier:go" {
+		t.Errorf("Parse = %+v, want a go command run in %s", c, dir)
+	}
+	if _, err := Parse("cmd: ", "", Options{Cmd: true, Dir: dir}); err == nil {
+		t.Error("an empty command was accepted")
 	}
 }

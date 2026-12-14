@@ -33,6 +33,7 @@ const (
 	StepCap  Stop = "step_cap" // MaxSteps model turns, still calling tools
 	CostCap  Stop = "cost_cap" // spend reached MaxCostUSD
 	Canceled Stop = "canceled" // the context ended
+	Checked  Stop = "checked"  // Check judged an answer and the run ends on its verdict
 )
 
 // DefaultMaxSteps bounds a run that names no cap.
@@ -49,6 +50,18 @@ type Config struct {
 	Compact func([]Message) []Message
 	// OnStep hears about each step once its tools have run.
 	OnStep func(Step)
+
+	// Check judges each answer. A fail goes back to the model as Verdict.Feedback,
+	// at most Retries times; nil ends the run on the first answer, unchecked.
+	Check   func(ctx context.Context, answer string, history []Message) Verdict
+	Retries int
+}
+
+// Verdict is what Check made of one answer.
+type Verdict struct {
+	Checked  bool // false: the check could not run, which the model cannot fix, so the run ends
+	Passed   bool
+	Feedback string // the user turn sent after a fail; the checker fences what the model wrote
 }
 
 // Step is one model turn: the calls it made, what their results weigh, and
@@ -74,9 +87,12 @@ type Result struct {
 	Steps   int
 	CostUSD float64
 	History []Message
+	Verdict *Verdict // the last answer's, nil when nothing was checked
+	Retried int      // failed checks sent back to the model
 }
 
 // Run works on task until the model stops calling tools or a cap ends it.
+// With a Check, an answer ends the run only once it passes or the retries run out.
 func Run(ctx context.Context, cfg Config, system, task string) (Result, error) {
 	tools := make(map[string]Tool, len(cfg.Tools))
 	defs := make([]ToolDef, 0, len(cfg.Tools))
@@ -125,11 +141,23 @@ func Run(ctx context.Context, cfg Config, system, task string) (Result, error) {
 		res.History = append(res.History, reply)
 		if len(reply.ToolCalls) == 0 {
 			res.Answer, res.Stop = reply.Content, Answered
-			return res, nil
+			if cfg.Check == nil {
+				return res, nil
+			}
+			v := cfg.Check(ctx, reply.Content, res.History)
+			res.Verdict, res.Stop = &v, Checked
+			if !v.Checked || v.Passed || res.Retried >= cfg.Retries {
+				return res, nil
+			}
+			res.Retried++
+			res.History = append(res.History, Message{Role: "user", Content: v.Feedback})
 		}
 		if cfg.MaxCostUSD > 0 && res.CostUSD >= cfg.MaxCostUSD {
 			res.Stop = CostCap
 			return res, nil
+		}
+		if len(reply.ToolCalls) == 0 {
+			continue
 		}
 		step := Step{N: res.Steps, Calls: reply.ToolCalls, SavedBytes: saved}
 		stalled := false

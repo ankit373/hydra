@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/ankit373/hydra/internal/checks"
 	"github.com/ankit373/hydra/internal/dispatch"
 	"github.com/ankit373/hydra/internal/loop"
 	"github.com/ankit373/hydra/internal/loop/tools"
@@ -35,6 +36,8 @@ func cmdRun() *cobra.Command {
 		maxCost    float64
 		localOnly  bool
 		keepResult int
+		checkSpecs []string
+		retries    int
 	)
 	cmd := &cobra.Command{
 		Use:   "run --agent \"<task>\"",
@@ -48,8 +51,12 @@ func cmdRun() *cobra.Command {
 			"edit, notes), or tool names joined by commas. With none, --kind picks: extraction,\n" +
 			"summary, answer and writing get `read`, anything else `code`. Commands are asked\n" +
 			"of the MCP ledger first and run confined; edits are checked and rolled back on a\n" +
-			"failed check. Old tool results are masked once more than --keep-results are in.",
+			"failed check. Old tool results are masked once more than --keep-results are in.\n\n" +
+			"--check judges each answer, with the specs hyctl dispatch --check takes. A cmd:\n" +
+			"check runs in --dir and need not name {answer} or {file}. A failed check goes\n" +
+			"back to the model, at most --retries times, before the run ends not verified.",
 		Example: "  hyctl run --agent \"make the tests in ./pkg pass\" --local\n" +
+			"  hyctl run --agent \"make the tests in ./pkg pass\" --check 'cmd:go test ./pkg'\n" +
 			"  hyctl run --agent --kind summary \"summarise the reports in ./q3\" --dir ./q3\n" +
 			"  hyctl run --agent --tools run,read \"why does make build fail?\" --max-steps 10",
 		Args: cobra.ExactArgs(1),
@@ -71,6 +78,7 @@ func cmdRun() *cobra.Command {
 			return runAgent(ctx, stdout, agentRun{
 				task: args[0], dir: abs, tools: toolSpec, maxSteps: maxSteps,
 				maxCost: maxCost, localOnly: localOnly, keep: keepResult,
+				checks: checkSpecs, retries: retries,
 			})
 		},
 	}
@@ -83,6 +91,8 @@ func cmdRun() *cobra.Command {
 	f.Float64Var(&maxCost, "max-cost", 0, "stop once the run has cost this many USD (0 for no cap)")
 	f.BoolVar(&localOnly, "local", false, "only local models answer (the server this command starts)")
 	f.IntVar(&keepResult, "keep-results", tools.DefaultKeepResults, "recent tool results each request keeps whole")
+	f.StringArrayVar(&checkSpecs, "check", nil, "check each answer must pass (repeatable): "+strings.Join(checks.Specs, ", "))
+	f.IntVar(&retries, "retries", 1, "failed checks sent back to the model before the run ends")
 	return cmd
 }
 
@@ -91,6 +101,8 @@ type agentRun struct {
 	maxSteps, keep   int
 	maxCost          float64
 	localOnly        bool
+	checks           []string
+	retries          int
 }
 
 const agentSystem = "You work on the task in the directory you are given, with the tools offered. " +
@@ -98,6 +110,13 @@ const agentSystem = "You work on the task in the directory you are given, with t
 	"When the task is done, reply with the answer and no tool call."
 
 func runAgent(ctx context.Context, w io.Writer, a agentRun) error {
+	// The local user typed these, so cmd: is allowed; it runs in the task directory.
+	opt := checks.Options{Cmd: true, Dir: a.dir}
+	for _, spec := range a.checks {
+		if _, err := checks.Parse(spec, "", opt); err != nil {
+			return fmt.Errorf("--check %q: %w", spec, err)
+		}
+	}
 	client, stop, err := agentClient(ctx, a.localOnly)
 	if err != nil {
 		return err
@@ -111,15 +130,19 @@ func runAgent(ctx context.Context, w io.Writer, a agentRun) error {
 	if err != nil {
 		return err
 	}
+	judge := &agentChecks{specs: a.checks, opt: opt, runID: runID, taskID: taskID}
 	cfg := loop.Config{
 		Client: client, Tools: ts, MaxSteps: a.maxSteps, MaxCostUSD: a.maxCost,
-		Compact: tools.Masker(a.keep),
+		Compact: tools.Masker(a.keep), Retries: a.retries,
 		OnStep: func(s loop.Step) {
 			line := stepLine(s)
 			fmt.Fprintf(w, "step %d  %s\n", s.N, line)
 			_ = runlog.New(runID).Append(runlog.Event{Kind: runlog.KindLoopStep, TaskID: taskID, Detail: line,
 				Meta: map[string]any{"step": s.N, "result_bytes": s.ResultBytes, "saved_bytes": s.SavedBytes}})
 		},
+	}
+	if len(a.checks) > 0 {
+		cfg.Check = judge.check
 	}
 	res, err := loop.Run(ctx, cfg, agentSystem, "Task directory: "+a.dir+"\n\n"+a.task)
 	if err != nil {
@@ -128,9 +151,67 @@ func runAgent(ctx context.Context, w io.Writer, a agentRun) error {
 	if res.Answer != "" {
 		fmt.Fprintf(w, "\n%s\n\n", res.Answer)
 	}
-	fmt.Fprintf(w, "stopped: %s after %d steps, $%.4f  verdict: not checked  run %s\n",
-		res.Stop, res.Steps, res.CostUSD, runID)
+	fmt.Fprintf(w, "stopped: %s after %d steps, $%.4f  verdict: %s  run %s\n",
+		res.Stop, res.Steps, res.CostUSD, judge.verdict(res), runID)
 	return nil
+}
+
+// agentChecks judges each answer with every --check and keeps the last verdicts.
+type agentChecks struct {
+	specs         []string
+	opt           checks.Options
+	runID, taskID string
+	last          verified
+}
+
+const checkFailedNotice = "The check failed, so the task is not done yet. Fix what it reports, then answer again."
+
+// check runs every spec on the answer, grounded in what the run has seen, and
+// files each verdict as a check span in the run.
+func (c *agentChecks) check(ctx context.Context, answer string, history []loop.Message) loop.Verdict {
+	var seen []string
+	for _, m := range history {
+		if m.Role != "assistant" {
+			seen = append(seen, m.Content)
+		}
+	}
+	prompt := strings.Join(seen, "\n\n")
+	c.last = verified{}
+	var failed []string
+	for _, spec := range c.specs {
+		v, err := checks.Run(ctx, spec, answer, prompt, c.opt)
+		if err != nil {
+			v = checks.Verdict{Source: spec, Detail: err.Error()}
+		}
+		logCheck(c.runID, c.taskID, v)
+		c.last.add(v.Source, v.Checked, v.Passed, v.Detail)
+		if v.Checked && !v.Passed {
+			failed = append(failed, v.Source+": "+v.Detail)
+		}
+	}
+	v := loop.Verdict{Checked: len(c.last.unchecked) == 0, Passed: len(failed) == 0}
+	if !v.Passed {
+		// The detail can quote what the model wrote, so it goes back fenced.
+		v.Feedback = checkFailedNotice + "\n\n" + util.WrapUntrusted("CHECK RESULT", strings.Join(failed, "\n"))
+	}
+	return v
+}
+
+// verdict is the closing line's verdict: not checked without --check or an answer.
+func (c *agentChecks) verdict(res loop.Result) string {
+	switch {
+	case len(c.specs) == 0:
+		return "not checked"
+	case res.Verdict == nil:
+		return "not checked: no answer to check"
+	}
+	switch c.last.status() {
+	case groundUnsupported:
+		return util.SafeTerminal("not verified, failed " + c.last.why())
+	case groundNotChecked:
+		return util.SafeTerminal("not checked: " + c.last.why())
+	}
+	return util.SafeTerminal("passed " + strings.Join(c.last.passed, ", "))
 }
 
 // stepLine is one step for a person: each call with its arguments cut short, and the result size.
