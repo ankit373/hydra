@@ -84,9 +84,10 @@ func TestCLIBuildArgs_AntigravityUsesPrintFlag(t *testing.T) {
 func TestCLIExecute_RunsTheBinaryAndReturnsItsOutput(t *testing.T) {
 	s := testutil.NewSandbox(t)
 
-	body := "#!/bin/sh\necho \"got: $2\"\n"
+	// claude --print --output-format json "<prompt>": the prompt is the 4th arg.
+	body := "#!/bin/sh\necho \"got: $4\"\n"
 	if runtime.GOOS == "windows" {
-		body = "@echo off\r\necho got: %2\r\n"
+		body = "@echo off\r\necho got: %4\r\n"
 	}
 	bin := s.FakeBinary(t, "fake-claude", body)
 

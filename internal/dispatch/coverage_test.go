@@ -942,3 +942,36 @@ func TestDispatch_LedgerAskRuleDoesNotLetTheHeadRun(t *testing.T) {
 		t.Errorf("no ask event recorded for the pending head: %+v", events)
 	}
 }
+
+// The Claude Code head prints JSON with its usage and cost, so a dispatch to
+// it books those, not a char/4 guess (#1899).
+func TestDispatch_ClaudeCodeHeadLogsReportedTokensAndCost(t *testing.T) {
+	s := testutil.NewSandbox(t)
+	raw, err := os.ReadFile(filepath.Join("..", "executor", "testdata", "claude-print-json.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := strings.TrimSpace(string(raw))
+	body := "#!/bin/sh\nprintf '%s' '" + line + "'\n"
+	if runtime.GOOS == "windows" {
+		body = "@echo off\r\necho " + line + "\r\n"
+	}
+	h := provider.Head{ID: "claude", Name: "claude", Provider: "anthropic", Source: "cli",
+		CapScore: 90, AuthReady: true, Executable: s.FakeBinary(t, "fake-claude", body)}
+
+	res, err := liveDispatcher(h).Dispatch(context.Background(), "write the release notes", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(res.Output, "The release notes are ready") || res.CostUSD != 0.04213 {
+		t.Errorf("Output %q cost %v, want the result text and the reported cost", res.Output, res.CostUSD)
+	}
+	rows := costRows(t)
+	if len(rows) != 1 {
+		t.Fatalf("cost.jsonl has %d rows, want 1", len(rows))
+	}
+	r := rows[0]
+	if r["tokens_source"] != "actual" || r["cost_source"] != "reported" || r["est_cost_usd"] != 0.04213 || r["response_tokens"] != float64(505) {
+		t.Errorf("cost row %v, want actual tokens, 505 out, and the reported cost 0.04213", r)
+	}
+}
