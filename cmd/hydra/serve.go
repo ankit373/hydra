@@ -224,6 +224,7 @@ func (r serveRouter) options(req serve.Request) (dispatch.Options, *serve.Eviden
 		OnStream:     streamEvents(req.OnEvent),
 		RunID:        req.RequestID,
 		Conversation: conv,
+		Harness:      req.Harness,
 		Redact:       req.Redact,
 		Vault:        req.Vault,
 	}
@@ -471,6 +472,9 @@ func cmdServe() *cobra.Command {
 			"X-Hydra-Check-Detail why, also under `hydra` in the body. A streamed or tool-calling\n" +
 			"request is checked after the answer and never retried; a stream's verdict rides on\n" +
 			"its final chunk, since its headers have already left.\n\n" +
+			"X-Hydra-Harness names the client's agent loop, cleaned and capped at 32 characters;\n" +
+			"without it a Codex or opencode User-Agent is recognised, else the run says unknown.\n" +
+			"An answer judged later is filed with it, so results compare per harness.\n\n" +
 			"`stream: true` is answered as server-sent events. A fallback before any output is\n" +
 			"invisible; one after it ends the stream, because SSE cannot take back a partial and\n" +
 			"appending the next head's answer to it would compose a reply no head ever gave.\n\n" +

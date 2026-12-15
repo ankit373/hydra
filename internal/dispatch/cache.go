@@ -10,6 +10,7 @@ import (
 	"github.com/ankit373/hydra/internal/cache"
 	"github.com/ankit373/hydra/internal/egress"
 	"github.com/ankit373/hydra/internal/embed"
+	"github.com/ankit373/hydra/internal/evalset"
 	"github.com/ankit373/hydra/internal/executor"
 	"github.com/ankit373/hydra/internal/policy"
 	"github.com/ankit373/hydra/internal/provider"
@@ -135,6 +136,8 @@ func cacheResult(hit *cache.Hit) *Result {
 		Output: hit.Response,
 		Head:   provider.Head{ID: hit.Head, Name: hit.Head},
 		Cache:  hit,
+		// The store keeps the head's id, not how it ran, so the loop is not known.
+		Harness: evalset.HarnessUnknown,
 		Response: &executor.Response{
 			Output: hit.Response,
 			Model:  hit.Model,

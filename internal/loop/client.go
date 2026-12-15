@@ -54,6 +54,10 @@ type Usage struct {
 	Cost             float64 `json:"cost"`
 }
 
+// Harness is the name this loop gives serve in X-Hydra-Harness, so its answers
+// are recorded apart from those of other harnesses.
+const Harness = "hydra-loop"
+
 // Client talks to hyctl serve, and only to it, so the loop can live in its own repo.
 type Client struct {
 	URL   string // base URL, for example http://127.0.0.1:8787
@@ -81,6 +85,7 @@ func (c *Client) Chat(ctx context.Context, history []Message, tools []ToolDef) (
 		return Message{}, Usage{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Hydra-Harness", Harness)
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}

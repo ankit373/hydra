@@ -24,6 +24,7 @@ import (
 	"github.com/ankit373/hydra/internal/dispatch"
 	"github.com/ankit373/hydra/internal/editor"
 	"github.com/ankit373/hydra/internal/embed"
+	"github.com/ankit373/hydra/internal/evalset"
 	"github.com/ankit373/hydra/internal/policy"
 	"github.com/ankit373/hydra/internal/runid"
 	"github.com/ankit373/hydra/internal/runlog"
@@ -325,6 +326,7 @@ func runEditTask(ctx context.Context, d *dispatch.Dispatcher, dispatchErr error,
 		MaxMemoryMB:   fp.MaxMemoryMB,
 		MaxCPUSeconds: fp.MaxCPUSeconds,
 		PromptCache:   fp.PromptCache,
+		EditFormat:    evalset.EditFormatWhole,
 	}
 	dispResult, err := d.Dispatch(ctx, editPrompt, opts)
 	if err != nil {
@@ -476,14 +478,14 @@ func (e *editTask) apply(ctx context.Context, r *dispatch.Result) (res EditResul
 			if rc != 0 {
 				editor.RecordVerifiedEdit(ctx, e.emb, editor.VerifiedEdit{
 					Prompt: task.Prompt, File: file, Enum: task.Enum,
-					Head: r.Head.ID, Candidate: newContent,
+					Head: r.Head.ID, Harness: r.Harness, Candidate: newContent,
 					Passed: false, Detail: "validation_failed",
 				})
 				return rolledBack("validation_failed", validatorPassed), out, true
 			}
 			editor.RecordVerifiedEdit(ctx, e.emb, editor.VerifiedEdit{
 				Prompt: task.Prompt, File: file, Enum: task.Enum,
-				Head: r.Head.ID, Candidate: newContent, Passed: true,
+				Head: r.Head.ID, Harness: r.Harness, Candidate: newContent, Passed: true,
 			})
 		}
 	}

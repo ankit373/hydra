@@ -247,7 +247,7 @@ func fileAnswer(cal *trust.Calibrator, checks []answerCheck, vs []decide.Judged,
 	}
 	fileExample(evalset.Example{
 		Task: prompt, Domain: domain, Source: strings.Join(sources, ","),
-		Head: a.Head.ID, Enum: enum, Tier: rank.UITier(a.Head),
+		Head: a.Head.ID, Harness: a.Harness, Enum: enum, Tier: rank.UITier(a.Head),
 		Candidate: a.Output, Passed: passed, Detail: strings.Join(failed, "; "),
 	})
 	// The answer is the head's implicit claim of correctness, as hyctl edit records it.

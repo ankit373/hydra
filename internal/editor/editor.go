@@ -200,6 +200,7 @@ func Edit(ctx context.Context, req Request) (*Result, error) {
 		MaxMemoryMB:   fp.MaxMemoryMB,
 		MaxCPUSeconds: fp.MaxCPUSeconds,
 		PromptCache:   fp.PromptCache,
+		EditFormat:    evalset.EditFormatWhole,
 	}
 	dispResult, err := d.Dispatch(ctx, editPrompt, opts)
 	if err != nil {
@@ -339,7 +340,7 @@ func (e *editRun) apply(ctx context.Context, r *dispatch.Result) (*Result, strin
 			// discards the content it is about.
 			RecordVerifiedEdit(ctx, e.emb, VerifiedEdit{
 				Prompt: req.Prompt, File: req.File, Enum: req.Enum,
-				Head: r.Head.ID, Candidate: newContent,
+				Head: r.Head.ID, Harness: r.Harness, Candidate: newContent,
 				Passed: vrc == 0, Detail: firstLine(vout),
 			})
 			if vrc != 0 {
@@ -410,6 +411,7 @@ type VerifiedEdit struct {
 	File      string
 	Enum      string
 	Head      string
+	Harness   string // dispatch.Result.Harness
 	Candidate string
 	Passed    bool
 	Detail    string
@@ -442,6 +444,8 @@ func RecordVerifiedEdit(ctx context.Context, emb embed.Embedder, v VerifiedEdit)
 		Detail:     v.Detail,
 		Enum:       v.Enum,
 		Head:       v.Head,
+		Harness:    v.Harness,
+		EditFormat: evalset.EditFormatWhole, // both edit paths take the whole file between markers
 		Config:     breadcrumb,
 		Embedding:  util.EncodeVec(vec),
 		EmbedModel: model,
