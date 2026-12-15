@@ -1,0 +1,10 @@
+{"type":"thread.started","thread_id":"0199b000-0000-7000-8000-000000000001"}
+{"type":"turn.started"}
+{"type":"item.started","item":{"id":"item_0","type":"command_execution","command":"bash -lc 'cat CHANGELOG.md'","aggregated_output":"","status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_0","type":"command_execution","command":"bash -lc 'cat CHANGELOG.md'","aggregated_output":"## 1.2.0\n","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"Read the changelog; adding the 1.3.0 notes next."}}
+{"type":"turn.completed","usage":{"input_tokens":1500,"cached_input_tokens":1000,"output_tokens":50,"reasoning_output_tokens":0}}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_2","type":"file_change","changes":[{"path":"CHANGELOG.md","kind":"update"},{"path":"docs/notes.md","kind":"add"}],"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_3","type":"agent_message","text":"Added the 1.3.0 notes to CHANGELOG.md and docs/notes.md."}}
+{"type":"turn.completed","usage":{"input_tokens":2400,"cached_input_tokens":1900,"output_tokens":100,"reasoning_output_tokens":0}}
