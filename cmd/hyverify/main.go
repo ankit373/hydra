@@ -125,6 +125,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		Detail:     detail,
 		Enum:       *enum,
 		Head:       *head,
+		Harness:    evalset.HarnessUnknown, // the file was written outside hydra
 		Embedding:  util.EncodeVec(vec),
 		EmbedModel: model,
 	})

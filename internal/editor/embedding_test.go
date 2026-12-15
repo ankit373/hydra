@@ -142,3 +142,14 @@ func TestRecordVerifiedEdit_StoresInstructionNotFilledPrompt(t *testing.T) {
 		t.Errorf("task %q, hash %q; want the instruction %q", all[0].Task, all[0].TaskHash, sampleEdit.Prompt)
 	}
 }
+
+// Both edit paths take the whole file between markers, so every example they
+// file says so, beside the harness dispatch resolved for the head.
+func TestRecordVerifiedEdit_RecordsHarnessAndEditFormat(t *testing.T) {
+	v := sampleEdit
+	v.Harness = "cody"
+	all := corpusAfterRecord(t, &stubEmbedder{}, v)
+	if len(all) != 1 || all[0].Harness != "cody" || all[0].EditFormat != evalset.EditFormatWhole {
+		t.Fatalf("filed %+v, want one example with harness cody and edit format whole", all)
+	}
+}

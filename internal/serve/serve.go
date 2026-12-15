@@ -72,6 +72,8 @@ type Request struct {
 	Objective rank.Objective
 	// Conversation is ConversationHeader as sent; empty when it was not.
 	Conversation string
+	// Harness is the client's agent loop, never empty; see harness.
+	Harness string
 	// Checks are the CheckHeader values, already known to be ones serve takes.
 	Checks []string
 
@@ -315,7 +317,7 @@ func parseTarget(h http.Header, in chatRequest) (Request, error) {
 		return Request{}, err
 	}
 	out := Request{Route: route, TaskClass: class, MaxCostUSD: ceiling, Objective: obj,
-		Conversation: conv, Checks: checks, Redact: redact, Vault: policy.NewVault()}
+		Conversation: conv, Harness: harness(h), Checks: checks, Redact: redact, Vault: policy.NewVault()}
 	// Temperature is opt-in with the class header: serve ignored it before E1,
 	// and a client that never asked for the new contract must not get a 400.
 	if class != "" {

@@ -68,6 +68,11 @@ type Example struct {
 	Enum string `json:"enum,omitempty"`
 	Tier int    `json:"tier,omitempty"`
 
+	// Harness is the loop around the model that wrote the candidate, and
+	// EditFormat how it wrote a file; see HarnessDirect and EditFormatWhole.
+	Harness    string `json:"harness,omitempty"`
+	EditFormat string `json:"edit_format,omitempty"`
+
 	CandidateHash string `json:"candidate_hash"`
 	Candidate     string `json:"candidate"`
 	Passed        bool   `json:"passed"`
@@ -89,6 +94,41 @@ type Example struct {
 	// kept, it is ground truth, and dropping it would bias the corpus toward
 	// whatever contains no PII, but any export path must refuse it.
 	PII bool `json:"pii,omitempty"`
+}
+
+// Harness values hydra sets itself. Any other value is a CLI head's binary or
+// what a served client named, through CleanHarness.
+const (
+	// HarnessDirect is hydra calling the model with no loop around it, and
+	// what an example written before #1893 reads as.
+	HarnessDirect = "direct"
+	// HarnessUnknown is an answer hydra did not produce and no one named the loop of.
+	HarnessUnknown = "unknown"
+)
+
+// EditFormatWhole is a whole file returned between markers, as hyctl edit asks.
+const EditFormatWhole = "whole"
+
+// maxHarnessLen caps a harness name a client sent, since it is stored forever.
+const maxHarnessLen = 32
+
+// CleanHarness turns a client-supplied harness name into one safe to store and
+// print: lowercase letters, digits, '.', '_' and '-', spaces as '-', capped.
+// Empty means nothing usable was sent.
+func CleanHarness(raw string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(strings.TrimSpace(raw)) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '.', r == '_', r == '-':
+			b.WriteRune(r)
+		case r == ' ':
+			b.WriteByte('-')
+		}
+		if b.Len() == maxHarnessLen {
+			break
+		}
+	}
+	return b.String()
 }
 
 // DefaultPath is where the eval set lives. Deliberately not under logs/:
@@ -372,6 +412,9 @@ func Load(path string) ([]Example, error) {
 		var e Example
 		if err := json.Unmarshal([]byte(line), &e); err != nil {
 			continue // a torn tail must not hide the corpus before it
+		}
+		if e.Harness == "" {
+			e.Harness = HarnessDirect
 		}
 		out = append(out, e)
 	}

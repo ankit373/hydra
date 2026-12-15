@@ -298,7 +298,7 @@ func compareReplay(ctx context.Context, a replayArgs) error {
 		File: func(t replayTask, h provider.Head, answer string, passed bool) {
 			fileExample(evalset.Example{
 				Task: t.Example.Task, Domain: domain, Source: t.Example.Source, Head: h.ID,
-				Enum: t.Example.Enum, Tier: rank.UITier(h), Candidate: answer, Passed: passed,
+				Harness: dispatch.Harness(h, ""), Enum: t.Example.Enum, Tier: rank.UITier(h), Candidate: answer, Passed: passed,
 			})
 			_ = cal.Update(h.ID, domain, true, trust.OutcomeFor(passed))
 		},

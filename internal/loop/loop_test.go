@@ -359,3 +359,19 @@ func TestLoop_NoCheckSaysNotChecked(t *testing.T) {
 		t.Errorf("stop=%s verdict=%+v, want answered with no verdict", res.Stop, res.Verdict)
 	}
 }
+
+func TestClient_NamesItsHarness(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("X-Hydra-Harness")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`))
+	}))
+	defer srv.Close()
+	c := &Client{URL: srv.URL, Model: "hydra"}
+	if _, _, err := c.Chat(context.Background(), []Message{{Role: "user", Content: "hi"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got != Harness {
+		t.Errorf("X-Hydra-Harness %q, want %q so serve records the loop's answers apart", got, Harness)
+	}
+}
