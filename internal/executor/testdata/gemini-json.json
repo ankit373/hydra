@@ -1,0 +1,27 @@
+{
+  "session_id": "c3d6b5f0-1a2b-4c3d-9e8f-0a1b2c3d4e5f",
+  "response": "The README describes a CLI that routes each prompt to the model best suited to it.",
+  "stats": {
+    "models": {
+      "gemini-2.5-flash-lite": {
+        "api": { "totalRequests": 1, "totalErrors": 0, "totalLatencyMs": 412 },
+        "tokens": { "input": 850, "prompt": 850, "candidates": 12, "total": 890, "cached": 0, "thoughts": 28, "tool": 0 },
+        "roles": {}
+      },
+      "gemini-2.5-pro": {
+        "api": { "totalRequests": 2, "totalErrors": 0, "totalLatencyMs": 5120 },
+        "tokens": { "input": 2400, "prompt": 9600, "candidates": 310, "total": 10846, "cached": 7200, "thoughts": 736, "tool": 200 },
+        "roles": {}
+      }
+    },
+    "tools": {
+      "totalCalls": 1,
+      "totalSuccess": 1,
+      "totalFail": 0,
+      "totalDurationMs": 35,
+      "totalDecisions": { "accept": 0, "reject": 0, "modify": 0, "auto_accept": 1 },
+      "byName": {}
+    },
+    "files": { "totalLinesAdded": 0, "totalLinesRemoved": 0 }
+  }
+}

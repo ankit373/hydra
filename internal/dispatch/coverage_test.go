@@ -3,6 +3,7 @@
 package dispatch
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -1005,5 +1006,41 @@ func TestDispatch_CodexHeadLogsReportedTokens(t *testing.T) {
 	}
 	if r := rows[0]; r["tokens_source"] != "actual" || r["prompt_tokens"] != float64(24763) || r["response_tokens"] != float64(122) {
 		t.Errorf("cost row %v, want actual tokens 24763 in, 122 out", r)
+	}
+}
+
+// The Gemini head prints one JSON object with per-model stats, so a dispatch to
+// it books the reported tokens (#1902).
+func TestDispatch_GeminiHeadLogsReportedTokens(t *testing.T) {
+	s := testutil.NewSandbox(t)
+	raw, err := os.ReadFile(filepath.Join("..", "executor", "testdata", "gemini-json.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var one bytes.Buffer
+	if err := json.Compact(&one, raw); err != nil {
+		t.Fatal(err)
+	}
+	line := one.String()
+	body := "#!/bin/sh\nprintf '%s' '" + line + "'\n"
+	if runtime.GOOS == "windows" {
+		body = "@echo off\r\necho " + line + "\r\n"
+	}
+	h := provider.Head{ID: "gemini", Name: "gemini", Provider: "google", Source: "cli",
+		CapScore: 90, AuthReady: true, Executable: s.FakeBinary(t, "fake-gemini", body)}
+
+	res, err := liveDispatcher(h).Dispatch(context.Background(), "summarize the README", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(res.Output, "The README describes") {
+		t.Errorf("Output = %q, want the response field", res.Output)
+	}
+	rows := costRows(t)
+	if len(rows) != 1 {
+		t.Fatalf("cost.jsonl has %d rows, want 1", len(rows))
+	}
+	if r := rows[0]; r["tokens_source"] != "actual" || r["prompt_tokens"] != float64(10650) || r["response_tokens"] != float64(1086) {
+		t.Errorf("cost row %v, want actual tokens 10650 in, 1086 out", r)
 	}
 }
