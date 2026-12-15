@@ -146,7 +146,7 @@ func TestGetSession_FanOutIsNonLinear(t *testing.T) {
 	}
 }
 
-// A real hyctl dispatch always crosses runs for its A2A handoff, the target
+// A real hyctl dispatch always crosses runs for its handoff, the target
 // picks up last_handoff.json in a later, separate invocation with its own
 // run_id, so writeHandoff's ref (e.g. "hydra-tier-4") never names a node in
 // this run's own tree. Every successful dispatch writes one of these
@@ -157,12 +157,12 @@ func TestGetSession_FanOutIsNonLinear(t *testing.T) {
 func TestGetSession_DanglingHandoffIsNotNonLinear(t *testing.T) {
 	sandbox(t)
 
-	writeRun(t, "20260802T100000Z-a2a",
+	writeRun(t, "20260802T100000Z-handoff",
 		runlog.Event{Kind: runlog.KindHeadSelected, Head: "a"},
 		runlog.Event{Kind: runlog.KindHandoff, Agent: "a", Ref: "hydra-tier-4", Detail: "context handed to hydra-tier-4"},
 	)
 
-	s, err := New().GetSession("20260802T100000Z-a2a")
+	s, err := New().GetSession("20260802T100000Z-handoff")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,18 +181,18 @@ func TestGetSession_DanglingHandoffIsNotNonLinear(t *testing.T) {
 func TestGetSession_ResolvableHandoffMakesItNonLinear(t *testing.T) {
 	sandbox(t)
 
-	writeRun(t, "20260802T100000Z-a2a-resolvable",
+	writeRun(t, "20260802T100000Z-handoff-resolvable",
 		runlog.Event{Kind: runlog.KindTaskStarted, Agent: "a"},
 		runlog.Event{Kind: runlog.KindTaskStarted, Agent: "b"},
 		runlog.Event{Kind: runlog.KindHandoff, Agent: "a", Ref: "b", Detail: "context"},
 	)
 
-	s, err := New().GetSession("20260802T100000Z-a2a-resolvable")
+	s, err := New().GetSession("20260802T100000Z-handoff-resolvable")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !s.NonLinear {
-		t.Error("NonLinear = false despite an A2A edge resolving to a real node")
+		t.Error("NonLinear = false despite a handoff edge resolving to a real node")
 	}
 	if len(s.Edges) != 1 {
 		t.Fatalf("%d edges, want 1", len(s.Edges))
@@ -202,7 +202,7 @@ func TestGetSession_ResolvableHandoffMakesItNonLinear(t *testing.T) {
 	}
 }
 
-// Ownership and collaboration are different relations. An A2A edge must never
+// Ownership and collaboration are different relations. A handoff edge must never
 // show up as a parent, which is why tree.Node keeps Children and Handoffs
 // apart.
 func TestGetSession_HandoffIsNotAnOwnershipEdge(t *testing.T) {
@@ -220,7 +220,7 @@ func TestGetSession_HandoffIsNotAnOwnershipEdge(t *testing.T) {
 	}
 	for _, ag := range s.Agents {
 		if ag.ID == "b" && ag.Parent == "a" {
-			t.Error("an A2A handoff was recorded as an ownership edge")
+			t.Error("a handoff was recorded as an ownership edge")
 		}
 	}
 	if len(s.Edges) != 1 {

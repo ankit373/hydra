@@ -5,8 +5,8 @@ package main
 import (
 	"testing"
 
-	"github.com/ankit373/hydra/internal/a2a"
 	"github.com/ankit373/hydra/internal/config"
+	"github.com/ankit373/hydra/internal/handoff"
 	"github.com/ankit373/hydra/internal/provider"
 	"github.com/ankit373/hydra/internal/swarm"
 	"github.com/ankit373/hydra/internal/testutil"
@@ -32,7 +32,7 @@ func TestWriteFanoutHandoff_TicksOnlyTheHeadsThatAnswered(t *testing.T) {
 			fanoutAttempt("ollama/skipped", swarm.StatusCanceled),
 		})
 
-	h, err := a2a.Load(filepath.Join(config.Dir(), "logs", "last_handoff.json"))
+	h, err := handoff.Load(filepath.Join(config.Dir(), "logs", "last_handoff.json"))
 	if err != nil {
 		t.Fatalf("a fan-out wrote no handoff: %v", err)
 	}
@@ -65,9 +65,9 @@ func TestWriteFanoutHandoff_NothingAnsweredWritesNothing(t *testing.T) {
 		fanoutAttempt("ollama/a", swarm.StatusFailed),
 	})
 
-	// a2a.Load reports a missing handoff as (nil, nil), so the nil is the
+	// handoff.Load reports a missing handoff as (nil, nil), so the nil is the
 	// assertion and an err check alone passes either way.
-	h, err := a2a.Load(path)
+	h, err := handoff.Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestWriteFanoutHandoff_OrderOfCompletionDoesNotChangeTheClock(t *testing.T)
 		fanoutAttempt("ollama/c", swarm.StatusOK),
 		fanoutAttempt("ollama/a", swarm.StatusOK),
 	})
-	first, err := a2a.Load(path)
+	first, err := handoff.Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,12 +100,12 @@ func TestWriteFanoutHandoff_OrderOfCompletionDoesNotChangeTheClock(t *testing.T)
 		fanoutAttempt("ollama/a", swarm.StatusOK),
 		fanoutAttempt("ollama/c", swarm.StatusOK),
 	})
-	second, err := a2a.Load(filepath.Join(config.Dir(), "logs", "last_handoff.json"))
+	second, err := handoff.Load(filepath.Join(config.Dir(), "logs", "last_handoff.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if got := first.Clock.Compare(second.Clock); got != a2a.Equal {
+	if got := first.Clock.Compare(second.Clock); got != handoff.Equal {
 		t.Errorf("two runs over the same heads compare %v, want equal: the clock "+
 			"depends on completion order", got)
 	}

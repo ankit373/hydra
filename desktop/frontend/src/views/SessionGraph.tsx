@@ -44,7 +44,7 @@ export function SessionGraph({
           <polyline
             key={i}
             points={l.points}
-            className={l.a2a ? 'edge edge--a2a' : 'edge'}
+            className={l.handoff ? 'edge edge--handoff' : 'edge'}
             fill="none"
           />
         ))}
@@ -105,7 +105,7 @@ function stateClass(a: Agent): string {
 function layout(session: Session) {
   const { nodes: placed, edges: lines, width, height } = layoutDag(
     session.agents.map((a) => ({ id: a.id, parent: a.parent })),
-    session.edges.map((e) => ({ from: e.from, to: e.to, a2a: true })),
+    session.edges.map((e) => ({ from: e.from, to: e.to, handoff: true })),
     { nodeW: NODE_W, nodeH: NODE_H },
   )
 

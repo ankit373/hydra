@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/ankit373/hydra/internal/a2a"
 	"github.com/ankit373/hydra/internal/config"
+	"github.com/ankit373/hydra/internal/handoff"
 	"github.com/ankit373/hydra/internal/ledger"
 	"github.com/ankit373/hydra/internal/policy"
 )
@@ -65,7 +65,7 @@ func Controls(events []ledger.Event, audit PolicyAudit, chain ledger.ChainResult
 	return []Control{
 		filePolicyControl(),
 		signalRulesControl(),
-		a2aConflictControl(),
+		handoffConflictControl(),
 		boundApprovalControl(events),
 		ledgerRuleControl(audit),
 		chainControl(chain),
@@ -123,18 +123,18 @@ func filePolicyControl() Control {
 	return c
 }
 
-// a2aConflictControl checks the handoff dispatch actually writes, so this one
+// handoffConflictControl checks the handoff dispatch actually writes, so this one
 // is real evidence rather than a source-derived claim: if the persisted
 // handoff carries no Files, ConflictsWith cannot fire on it whatever the
 // code says.
-func a2aConflictControl() Control {
+func handoffConflictControl() Control {
 	c := Control{
-		Name:     "A2A concurrent-edit detection",
-		Declared: true, // a2a.ConflictsWith exists
+		Name:     "Handoff concurrent-edit detection",
+		Declared: true, // handoff.ConflictsWith exists
 		Verified: true,
 	}
 	path := filepath.Join(config.Dir(), "logs", "last_handoff.json")
-	h, err := a2a.Load(path)
+	h, err := handoff.Load(path)
 	if err != nil || h == nil {
 		// Nothing observed either way. Reported as limited rather than active
 		//, claiming a control is working on the strength of never having
@@ -171,7 +171,7 @@ func boundApprovalControl(events []ledger.Event) Control {
 		}
 	}
 	if bound == 0 {
-		// Same reasoning as the A2A control: never having been exercised is
+		// Same reasoning as the handoff control: never having been exercised is
 		// not evidence that it works.
 		c.Limited = true
 		c.Detail = "no approval has been bound to a parameter hash yet, so the binding is unexercised"

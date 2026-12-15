@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-package a2a
+package handoff
 
 import "testing"
 

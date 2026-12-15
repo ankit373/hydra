@@ -64,7 +64,7 @@ func (s *Swarm) RunSPRT(ctx context.Context, prompt string, opts Options) (*SPRT
 	if err := validateSwarmTiers(opts); err != nil {
 		return nil, err
 	}
-	prompt, err := injectA2A(prompt, opts)
+	prompt, err := injectHandoff(prompt, opts)
 	if err != nil {
 		return nil, err
 	}

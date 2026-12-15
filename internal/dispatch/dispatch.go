@@ -21,7 +21,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ankit373/hydra/internal/a2a"
 	"github.com/ankit373/hydra/internal/budget"
 	"github.com/ankit373/hydra/internal/cache"
 	"github.com/ankit373/hydra/internal/classify"
@@ -30,6 +29,7 @@ import (
 	"github.com/ankit373/hydra/internal/egress"
 	"github.com/ankit373/hydra/internal/embed"
 	"github.com/ankit373/hydra/internal/executor"
+	"github.com/ankit373/hydra/internal/handoff"
 	"github.com/ankit373/hydra/internal/health"
 	"github.com/ankit373/hydra/internal/ledger"
 	"github.com/ankit373/hydra/internal/pending"
@@ -78,13 +78,13 @@ func (e headErr) Unwrap() []error { return []error{e.msg, e.kind} }
 
 // Options controls dispatch behaviour.
 type Options struct {
-	TierHint  string // tier name from config, e.g. "standard"
-	LocalOnly bool   // override: force local heads only
-	MaxTokens int
-	System    string
-	DryRun    bool   // print selected head without executing
-	A2AFile   string // path to A2A handoff JSON; prepends structured context to prompt
-	Enum      string // enum key (e.g. "SIMPLE") for cost logging
+	TierHint    string // tier name from config, e.g. "standard"
+	LocalOnly   bool   // override: force local heads only
+	MaxTokens   int
+	System      string
+	DryRun      bool   // print selected head without executing
+	HandoffFile string // path to handoff JSON; prepends structured context to prompt
+	Enum        string // enum key (e.g. "SIMPLE") for cost logging
 
 	// Recipe is what this dispatch runs, logged on the task span; nil is the
 	// one-call recipe with no checks. Its checks are run by the caller.
@@ -237,7 +237,7 @@ type Result struct {
 
 	// OutputProvenance is Output classified, with the head that produced it.
 	// Hydra already treats a head's answer as untrusted data when the *next
-	// model* will read it (a2a fences PriorOutput), and as trusted instruction
+	// model* will read it (handoff fences PriorOutput), and as trusted instruction
 	// when a human's agent will, which is backwards: the orchestrator is the
 	// one with write access. Callers get the provenance rather than a bare
 	// string so they can decide (#740).
@@ -388,7 +388,7 @@ func resumeOptions(q pending.Question) Options {
 		MaxCostUSD: q.MaxCostUSD, MaxCostSource: q.MaxCostSource,
 		RunID: q.RunID, TaskID: q.TaskID,
 		AnsweredHead: q.Head,
-		// A2A context is already inside q.Prompt, Dispatch injected it before
+		// Handoff context is already inside q.Prompt, Dispatch injected it before
 		// the gate parked the task, so naming the file again would double it.
 	}
 }
@@ -769,7 +769,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 		log.Print(line)
 	}
 
-	// Inject A2A handoff context into prompt if provided. --a2a names a file the
+	// Inject handoff context into prompt if provided. --handoff names a file the
 	// user explicitly asked for, so a read/parse failure must fail the dispatch
 	// rather than silently running without the handoff context (#450).
 	// handoffText is what Inject prepended, kept so recordContextEcho can tell
@@ -777,10 +777,10 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 	// re-reading the file, which would parse it a second time to reconstruct
 	// something this call already produced (#872).
 	var handoffText string
-	if opts.A2AFile != "" {
-		injected, err := a2a.Inject(opts.A2AFile, prompt)
+	if opts.HandoffFile != "" {
+		injected, err := handoff.Inject(opts.HandoffFile, prompt)
 		if err != nil {
-			return nil, fmt.Errorf("--a2a %s: %w", opts.A2AFile, err)
+			return nil, fmt.Errorf("--handoff %s: %w", opts.HandoffFile, err)
 		}
 		handoffText = strings.TrimSuffix(injected, prompt)
 		prompt = injected
@@ -1463,7 +1463,7 @@ func governorLog(q budget.Quota, mode budget.Mode, fromTier, toTier string) stri
 }
 
 // handoffFiles is the file set a handoff records, so the next agent's
-// a2a.ConflictsWith has something to overlap. Empty before this: every
+// handoff.ConflictsWith has something to overlap. Empty before this: every
 // persisted handoff carried no files, and ConflictsWith could not return true
 // for any of them whatever the clocks said, which `hyctl security` reported as
 // an inert control (#425).
@@ -1504,7 +1504,7 @@ type HandoffRecord struct {
 	From   string   // display identity, e.g. "hydra-tier-10"
 	Model  string   // display name of what answered
 	Task   string   // the prompt
-	Files  []string // what the work was about, for a2a.ConflictsWith
+	Files  []string // what the work was about, for handoff.ConflictsWith
 	Output string   // what came back
 	Agents []string // clock keys: every head that actually ran
 }
@@ -1533,8 +1533,8 @@ type HandoffRecord struct {
 func SaveHandoff(rec HandoffRecord) (string, error) {
 	path := filepath.Join(config.Dir(), "logs", "last_handoff.json")
 
-	var clock a2a.Clock
-	if prior, err := a2a.Load(path); err == nil && prior != nil {
+	var clock handoff.Clock
+	if prior, err := handoff.Load(path); err == nil && prior != nil {
 		clock = prior.Clock
 	}
 	for _, agent := range rec.Agents {
@@ -1543,7 +1543,7 @@ func SaveHandoff(rec HandoffRecord) (string, error) {
 		}
 	}
 
-	h := a2a.Handoff{
+	h := handoff.Handoff{
 		From:        rec.From,
 		Model:       rec.Model,
 		Task:        rec.Task,
@@ -1787,7 +1787,7 @@ func (d *Dispatcher) provenance(prompt string, opts Options) ([]egress.Part, *eg
 	// The named resource is the file whose content the caller embedded in the
 	// prompt: hyctl edit's target, a parallel task's context file.
 	add("", egress.SourceFile, opts.Resource)
-	add("", egress.SourceFile, opts.A2AFile)
+	add("", egress.SourceFile, opts.HandoffFile)
 
 	for _, p := range opts.Provenance {
 		parts = append(parts, rules.ClassifyPart(p))

@@ -5,7 +5,7 @@ package dispatch
 import (
 	"testing"
 
-	"github.com/ankit373/hydra/internal/a2a"
+	"github.com/ankit373/hydra/internal/handoff"
 	"github.com/ankit373/hydra/internal/testutil"
 )
 
@@ -66,8 +66,8 @@ func TestSaveHandoff_InheritsThePriorClock(t *testing.T) {
 		t.Errorf("the ensemble did not tick: %v", h.Clock)
 	}
 	// And the ensemble is causally after the dispatch, not concurrent with it.
-	first := a2a.Clock{"ollama/a": 1}
-	if got := first.Compare(h.Clock); got != a2a.Before {
+	first := handoff.Clock{"ollama/a": 1}
+	if got := first.Compare(h.Clock); got != handoff.Before {
 		t.Errorf("the single dispatch compares %v to the ensemble that followed "+
 			"it, want before", got)
 	}
@@ -90,12 +90,12 @@ func TestSaveHandoff_TwoConcurrentEnsemblesOnOneFileConflict(t *testing.T) {
 	}
 	base := loadHandoff(t).Clock
 
-	runA := a2a.Handoff{From: "hydra-ensemble", Files: []string{file},
+	runA := handoff.Handoff{From: "hydra-ensemble", Files: []string{file},
 		Clock: base.Tick("ollama/a").Tick("ollama/b")}
-	runB := a2a.Handoff{From: "hydra-ensemble", Files: []string{file},
+	runB := handoff.Handoff{From: "hydra-ensemble", Files: []string{file},
 		Clock: base.Tick("ollama/b").Tick("ollama/c")}
 
-	if got := runA.Clock.Compare(runB.Clock); got != a2a.Concurrent {
+	if got := runA.Clock.Compare(runB.Clock); got != handoff.Concurrent {
 		t.Fatalf("two independent ensembles compare %v, want concurrent", got)
 	}
 	if !runA.ConflictsWith(&runB) {
@@ -115,11 +115,11 @@ func TestSaveHandoff_TwoConcurrentEnsemblesOnOneFileConflict(t *testing.T) {
 // the single-dispatch path already has, not one the fan-out writer introduces,
 // and a synthetic per-run key would trade it for an unbounded clock.
 func TestSaveHandoff_IdenticalHeadSetsAreNotConcurrent(t *testing.T) {
-	base := a2a.Clock{"ollama/seed": 1}
+	base := handoff.Clock{"ollama/seed": 1}
 	runA := base.Tick("ollama/a").Tick("ollama/b")
 	runB := base.Tick("ollama/a").Tick("ollama/b")
 
-	if got := runA.Compare(runB); got != a2a.Equal {
+	if got := runA.Compare(runB); got != handoff.Equal {
 		t.Fatalf("compare = %v, want equal: this documents the limit, and if it "+
 			"has changed the doc comment on SaveHandoff needs to change too", got)
 	}

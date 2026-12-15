@@ -863,16 +863,16 @@ func costCeiling(fp policy.FilePolicy, flagSet bool, flagVal float64) (float64, 
 
 func cmdDispatch() *cobra.Command {
 	var (
-		tier      string
-		localOnly bool
-		dryRun    bool
-		system    string
-		a2aFile   string
-		enumKey   string
-		maxCost   float64
-		maxUSD    float64
-		noStream  bool
-		redact    string
+		tier        string
+		localOnly   bool
+		dryRun      bool
+		system      string
+		handoffFile string
+		enumKey     string
+		maxCost     float64
+		maxUSD      float64
+		noStream    bool
+		redact      string
 		// swarm flags
 		doSwarm       bool
 		swarmMode     string
@@ -1197,7 +1197,7 @@ func cmdDispatch() *cobra.Command {
 					LocalOnly:     localOnly,
 					System:        system,
 					PromptCache:   fp.PromptCache,
-					A2AFile:       a2aFile,
+					HandoffFile:   handoffFile,
 					JudgeTierHint: swarmJudge,
 					Confidence:    effectiveConf,
 					Domain:        domain,
@@ -1223,7 +1223,7 @@ func cmdDispatch() *cobra.Command {
 					LocalOnly:     localOnly,
 					System:        system,
 					PromptCache:   fp.PromptCache,
-					A2AFile:       a2aFile,
+					HandoffFile:   handoffFile,
 					// JudgeTierHint is not a no-op here: RunSPRT's behavioral
 					// equivalence judge (judgeEquivalence) dispatches through it to
 					// decide whether two candidate answers agree. It just isn't a
@@ -1275,7 +1275,7 @@ func cmdDispatch() *cobra.Command {
 					LocalOnly:      localOnly,
 					System:         system,
 					PromptCache:    fp.PromptCache,
-					A2AFile:        a2aFile,
+					HandoffFile:    handoffFile,
 					JudgeTierHint:  swarmJudge,
 					RunID:          runID,
 					TaskID:         taskID,
@@ -1312,7 +1312,7 @@ func cmdDispatch() *cobra.Command {
 				LocalOnly:      localOnly,
 				DryRun:         dryRun,
 				System:         system,
-				A2AFile:        a2aFile,
+				HandoffFile:    handoffFile,
 				Enum:           enumKey,
 				RunID:          runID,
 				TaskID:         taskID,
@@ -1506,7 +1506,9 @@ func cmdDispatch() *cobra.Command {
 	cmd.Flags().BoolVarP(&localOnly, "local", "l", false, "force local heads only")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show selected head without executing")
 	cmd.Flags().StringVarP(&system, "system", "s", "", "system prompt")
-	cmd.Flags().StringVar(&a2aFile, "a2a", "", "path to A2A handoff JSON (prepends structured context to prompt)")
+	cmd.Flags().StringVar(&handoffFile, "handoff", "", "path to handoff JSON (prepends structured context to prompt)")
+	cmd.Flags().StringVar(&handoffFile, "a2a", "", "")
+	_ = cmd.Flags().MarkDeprecated("a2a", "use --handoff")
 	cmd.Flags().StringVar(&enumKey, "enum", "", "routing enum key, e.g. SIMPLE, selects the tier when --tier is unset")
 	cmd.Flags().Float64Var(&maxCost, "max-cost", 0, "refuse a candidate head if its estimated cost exceeds this USD (denial-of-wallet guard)")
 	cmd.Flags().Float64Var(&maxUSD, "max-usd", 0, "spend cap for the request in USD: once the answer and its generated checks have spent it, the remaining checks are not checked (0 = none)")
@@ -4061,7 +4063,7 @@ func cmdGraph() *cobra.Command {
 			pFactor := impact.Percolation
 			// A radius of 1.0 means either "nothing depends on this" or "I have
 			// no idea", opposite conclusions that used to render identically.
-			// internal/a2a reported 6 dependents and 97.4% required confidence
+			// internal/handoff reported 6 dependents and 97.4% required confidence
 			// with the graph, and "subcritical, edits stay local" at 90.0%
 			// without it (#251).
 			loaded, known := !g.Empty(), impact.Known
@@ -4398,7 +4400,7 @@ func sprtWarning(r *swarm.SPRTResult) string {
 // Neither path reaches Dispatcher.Dispatch's success branch, the only caller of
 // the handoff writer, so a --confidence, --swarm or --file run left the causal
 // chain with a hole exactly where the highest-stakes work happened: the next
-// agent's --a2a read a handoff from before the run, and ConflictsWith had
+// agent's --handoff read a handoff from before the run, and ConflictsWith had
 // nothing to overlap for the flag most likely to name a contended file (#766).
 //
 // Every head that produced an answer ticks the clock, which is why attempts are

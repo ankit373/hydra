@@ -5,7 +5,7 @@ package tui
 // thread_queue.go, queue-on-overlap (#598): before an edit thread starts, its
 // file target is checked against every other thread's holds, the same
 // duplicate-target pre-flight internal/parallel runs, plus graph coupling.
-// internal/a2a vector clocks are the apply-time backstop.
+// internal/handoff vector clocks are the apply-time backstop.
 
 import (
 	"fmt"
@@ -13,7 +13,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/ankit373/hydra/internal/a2a"
+	"github.com/ankit373/hydra/internal/handoff"
 )
 
 // ckQueued is a task waiting for an overlap blocker to apply or discard.
@@ -137,18 +137,18 @@ func (t *ckThread) requeueBehind(blocker *ckThread, overlap string) {
 	t.log = append(t.log, ckDimS.Render("  ◱ now "+reason))
 }
 
-// concurrentWarnings is the a2a backstop at apply time: any other thread whose
+// concurrentWarnings is the handoff backstop at apply time: any other thread whose
 // handoff is causally concurrent AND overlaps this thread's files gets named
 // before the merge, the queue should make this unreachable; the clocks catch
 // what it missed (targets that only became known late).
 func (m Cockpit) concurrentWarnings(self *ckThread) []string {
-	h := &a2a.Handoff{From: ckThreadAgent(self.id), Files: self.files, Clock: self.clock}
+	h := &handoff.Handoff{From: ckThreadAgent(self.id), Files: self.files, Clock: self.clock}
 	var out []string
 	for _, t := range m.threads {
 		if t.id == self.id || len(t.files) == 0 {
 			continue
 		}
-		o := &a2a.Handoff{From: ckThreadAgent(t.id), Files: t.files, Clock: t.clock}
+		o := &handoff.Handoff{From: ckThreadAgent(t.id), Files: t.files, Clock: t.clock}
 		if h.ConflictsWith(o) {
 			out = append(out, ckMidS.Render("  ⚠ concurrent edit ")+ckDimS.Render(fmt.Sprintf(
 				"thread %d also touched %s (vector clocks concurrent), expect conflicts",

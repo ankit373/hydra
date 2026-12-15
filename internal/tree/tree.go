@@ -11,8 +11,8 @@
 //
 // # Two overlaid graphs
 //
-// Ownership (who spawned whom) is a strict tree and governs navigation. A2A
-// handoffs (who handed context to whom) form a DAG overlay on the same nodes.
+// Ownership (who spawned whom) is a strict tree and governs navigation.
+// Handoffs (who handed context to whom) form a DAG overlay on the same nodes.
 // Keeping them apart is the load-bearing decision: a node has exactly one
 // owner, so drill-down stays unambiguous, while collaboration stays as rich as
 // a DAG. Conflating the two collapses navigation.
@@ -43,7 +43,7 @@ const (
 	StateFailed  State = "failed"
 )
 
-// Handoff is one A2A context transfer, an edge in the collaboration overlay,
+// Handoff is one context transfer, an edge in the collaboration overlay,
 // never an ownership edge.
 type Handoff struct {
 	To     string
@@ -72,7 +72,7 @@ type Node struct {
 
 	// Children are ownership edges, in the order they first appeared.
 	Children []string
-	// Handoffs are the A2A overlay, kept separate from Children on purpose.
+	// Handoffs are the collaboration overlay, kept separate from Children on purpose.
 	Handoffs []Handoff
 
 	// Detail is a short human string (an error, a note). Never bulk content.

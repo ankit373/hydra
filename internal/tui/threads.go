@@ -12,7 +12,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
-	"github.com/ankit373/hydra/internal/a2a"
+	"github.com/ankit373/hydra/internal/handoff"
 )
 
 // ckMaxThreads bounds the strip and keeps every thread reachable by alt+1-9.
@@ -41,14 +41,14 @@ type ckThread struct {
 	gone []ckAbandoned
 	attn bool // finished needing eyes (a failure), cleared on visit
 
-	bg        bool        // re-parented to the agents view
-	queued    *ckQueued   // waiting on an overlap blocker; nil otherwise
-	wt        *ckWorktree // edit isolation; nil = shared tree
-	files     []string    // repo-relative edit targets this thread holds
-	clock     a2a.Clock   // causal backstop across threads
-	inEdit    bool        // an in-place (no-isolation) edit task is running
-	undoAsk   *ckUndoAsk  // /undo's pending y/n question; nil = none
-	lastRunID string      // latest task's run id, the agents-view join key
+	bg        bool          // re-parented to the agents view
+	queued    *ckQueued     // waiting on an overlap blocker; nil otherwise
+	wt        *ckWorktree   // edit isolation; nil = shared tree
+	files     []string      // repo-relative edit targets this thread holds
+	clock     handoff.Clock // causal backstop across threads
+	inEdit    bool          // an in-place (no-isolation) edit task is running
+	undoAsk   *ckUndoAsk    // /undo's pending y/n question; nil = none
+	lastRunID string        // latest task's run id, the agents-view join key
 
 	// code panel, per thread, each shows its own last edit
 	codeLang  string
@@ -59,7 +59,7 @@ type ckThread struct {
 }
 
 func newThread(id int) *ckThread {
-	return &ckThread{id: id, clock: a2a.Clock{}.Tick(ckThreadAgent(id))}
+	return &ckThread{id: id, clock: handoff.Clock{}.Tick(ckThreadAgent(id))}
 }
 
 func ckThreadAgent(id int) string { return fmt.Sprintf("thread-%d", id) }

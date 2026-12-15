@@ -52,7 +52,7 @@ func TestDispatch_SamePromptBuildsIdenticalPrefix(t *testing.T) {
 	}
 	for _, run := range []string{"run-a", "run-b"} {
 		if _, err := d.Dispatch(context.Background(), "summarise the minutes", Options{
-			RunID: run, TaskID: "task-" + run, System: "You write plain summaries.", A2AFile: handoff,
+			RunID: run, TaskID: "task-" + run, System: "You write plain summaries.", HandoffFile: handoff,
 		}); err != nil {
 			t.Fatal(err)
 		}
