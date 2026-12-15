@@ -975,3 +975,35 @@ func TestDispatch_ClaudeCodeHeadLogsReportedTokensAndCost(t *testing.T) {
 		t.Errorf("cost row %v, want actual tokens, 505 out, and the reported cost 0.04213", r)
 	}
 }
+
+// The Codex head prints a JSON event stream, so a dispatch to it books the
+// reported tokens and answers with the final agent message (#1901).
+func TestDispatch_CodexHeadLogsReportedTokens(t *testing.T) {
+	s := testutil.NewSandbox(t)
+	raw, err := os.ReadFile(filepath.Join("..", "executor", "testdata", "codex-exec-json.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	body := "#!/bin/sh\nprintf '%s\\n' '" + strings.Join(lines, "' '") + "'\n"
+	if runtime.GOOS == "windows" {
+		body = "@echo off\r\necho " + strings.Join(lines, "\r\necho ") + "\r\n"
+	}
+	h := provider.Head{ID: "codex", Name: "codex", Provider: "openai", Source: "cli",
+		CapScore: 90, AuthReady: true, Executable: s.FakeBinary(t, "fake-codex", body)}
+
+	res, err := liveDispatcher(h).Dispatch(context.Background(), "summarize the repo structure", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Output != "Repo contains docs, sdk, and examples directories." {
+		t.Errorf("Output = %q, want the final agent message", res.Output)
+	}
+	rows := costRows(t)
+	if len(rows) != 1 {
+		t.Fatalf("cost.jsonl has %d rows, want 1", len(rows))
+	}
+	if r := rows[0]; r["tokens_source"] != "actual" || r["prompt_tokens"] != float64(24763) || r["response_tokens"] != float64(122) {
+		t.Errorf("cost row %v, want actual tokens 24763 in, 122 out", r)
+	}
+}
