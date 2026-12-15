@@ -138,7 +138,9 @@ func (t cliTemplate) buildArgs(prompt string) []string {
 // cliTemplates maps provider ID (or head ID) to invocation template.
 // To add a new CLI tool, add an entry here and in capabilities/data.json.
 var cliTemplates = map[string]cliTemplate{
-	"anthropic": {args: []string{"--print", ""}}, // claude --print "<prompt>"
+	// claude --print --output-format json "<prompt>"
+	// (https://code.claude.com/docs/en/cli-reference, https://code.claude.com/docs/en/headless).
+	"anthropic": {args: []string{"--print", "--output-format", "json", ""}, parse: parseClaudeJSON},
 	// codex exec "<prompt>": bare codex opens its TUI (#491). exec refuses to run outside a
 	// git repo unless told; it stays read-only (https://learn.chatgpt.com/docs/non-interactive-mode).
 	"openai":      {args: []string{"exec", "--skip-git-repo-check", ""}},
