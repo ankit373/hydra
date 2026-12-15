@@ -63,7 +63,7 @@ func TestCLIBuildArgs_SubstitutesThePromptPlaceholder(t *testing.T) {
 // codex exec also refuses any directory that is not a git repo, unless skipped (#1842).
 func TestCLIBuildArgs_OpenAIUsesTheExecSubcommand(t *testing.T) {
 	got := cliTemplates["openai"].buildArgs("the prompt")
-	want := []string{"exec", "--skip-git-repo-check", "the prompt"}
+	want := []string{"exec", "--json", "--skip-git-repo-check", "the prompt"}
 	if !slices.Equal(got, want) {
 		t.Errorf("openai template args = %q, want %q", got, want)
 	}
