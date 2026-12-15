@@ -513,7 +513,7 @@ func TestLoad_RoundTrip(t *testing.T) {
 
 // A blast radius of 1.0 means either "nothing depends on this" or "I have no
 // idea", and those are opposite conclusions. Before #251 they rendered
-// identically: internal/a2a reported 6 dependents and 97.4% required confidence
+// identically: internal/handoff reported 6 dependents and 97.4% required confidence
 // with a graph, and "subcritical, edits stay local" at 90.0% without one.
 // Empty and Knows are what let a UI tell a default from a measurement.
 func TestEmptyAndKnows_DistinguishNoDataFromNoDependents(t *testing.T) {
@@ -524,11 +524,11 @@ func TestEmptyAndKnows_DistinguishNoDataFromNoDependents(t *testing.T) {
 	if !missing.Empty() {
 		t.Error("a graph loaded from a missing file reports Empty() = false")
 	}
-	if missing.Knows("internal/a2a") {
+	if missing.Knows("internal/handoff") {
 		t.Error("an empty graph claims to know a file")
 	}
 	// The degraded radius itself is unchanged, that contract is deliberate.
-	if got := missing.BlastRadiusForFile("internal/a2a"); got != 1.0 {
+	if got := missing.BlastRadiusForFile("internal/handoff"); got != 1.0 {
 		t.Errorf("BlastRadiusForFile on an empty graph = %v, want 1.0", got)
 	}
 

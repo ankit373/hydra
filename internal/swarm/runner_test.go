@@ -105,7 +105,7 @@ func withStubExecutor(t *testing.T, e executor.Executor) {
 }
 
 // capturingExecutor records the prompt every head actually ran with, so a test
-// can prove content (like an injected A2A handoff) reached execution instead
+// can prove content (like an injected handoff) reached execution instead
 // of only checking that Run/RunSPRT returned success.
 type capturingExecutor struct {
 	mu      sync.Mutex

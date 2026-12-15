@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-package a2a
+package handoff
 
 import (
 	"path/filepath"
@@ -130,7 +130,7 @@ func TestPromptBlock_FencesEveryHandoffField(t *testing.T) {
 		}
 	}
 	// Nothing the handoff carries may sit outside a fence, ahead of the task.
-	if strings.Contains(block, "A2A HANDOFF from:") {
+	if strings.Contains(block, "HANDOFF from:") {
 		t.Errorf("From is still interpolated raw:\n%s", block)
 	}
 }

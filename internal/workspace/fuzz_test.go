@@ -10,7 +10,7 @@ import (
 )
 
 // matchGlob decides whether a path may be written to, and both of its inputs
-// come from outside the code: the path from a model's output or an A2A handoff,
+// come from outside the code: the path from a model's output or a handoff,
 // the pattern from a user-edited workspace.yaml. Neither is a shape a table
 // author gets to choose.
 //

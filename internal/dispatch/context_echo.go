@@ -34,7 +34,7 @@ const maxEchoScan = 1 << 20
 // hiddenContext is one span Hydra assembled that the user never wrote and a
 // head should never repeat.
 type hiddenContext struct {
-	Origin  string // "--system", "a2a handoff"
+	Origin  string // "--system", "handoff"
 	Content string
 }
 
@@ -49,7 +49,7 @@ func hiddenContextFor(opts Options, handoff string) []hiddenContext {
 		hc = append(hc, hiddenContext{Origin: "--system", Content: s})
 	}
 	if h := strings.TrimSpace(handoff); h != "" {
-		hc = append(hc, hiddenContext{Origin: "a2a handoff", Content: h})
+		hc = append(hc, hiddenContext{Origin: "handoff", Content: h})
 	}
 
 	return hc

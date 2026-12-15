@@ -245,7 +245,7 @@
       <a href="#policy">PII / local-only</a>
       <a href="#egress">Egress gate</a>
       <a href="#least-privilege">Least-privilege agents</a>
-      <a href="#a2a">A2A handoffs</a>
+      <a href="#handoffs">Handoffs</a>
       <a href="#math">The math</a>
       <div class="empty" id="noresults">No matches.</div>
     </nav>
@@ -675,7 +675,7 @@ hyctl tui <span class="fl">--snapshot</span> <span class="fl">--view</span> 0..5
                   <div>│&nbsp;&nbsp;├─ worker-1 <span style="color:var(--hy-color-text-subtle)">T6 · gemini pro · 0.91</span></div>
                   <div>│&nbsp;&nbsp;└─ worker-2 <span style="color:var(--hy-color-text-subtle)">T8 · gemini flash · 0.62</span></div>
                   <div>└─ docs <span style="color:var(--hy-color-text-subtle)">T10 · qwen · local · 0.87</span></div>
-                  <div style="color:var(--hy-color-text-subtle)">&nbsp;&nbsp;&nbsp;┄▶ A2A token-rotation → tests</div>
+                  <div style="color:var(--hy-color-text-subtle)">&nbsp;&nbsp;&nbsp;┄▶ handoff token-rotation → tests</div>
                 </div>
               </div>
               <div class="pane" id="av-code">
@@ -875,7 +875,7 @@ hyctl dispatch <span class="fl">--local</span> <span class="fl">--kind</span> cl
       <div class="sub"><div class="lbl">Key flags</div>
         <div class="pill-row">
           <span class="mp"><b>--enum</b> / <b>--tier</b></span><span class="mp"><b>--kind</b> summary, extraction, code&hellip;</span><span class="mp"><b>--dry-run</b></span><span class="mp"><b>--local</b></span>
-          <span class="mp"><b>--file</b> raise bar by blast radius</span><span class="mp"><b>--a2a</b> handoff.json</span><span class="mp"><b>--system</b></span>
+          <span class="mp"><b>--file</b> raise bar by blast radius</span><span class="mp"><b>--handoff</b> handoff.json</span><span class="mp"><b>--system</b></span>
           <span class="mp"><b>--no-stream</b></span><span class="mp"><b>--check</b> ground, match:labels=&lt;file&gt;, sum:total=items[].amount, cmd:&lt;command {answer}&gt;, gen; a real fail reruns once on a stronger model</span><span class="mp"><b>--schema</b> JSON Schema file as the fields check's field list</span><span class="mp"><b>--max-escalations</b> 0 turns the rerun off</span><span class="mp"><b>--require-pass</b> exit 1 on a failed check, 2 when one could not run</span><span class="mp"><b>--certify</b> alpha in (0, 0.5): certified or not verified, with the reason</span><span class="mp"><b>--max-usd</b> cap for answer and generated checks</span>
         </div>
       </div>
@@ -1474,9 +1474,9 @@ config.toml to allow it out</pre>
       </div>
     </section>
 
-    <section class="doc" id="a2a">
-      <h2>A2A handoffs <span class="tagline">causal, conflict-aware</span></h2>
-      <p class="sum">Work passed between agents carries a <b>vector clock</b> for causal ordering; concurrent handoffs touching overlapping files are flagged as conflicts. Saved to <span class="fx">logs/last_handoff.json</span>, replayed with <span class="fx">--a2a</span>.</p>
+    <section class="doc" id="handoffs">
+      <h2>Handoffs <span class="tagline">causal, conflict-aware</span></h2>
+      <p class="sum">Work passed between agents carries a <b>vector clock</b> for causal ordering; concurrent handoffs touching overlapping files are flagged as conflicts. Saved to <span class="fx">logs/last_handoff.json</span>, replayed with <span class="fx">--handoff</span>. This is hydra's own handoff file, not the A2A agent-to-agent protocol.</p>
     </section>
 
     <section class="doc" id="math">

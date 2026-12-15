@@ -14,10 +14,10 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/ankit373/hydra/internal/a2a"
 	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/cost"
 	"github.com/ankit373/hydra/internal/graph"
+	"github.com/ankit373/hydra/internal/handoff"
 	"github.com/ankit373/hydra/internal/ope"
 	"github.com/ankit373/hydra/internal/runlog"
 	"github.com/ankit373/hydra/internal/testutil"
@@ -195,7 +195,7 @@ func TestRunlogEvent_Schema(t *testing.T) {
 }
 
 func TestHandoff_Schema(t *testing.T) {
-	requireFields(t, "last_handoff.json", a2a.Handoff{}, map[string]reflect.Kind{
+	requireFields(t, "last_handoff.json", handoff.Handoff{}, map[string]reflect.Kind{
 		"from":         reflect.String,
 		"model":        reflect.String,
 		"task":         reflect.String,
@@ -363,7 +363,7 @@ func TestHandoff_OlderFixtureStillParses(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h, err := a2a.Load(path)
+	h, err := handoff.Load(path)
 	if err != nil {
 		t.Fatalf("a handoff written by an earlier Hydra no longer loads: %v", err)
 	}
@@ -379,7 +379,7 @@ func TestHandoff_OlderFixtureStillParses(t *testing.T) {
 	if err := os.WriteFile(older, readFixture(t, "handoff.preclock.json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	h2, err := a2a.Load(older)
+	h2, err := handoff.Load(older)
 	if err != nil {
 		t.Fatalf("a pre-vector-clock handoff no longer loads: %v", err)
 	}

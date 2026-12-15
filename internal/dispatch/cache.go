@@ -217,7 +217,7 @@ func (d *Dispatcher) serveCached(opts Options, out cache.Outcome) *Result {
 	})
 	logCacheHit(rl, taskID, runlog.NewSpanID(), &out.Hit)
 
-	// No handoff: the a2a clock's actor is a head that acted, and nothing
+	// No handoff: the handoff clock's actor is a head that acted, and nothing
 	// acted here. Ticking it for a cache hit would invent an event the causal
 	// ordering would then have to explain.
 	return cacheResult(&out.Hit)

@@ -28,8 +28,8 @@ func TestEchoedSpans_CatchesASystemPromptRepeatedBack(t *testing.T) {
 
 func TestEchoedSpans_CatchesAHandoffRepeatedBack(t *testing.T) {
 	hidden := hiddenContextFor(Options{}, handoffText)
-	if got := echoedSpans("Here is what I was told. "+handoffText, hidden); len(got) != 1 || got[0] != "a2a handoff" {
-		t.Fatalf("echoedSpans = %v, want [a2a handoff]", got)
+	if got := echoedSpans("Here is what I was told. "+handoffText, hidden); len(got) != 1 || got[0] != "handoff" {
+		t.Fatalf("echoedSpans = %v, want [handoff]", got)
 	}
 }
 

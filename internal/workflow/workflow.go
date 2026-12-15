@@ -21,8 +21,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ankit373/hydra/internal/a2a"
 	"github.com/ankit373/hydra/internal/config"
+	"github.com/ankit373/hydra/internal/handoff"
 )
 
 // Max is the ceiling on stored workflows. Refusing new work is better than
@@ -69,7 +69,7 @@ type Step struct {
 	// Needs are the step numbers this step waits for and reads. nil, as in a
 	// record from before #1591, means every earlier step; empty means none.
 	Needs []int `json:"needs"`
-	// Writes are what the step writes, as a2a keys: file:<path>, doc:<name>#<section>,
+	// Writes are what the step writes, as handoff keys: file:<path>, doc:<name>#<section>,
 	// record:<table>/<id>. Two steps that write the same one never run together.
 	Writes []string `json:"writes,omitempty"`
 	// Reads are the hashes of the blocks this step is given, beyond its needs.
@@ -200,19 +200,19 @@ func (w Workflow) ready(i int) bool {
 // code graph couples.
 func (w Workflow) clashes(i, j int) bool {
 	a, b := w.Steps[i].Writes, w.Steps[j].Writes
-	if a2a.Overlap(a, b) {
+	if handoff.Overlap(a, b) {
 		return true
 	}
 	if w.Coupled == nil {
 		return false
 	}
 	for _, x := range a {
-		fx, ok := strings.CutPrefix(a2a.Key(x), "file:")
+		fx, ok := strings.CutPrefix(handoff.Key(x), "file:")
 		if !ok {
 			continue
 		}
 		for _, y := range b {
-			if fy, ok := strings.CutPrefix(a2a.Key(y), "file:"); ok && w.Coupled(fx, fy) {
+			if fy, ok := strings.CutPrefix(handoff.Key(y), "file:"); ok && w.Coupled(fx, fy) {
 				return true
 			}
 		}

@@ -8,20 +8,20 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/ankit373/hydra/internal/a2a"
 	"github.com/ankit373/hydra/internal/config"
+	"github.com/ankit373/hydra/internal/handoff"
 	"github.com/ankit373/hydra/internal/testutil"
 )
 
-// a2a.ConflictsWith needs two things: concurrent clocks and an overlapping
+// handoff.ConflictsWith needs two things: concurrent clocks and an overlapping
 // file. The clocks were maintained correctly and the file list was never
 // written, so the concurrent-edit detector could not return true for any
 // handoff dispatch produced, whatever the code said (#425). `hyctl security`
 // reported the control inert for exactly this reason.
 
-func loadHandoff(t *testing.T) *a2a.Handoff {
+func loadHandoff(t *testing.T) *handoff.Handoff {
 	t.Helper()
-	h, err := a2a.Load(filepath.Join(config.Dir(), "logs", "last_handoff.json"))
+	h, err := handoff.Load(filepath.Join(config.Dir(), "logs", "last_handoff.json"))
 	if err != nil || h == nil {
 		t.Fatalf("no handoff was written: %v", err)
 	}
@@ -102,7 +102,7 @@ func TestDispatch_TwoConcurrentDispatchesOnOneFileConflict(t *testing.T) {
 		Options{Resource: "internal/auth/token.go"}); err != nil {
 		t.Fatal(err)
 	}
-	first, err := a2a.Load(path)
+	first, err := handoff.Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,12 +117,12 @@ func TestDispatch_TwoConcurrentDispatchesOnOneFileConflict(t *testing.T) {
 		Options{Resource: "internal/auth/token.go"}); err != nil {
 		t.Fatal(err)
 	}
-	second, err := a2a.Load(path)
+	second, err := handoff.Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if got := first.Clock.Compare(second.Clock); got != a2a.Concurrent {
+	if got := first.Clock.Compare(second.Clock); got != handoff.Concurrent {
 		t.Fatalf("the two handoffs compare as %v, not Concurrent; this test is not "+
 			"exercising the case it claims", got)
 	}
@@ -139,7 +139,7 @@ func TestDispatch_TwoConcurrentDispatchesOnOneFileConflict(t *testing.T) {
 		Options{Resource: "internal/other/thing.go"}); err != nil {
 		t.Fatal(err)
 	}
-	elsewhere, err := a2a.Load(path)
+	elsewhere, err := handoff.Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -37,7 +37,7 @@
 floor cmd/specstest                 90
 floor cmd/hydra                     77
 floor cmd/hyverify                  85
-floor internal/a2a                  93
+floor internal/handoff                  93
 # internal/awsconf reads 88.3%. The uncovered lines are os.UserHomeDir failing
 # and the two default paths, which the tests override to stay off the
 # developer's real ~/.aws.

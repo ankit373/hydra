@@ -12,10 +12,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ankit373/hydra/internal/a2a"
 	"github.com/ankit373/hydra/internal/budget"
 	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/executor"
+	"github.com/ankit373/hydra/internal/handoff"
 	"github.com/ankit373/hydra/internal/ledger"
 	"github.com/ankit373/hydra/internal/policy"
 	"github.com/ankit373/hydra/internal/pricing"
@@ -69,7 +69,7 @@ func readState(t *testing.T) map[string]any {
 
 // The full success path: output returned, handoff written, state.json synced.
 // Each of these is read by a different surface (`hyctl status`, the next
-// agent's --a2a, the cockpit), so a silent failure in any one of them is only
+// agent's --handoff, the cockpit), so a silent failure in any one of them is only
 // visible here.
 func TestDispatch_SuccessWritesHandoffAndState(t *testing.T) {
 	s := testutil.NewSandbox(t)
@@ -87,9 +87,9 @@ func TestDispatch_SuccessWritesHandoffAndState(t *testing.T) {
 			res.Head.ID, res.Retries)
 	}
 
-	// last_handoff.json is what --a2a reads; a dispatch that does not write it
+	// last_handoff.json is what --handoff reads; a dispatch that does not write it
 	// breaks the chain silently.
-	h, err := a2a.Load(filepath.Join(config.Dir(), "logs", "last_handoff.json"))
+	h, err := handoff.Load(filepath.Join(config.Dir(), "logs", "last_handoff.json"))
 	if err != nil || h == nil {
 		t.Fatalf("no handoff was written: %v", err)
 	}
@@ -122,7 +122,7 @@ func TestDispatch_HandoffClockAdvancesAcrossCalls(t *testing.T) {
 	if _, err := d.Dispatch(context.Background(), "first", Options{}); err != nil {
 		t.Fatal(err)
 	}
-	first, err := a2a.Load(path)
+	first, err := handoff.Load(path)
 	if err != nil || first == nil {
 		t.Fatal(err)
 	}
@@ -130,12 +130,12 @@ func TestDispatch_HandoffClockAdvancesAcrossCalls(t *testing.T) {
 	if _, err := d.Dispatch(context.Background(), "second", Options{}); err != nil {
 		t.Fatal(err)
 	}
-	second, err := a2a.Load(path)
+	second, err := handoff.Load(path)
 	if err != nil || second == nil {
 		t.Fatal(err)
 	}
 
-	if got := first.Clock.Compare(second.Clock); got != a2a.Before {
+	if got := first.Clock.Compare(second.Clock); got != handoff.Before {
 		t.Errorf("clock %v vs %v = %v, want happens-before, the second dispatch did "+
 			"not inherit the first's history", first.Clock, second.Clock, got)
 	}
@@ -159,7 +159,7 @@ func TestDispatch_HandoffClockDistinguishesSameTierHeads(t *testing.T) {
 	if _, err := liveDispatcher(localHead("model-a")).Dispatch(context.Background(), "first", Options{}); err != nil {
 		t.Fatal(err)
 	}
-	first, err := a2a.Load(path)
+	first, err := handoff.Load(path)
 	if err != nil || first == nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestDispatch_HandoffClockDistinguishesSameTierHeads(t *testing.T) {
 	if _, err := liveDispatcher(localHead("model-b")).Dispatch(context.Background(), "second", Options{}); err != nil {
 		t.Fatal(err)
 	}
-	second, err := a2a.Load(path)
+	second, err := handoff.Load(path)
 	if err != nil || second == nil {
 		t.Fatal(err)
 	}
@@ -560,18 +560,18 @@ func TestDispatch_NoHeadsErrorIsMatchableAndPhrasesAnEmptyTierClearly(t *testing
 	}
 }
 
-// A dispatch given a bad --a2a path must fail clearly instead of silently
+// A dispatch given a bad --handoff path must fail clearly instead of silently
 // running without the handoff context the user explicitly asked for (#450).
-func TestDispatch_BadA2AFileFailsTheRun(t *testing.T) {
+func TestDispatch_BadHandoffFileFailsTheRun(t *testing.T) {
 	s := testutil.NewSandbox(t)
 
 	t.Run("nonexistent file", func(t *testing.T) {
 		dd := liveDispatcher(echoHead(t, s, "h1", 90))
 		_, err := dd.Dispatch(context.Background(), "work", Options{
-			A2AFile: filepath.Join(t.TempDir(), "nope.json"),
+			HandoffFile: filepath.Join(t.TempDir(), "nope.json"),
 		})
 		if err == nil {
-			t.Fatal("a nonexistent --a2a file did not fail the dispatch")
+			t.Fatal("a nonexistent --handoff file did not fail the dispatch")
 		}
 		if !strings.Contains(err.Error(), "nope.json") {
 			t.Errorf("error = %v, want it to name the offending path", err)
@@ -584,15 +584,15 @@ func TestDispatch_BadA2AFileFailsTheRun(t *testing.T) {
 		if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		_, err := dd.Dispatch(context.Background(), "work", Options{A2AFile: path})
+		_, err := dd.Dispatch(context.Background(), "work", Options{HandoffFile: path})
 		if err == nil {
-			t.Fatal("a malformed --a2a file did not fail the dispatch")
+			t.Fatal("a malformed --handoff file did not fail the dispatch")
 		}
 	})
 
 	t.Run("valid file still dispatches", func(t *testing.T) {
 		dd := liveDispatcher(echoHead(t, s, "h3", 90))
-		h := a2a.Handoff{From: "agent-1", Task: "earlier task"}
+		h := handoff.Handoff{From: "agent-1", Task: "earlier task"}
 		raw, err := json.Marshal(h)
 		if err != nil {
 			t.Fatal(err)
@@ -601,9 +601,9 @@ func TestDispatch_BadA2AFileFailsTheRun(t *testing.T) {
 		if err := os.WriteFile(path, raw, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		res, err := dd.Dispatch(context.Background(), "work", Options{A2AFile: path})
+		res, err := dd.Dispatch(context.Background(), "work", Options{HandoffFile: path})
 		if err != nil {
-			t.Fatalf("a valid --a2a file failed the dispatch: %v", err)
+			t.Fatalf("a valid --handoff file failed the dispatch: %v", err)
 		}
 		if res.Output == "" {
 			t.Error("no output despite a working head")

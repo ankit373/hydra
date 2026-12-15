@@ -9,7 +9,7 @@ import (
 	"github.com/ankit373/hydra/internal/tree"
 )
 
-// Session is one run in detail: its timeline, its agents, and its A2A edges.
+// Session is one run in detail: its timeline, its agents, and its handoff edges.
 type Session struct {
 	RunID string `json:"runId"`
 	Live  bool   `json:"live"`
@@ -29,7 +29,7 @@ type Session struct {
 	Edges    []Edge          `json:"edges"`
 
 	// NonLinear reports whether this run has structure a list cannot show,
-	// a fan-out or an A2A cross-edge. The Graph tab is offered only then;
+	// a fan-out or a handoff cross-edge. The Graph tab is offered only then;
 	// drawing a graph of a straight line is worse than drawing a list.
 	NonLinear bool `json:"nonLinear"`
 
@@ -59,7 +59,7 @@ type TimelineEntry struct {
 	Detail string `json:"detail,omitempty"`
 }
 
-// Edge is one A2A handoff: a collaboration edge, distinct from the ownership
+// Edge is one handoff: a collaboration edge, distinct from the ownership
 // edges that Agent.Parent describes. Keeping them apart is the whole reason
 // tree.Node has both Children and Handoffs.
 type Edge struct {
@@ -126,11 +126,11 @@ func (a *API) GetSession(runID string) (*Session, error) {
 			Detail:     n.Detail,
 		})
 		for _, h := range n.Handoffs {
-			// An A2A handoff always crosses runs, the target picks it up in a
+			// A handoff always crosses runs, the target picks it up in a
 			// later, separate `hyctl dispatch` invocation with its own run_id,
 			// so it can never resolve to a node in *this* run's tree. Every
 			// successful dispatch writes one of these unconditionally (as
-			// bookkeeping for a possible future --a2a chain), so treating it as
+			// bookkeeping for a possible future --handoff chain), so treating it as
 			// a same-run edge made ordinary, single-head runs non-linear 100%
 			// of the time (#485). Only a same-run-resolvable target is real
 			// graph structure.
@@ -147,7 +147,7 @@ func (a *API) GetSession(runID string) (*Session, error) {
 	return s, nil
 }
 
-// isNonLinear reports whether a run has structure a list cannot convey: an A2A
+// isNonLinear reports whether a run has structure a list cannot convey: a handoff
 // cross-edge, or any node with more than one child. Everything else is a chain,
 // and a chain reads better as a timeline.
 func isNonLinear(t *tree.Tree, edges int) bool {

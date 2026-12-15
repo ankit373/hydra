@@ -66,7 +66,7 @@ func asi01GoalHijack() Category {
 	return Category{
 		ID: "ASI01", Name: "Agent Goal Hijack", Status: Partial,
 		Detail: "every point where one model's output becomes another's prompt is fenced as data with a " +
-			"content-derived nonce (a2a, parallel, the swarm judge, workflow steps), but the answer an " +
+			"content-derived nonce (handoff, parallel, the swarm judge, workflow steps), but the answer an " +
 			"orchestrator reads carries only a convention and a credential warning, and the " +
 			"injection-marker scan is a keyword heuristic",
 	}

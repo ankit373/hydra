@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ankit373/hydra/internal/a2a"
 	"github.com/ankit373/hydra/internal/config"
+	"github.com/ankit373/hydra/internal/handoff"
 	"github.com/ankit373/hydra/internal/ledger"
 	"github.com/ankit373/hydra/internal/policy"
 	"github.com/ankit373/hydra/internal/testutil"
@@ -120,19 +120,19 @@ func TestControls_FilePolicyCountsYAMLKeys(t *testing.T) {
 	}
 }
 
-// The A2A control is real evidence, not a constant: it reads the handoff
+// The handoff control is real evidence, not a constant: it reads the handoff
 // dispatch actually wrote.
-func TestControls_A2AIsInertWhenTheHandoffCarriesNoFiles(t *testing.T) {
+func TestControls_HandoffIsInertWhenTheHandoffCarriesNoFiles(t *testing.T) {
 	testutil.NewSandbox(t)
 	path := filepath.Join(config.Dir(), "logs", "last_handoff.json")
 
 	// Exactly what dispatch writes today: no Files.
-	h := &a2a.Handoff{From: "hydra-tier-1", Task: "do a thing"}
+	h := &handoff.Handoff{From: "hydra-tier-1", Task: "do a thing"}
 	if err := h.Save(path); err != nil {
 		t.Fatal(err)
 	}
 
-	c := findControl(t, Controls(nil, PolicyAudit{}, ledger.ChainResult{}), "A2A concurrent-edit detection")
+	c := findControl(t, Controls(nil, PolicyAudit{}, ledger.ChainResult{}), "Handoff concurrent-edit detection")
 	if c.Wired {
 		t.Error("Wired = true, but ConflictsWith needs Files and the handoff has none")
 	}
@@ -141,16 +141,16 @@ func TestControls_A2AIsInertWhenTheHandoffCarriesNoFiles(t *testing.T) {
 	}
 }
 
-func TestControls_A2AIsWiredOnceTheHandoffListsFiles(t *testing.T) {
+func TestControls_HandoffIsWiredOnceTheHandoffListsFiles(t *testing.T) {
 	testutil.NewSandbox(t)
 	path := filepath.Join(config.Dir(), "logs", "last_handoff.json")
 
-	h := &a2a.Handoff{From: "a", Task: "t", Files: []string{"internal/x.go"}}
+	h := &handoff.Handoff{From: "a", Task: "t", Files: []string{"internal/x.go"}}
 	if err := h.Save(path); err != nil {
 		t.Fatal(err)
 	}
 
-	c := findControl(t, Controls(nil, PolicyAudit{}, ledger.ChainResult{}), "A2A concurrent-edit detection")
+	c := findControl(t, Controls(nil, PolicyAudit{}, ledger.ChainResult{}), "Handoff concurrent-edit detection")
 	if !c.Wired {
 		t.Errorf("Wired = false with a file list present: %+v", c)
 	}

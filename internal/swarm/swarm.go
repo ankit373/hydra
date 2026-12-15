@@ -9,9 +9,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/ankit373/hydra/internal/a2a"
 	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/dispatch"
+	"github.com/ankit373/hydra/internal/handoff"
 	"github.com/ankit373/hydra/internal/policy"
 	"github.com/ankit373/hydra/internal/provider"
 	"github.com/ankit373/hydra/internal/trust"
@@ -56,13 +56,13 @@ type Options struct {
 	// PromptCache is policy.yaml's prompt_cache, passed to every head and the judge.
 	PromptCache bool
 
-	// A2AFile is a path to an A2A handoff JSON file (--a2a): its structured
+	// HandoffFile is a path to a handoff JSON file (--handoff): its structured
 	// context is prepended to the prompt before any head fires. Mirrors the
-	// fail-loudly contract dispatch.Options.A2AFile gives plain dispatch, a
+	// fail-loudly contract dispatch.Options.HandoffFile gives plain dispatch, a
 	// missing or malformed file fails Plan/Run/RunSPRT instead of silently
 	// dropping the handoff, which is what happened before this field existed
 	// at all (#530).
-	A2AFile string
+	HandoffFile string
 
 	// Judge (ModeBest only).
 	JudgeTierHint string        // "" → use config.Cortex head
@@ -180,7 +180,7 @@ func (s *Swarm) Plan(prompt string, opts Options) (heads []provider.Head, estUSD
 	if err := validateSwarmTiers(opts); err != nil {
 		return nil, 0, err
 	}
-	prompt, err = injectA2A(prompt, opts)
+	prompt, err = injectHandoff(prompt, opts)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -214,7 +214,7 @@ func (s *Swarm) Run(ctx context.Context, prompt string, opts Options) (*SwarmRes
 	if err := validateSwarmTiers(opts); err != nil {
 		return nil, err
 	}
-	prompt, err = injectA2A(prompt, opts)
+	prompt, err = injectHandoff(prompt, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -330,19 +330,19 @@ func validateSwarmTiers(opts Options) error {
 	return nil
 }
 
-// injectA2A prepends opts.A2AFile's handoff context to prompt when set, using
-// the identical fail-loudly contract dispatch.Dispatch applies to --a2a. Plan,
+// injectHandoff prepends opts.HandoffFile's handoff context to prompt when set, using
+// the identical fail-loudly contract dispatch.Dispatch applies to --handoff. Plan,
 // Run and RunSPRT all call this so a bad handoff file is rejected the same way
-// regardless of mode, before this, swarm.Options had no A2AFile field at all,
-// so --a2a was silently dropped the moment --swarm or --confidence was
+// regardless of mode, before this, swarm.Options had no HandoffFile field at all,
+// so --handoff was silently dropped the moment --swarm or --confidence was
 // combined with it (#530).
-func injectA2A(prompt string, opts Options) (string, error) {
-	if opts.A2AFile == "" {
+func injectHandoff(prompt string, opts Options) (string, error) {
+	if opts.HandoffFile == "" {
 		return prompt, nil
 	}
-	injected, err := a2a.Inject(opts.A2AFile, prompt)
+	injected, err := handoff.Inject(opts.HandoffFile, prompt)
 	if err != nil {
-		return prompt, fmt.Errorf("swarm: --a2a %s: %w", opts.A2AFile, err)
+		return prompt, fmt.Errorf("swarm: --handoff %s: %w", opts.HandoffFile, err)
 	}
 	return injected, nil
 }

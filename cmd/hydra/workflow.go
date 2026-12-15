@@ -15,10 +15,10 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/spf13/cobra"
 
-	"github.com/ankit373/hydra/internal/a2a"
 	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/dispatch"
 	"github.com/ankit373/hydra/internal/graph"
+	"github.com/ankit373/hydra/internal/handoff"
 	"github.com/ankit373/hydra/internal/policy"
 	"github.com/ankit373/hydra/internal/rank"
 	"github.com/ankit373/hydra/internal/runid"
@@ -551,7 +551,7 @@ func runWorkflow(ctx context.Context, w workflow.Workflow) error {
 func coupleFiles(w *workflow.Workflow) {
 	for _, s := range w.Steps {
 		for _, k := range s.Writes {
-			if strings.HasPrefix(a2a.Key(k), "file:") {
+			if strings.HasPrefix(handoff.Key(k), "file:") {
 				// A missing graph loads empty; an unreadable one only loses the coupling.
 				if g, err := graph.Load(graph.DefaultPath(".")); err == nil {
 					w.Coupled = g.Coupled
