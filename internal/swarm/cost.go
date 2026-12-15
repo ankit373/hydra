@@ -59,15 +59,22 @@ func preflightCost(heads []provider.Head, prompt string, pr PricingReader, maxUS
 	return total, nil
 }
 
-// attemptCost prices one finished attempt from its real token counts. The
+// attemptCost prices one finished attempt: the head's own reported cost when it
+// printed one, else its real token counts. The
 // single definition of what a swarm attempt cost: RunSPRT priced its own with
 // the same formula written out a second time, and every path now reports spend
 // as it accrues rather than only once the fan-out is over.
 //
 // Only a head that answered is charged for, and an unpriced swarm (pr nil) is
-// free by construction rather than unknown.
+// free by construction rather than unknown, unless the head reported a cost.
 func attemptCost(a Attempt, pr PricingReader) float64 {
-	if pr == nil || a.Status != StatusOK {
+	if a.Status != StatusOK {
+		return 0
+	}
+	if a.ReportedCostUSD > 0 {
+		return round6(a.ReportedCostUSD)
+	}
+	if pr == nil {
 		return 0
 	}
 	return round6(pr.PriceCall(a.Head, pricing.Usage{In: a.InputTokens, Out: a.OutputTokens,
@@ -106,7 +113,7 @@ func logAttempts(attempts []Attempt, mode SwarmMode, opts Options, promptPreview
 			continue
 		}
 		// Shared with the dispatch log path, see cost.SourceLabels.
-		tokensSource, costSrc, legacySource := cost.SourceLabels(a.TokensEstimated)
+		tokensSource, costSrc, legacySource := cost.SourceLabels(a.TokensEstimated, a.ReportedCostUSD > 0)
 		entry := map[string]any{
 			"ts":              a.FinishedAt.UTC().Format("2006-01-02T15:04:05Z07:00"),
 			"tier":            rank.UITier(a.Head),
