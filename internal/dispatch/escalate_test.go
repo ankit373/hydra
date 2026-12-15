@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ankit373/hydra/internal/config"
+	"github.com/ankit373/hydra/internal/executor"
 	"github.com/ankit373/hydra/internal/pricing"
 	"github.com/ankit373/hydra/internal/provider"
 	"github.com/ankit373/hydra/internal/rank"
@@ -363,5 +364,31 @@ func TestDispatch_APinnedTierFailureDoesNotClimb(t *testing.T) {
 	_, err := d.Dispatch(context.Background(), "hi", Options{TierHint: "4", Domain: climbClass})
 	if err == nil || serves.Load() != 0 || !strings.Contains(err.Error(), "tried 1") {
 		t.Errorf("err %v, strong asked %d times; a failed pinned tier must not climb", err, serves.Load())
+	}
+}
+
+// A CLI head that printed its own cost is charged that, not tokens × a price
+// list, and its cost row says the figure is the provider's.
+func TestResponseCost_ReportedCostWinsAndIsLabelled(t *testing.T) {
+	testutil.NewSandbox(t)
+	db := pricedModel(t, "test/priced", 2, 4)
+	h := provider.Head{ID: "p", CapScore: 90, Meta: map[string]string{"model": "test/priced"}}
+	resp := &executor.Response{InputTokens: 1_000_000, OutputTokens: 1_000_000, CostUSD: 0.25}
+	if got := responseCost(db, h, resp); got != 0.25 {
+		t.Errorf("responseCost = %v, want the reported 0.25", got)
+	}
+	resp.CostUSD = 0
+	if got := responseCost(db, h, resp); got != 6 {
+		t.Errorf("responseCost = %v, want 6 priced from tokens when none was reported", got)
+	}
+
+	r := logResult()
+	r.Response.CostUSD, r.CostUSD = 0.25, 0.25
+	if err := newTestDispatcher().logDispatch(r, "p", Options{}, logPick(1), "span"); err != nil {
+		t.Fatal(err)
+	}
+	rows := costRows(t)
+	if len(rows) != 1 || rows[0]["cost_source"] != "reported" || rows[0]["est_cost_usd"] != 0.25 {
+		t.Errorf("cost rows = %v, want one row with cost_source reported and 0.25", rows)
 	}
 }

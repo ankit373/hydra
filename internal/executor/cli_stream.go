@@ -30,6 +30,21 @@ func (e *CLIExecutor) ExecuteStream(ctx context.Context, req Request, onDelta On
 		return nil, fmt.Errorf("no CLI template for head %q (provider %q)", req.Head.ID, req.Head.Provider)
 	}
 
+	// A structured answer only exists once the whole output is read, so it
+	// arrives as one delta. Its first token is that moment, as with a tool
+	// that block-buffers its stdout.
+	if tmpl.parse != nil {
+		resp, err := e.Execute(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		if resp.Output != "" && onDelta != nil {
+			onDelta(resp.Output)
+		}
+		resp.TTFT = resp.Duration
+		return resp, nil
+	}
+
 	args := tmpl.buildArgs(req.Prompt)
 	cmd := sandbox.Harden(exec.CommandContext(ctx, req.Head.Executable, args...))
 	env, closeGate, err := gateIfLocalOnly(ctx, req.Head, headEnv(req.Head))
@@ -58,25 +73,18 @@ func (e *CLIExecutor) ExecuteStream(ctx context.Context, req Request, onDelta On
 	// Trimmed for the Response the same way Execute trims it, while the deltas
 	// already forwarded are untrimmed: a surface renders what arrived, and
 	// trailing whitespace it already printed is not worth retracting.
-	output := strings.TrimSpace(sink.output())
-
-	promptTokens := EstimateTokens(req.Prompt)
-	responseTokens := EstimateTokens(output)
-	writeTokenSidecar(req.Head.ID, "cli", "estimate", promptTokens, responseTokens)
-
-	return &Response{
-		Output:       output,
-		Duration:     measured(time.Since(start)),
-		Model:        req.Head.ID,
-		InputTokens:  promptTokens,
-		OutputTokens: responseTokens,
-		Truncated:    sink.truncated(),
-		// Measured here, unlike Execute which has no first-token moment to
-		// observe. A tool that block-buffers its stdout reports its exit as
-		// the first token, which is honest: that is when output appeared.
-		TTFT:            sink.firstTokenAt(),
-		TokensEstimated: true,
-	}, nil
+	resp, err := tmpl.finish(req.Head.ID, req.Prompt, sink.output())
+	if err != nil {
+		return nil, &CLIError{Head: req.Head.ID, Err: err, Stderr: stderr.String()}
+	}
+	resp.Duration = measured(time.Since(start))
+	resp.Model = req.Head.ID
+	resp.Truncated = sink.truncated()
+	// Measured here, unlike Execute which has no first-token moment to
+	// observe. A tool that block-buffers its stdout reports its exit as
+	// the first token, which is honest: that is when output appeared.
+	resp.TTFT = sink.firstTokenAt()
+	return resp, nil
 }
 
 var _ StreamingExecutor = (*CLIExecutor)(nil)

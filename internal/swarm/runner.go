@@ -112,6 +112,7 @@ func executeHead(ctx context.Context, h provider.Head, prompt string, opts Optio
 	a.CacheReadTokens = resp.CacheReadTokens
 	a.CacheWriteTokens = resp.CacheWriteTokens
 	a.TokensEstimated = resp.TokensEstimated
+	a.ReportedCostUSD = resp.CostUSD
 	a.Truncated = resp.Truncated
 	return a
 }

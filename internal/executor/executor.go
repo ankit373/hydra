@@ -88,6 +88,11 @@ type Response struct {
 	// executor sets it true. Consumers must not present estimated tokens as
 	// measured spend.
 	TokensEstimated bool
+
+	// CostUSD is what the provider itself reported the call cost, 0 when it
+	// reported none. Set only by CLI heads that print it; pricing × tokens
+	// stays the cost of every other call.
+	CostUSD float64
 }
 
 // EstimateTokens approximates a token count from text length, for the CLI

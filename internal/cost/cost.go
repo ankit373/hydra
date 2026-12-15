@@ -41,7 +41,7 @@ type Row struct {
 	WallMS         int64   `json:"wall_ms"`
 	Source         string  `json:"source"`        // legacy, mirrors tokens_source
 	TokensSource   string  `json:"tokens_source"` // "actual" (provider) or "estimated" (char/4)
-	CostSource     string  `json:"cost_source"`   // always "estimated", cost is derived, never billed
+	CostSource     string  `json:"cost_source"`   // "reported" by the provider, else "estimated" from tokens
 	TaskID         string  `json:"task_id"`
 	RunID          string  `json:"run_id"`
 
@@ -121,13 +121,18 @@ type SummaryResult struct {
 // that answered without one, #802). It is the single source of truth for these
 // labels so the dispatch and swarm log paths cannot drift.
 //   - tokensSource: "actual" | "estimated"
-//   - costSource:   always "estimated" (est_cost_usd is pricing × tokens, never billed)
+//   - costSource:   "reported" when the provider printed the call's cost (a CLI
+//     head's JSON output), else "estimated" (pricing × tokens)
 //   - legacySource: "real" | "estimate", mirrors tokensSource for older readers
-func SourceLabels(estimated bool) (tokensSource, costSource, legacySource string) {
-	if estimated {
-		return "estimated", "estimated", "estimate"
+func SourceLabels(estimated, costReported bool) (tokensSource, costSource, legacySource string) {
+	costSource = "estimated"
+	if costReported {
+		costSource = "reported"
 	}
-	return "actual", "estimated", "real"
+	if estimated {
+		return "estimated", costSource, "estimate"
+	}
+	return "actual", costSource, "real"
 }
 
 // tokensEstimated reports whether a row's tokens were estimated rather than
