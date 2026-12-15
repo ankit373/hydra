@@ -1,0 +1,8 @@
+{
+  "session_id": "c3d6b5f0-1a2b-4c3d-9e8f-0a1b2c3d4e60",
+  "error": {
+    "type": "FatalAuthenticationError",
+    "message": "Please set an Auth method in your settings.json or specify GEMINI_API_KEY",
+    "code": 41
+  }
+}

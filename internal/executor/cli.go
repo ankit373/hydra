@@ -151,8 +151,11 @@ var cliTemplates = map[string]cliTemplate{
 	"anthropic": {args: []string{"--print", "--output-format", "json", ""}, parse: parseClaudeJSON},
 	// codex exec --json "<prompt>": bare codex opens its TUI (#491). exec refuses to run outside a
 	// git repo unless told; it stays read-only (https://learn.chatgpt.com/docs/non-interactive-mode).
-	"openai":      {args: []string{"exec", "--json", "--skip-git-repo-check", ""}, parse: parseCodexJSON},
-	"google":      {args: []string{""}},            // gemini "<prompt>"
+	"openai": {args: []string{"exec", "--json", "--skip-git-repo-check", ""}, parse: parseCodexJSON},
+	// gemini --output-format json --prompt "<prompt>": --prompt forces headless mode
+	// (google-gemini/gemini-cli docs/cli/headless.md, docs/cli/cli-reference.md). Needs
+	// v0.6.0 or newer: an older gemini rejects the flag and the call fails.
+	"google":      {args: []string{"--output-format", "json", "--prompt", ""}, parse: parseGeminiJSON},
 	"antigravity": {args: []string{"--print", ""}}, // agy --print "<prompt>", bare agy launches its interactive TUI and, unlike codex, still exits 0 (#492)
 	"cursor":      {args: []string{"--stdio"}, stdinPrompt: true},
 	"amazon":      {args: []string{""}},                       // kiro "<prompt>"
