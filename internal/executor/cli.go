@@ -4,7 +4,9 @@ package executor
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log"
 	"os/exec"
 	"strings"
 	"time"
@@ -51,21 +53,64 @@ func (e *CLIExecutor) Execute(ctx context.Context, req Request) (*Response, erro
 		return nil, &CLIError{Head: req.Head.ID, Err: err, Stderr: stderr.String()}
 	}
 
-	output := strings.TrimSpace(stdout.String())
+	resp, err := tmpl.finish(req.Head.ID, req.Prompt, stdout.String())
+	if err != nil {
+		return nil, &CLIError{Head: req.Head.ID, Err: err, Stderr: stderr.String()}
+	}
+	resp.Duration = measured(time.Since(start))
+	resp.Model = req.Head.ID
+	resp.Truncated = stdout.Truncated()
+	return resp, nil
+}
 
-	promptTokens := EstimateTokens(req.Prompt)
+// errCLIFailed marks a parse that read the CLI's own report of a failed run.
+// There is no answer to fall back to, so the call fails like a non-zero exit.
+var errCLIFailed = errors.New("the CLI reported a failed run")
+
+// cliParsed is what a template's parser reads out of a CLI's structured output.
+// InputTokens is the whole prompt; the cache counts are parts of it.
+type cliParsed struct {
+	Answer           string
+	InputTokens      int
+	OutputTokens     int
+	CacheReadTokens  int
+	CacheWriteTokens int
+	CostUSD          float64 // 0 when the CLI reports no cost
+}
+
+// finish turns a CLI's stdout into a Response. A parser's answer and reported
+// usage replace the char/4 estimate; when it cannot read the output, the
+// output is kept as plain text, so a CLI upgrade never loses the answer.
+func (t cliTemplate) finish(headID, prompt, stdout string) (*Response, error) {
+	output := strings.TrimSpace(stdout)
+	if t.parse != nil {
+		p, err := t.parse([]byte(output))
+		if err == nil {
+			writeTokenSidecar(headID, "cli", "reported", p.InputTokens, p.OutputTokens)
+			return &Response{
+				Output:           strings.TrimSpace(p.Answer),
+				InputTokens:      p.InputTokens,
+				OutputTokens:     p.OutputTokens,
+				CacheReadTokens:  p.CacheReadTokens,
+				CacheWriteTokens: p.CacheWriteTokens,
+				CostUSD:          p.CostUSD,
+			}, nil
+		}
+		if errors.Is(err, errCLIFailed) {
+			return nil, err
+		}
+		log.Printf("warning: %s output not parsed (%v), reading it as plain text", headID, err)
+	}
+
+	promptTokens := EstimateTokens(prompt)
 	responseTokens := EstimateTokens(output)
-	writeTokenSidecar(req.Head.ID, "cli", "estimate", promptTokens, responseTokens)
-
+	writeTokenSidecar(headID, "cli", "estimate", promptTokens, responseTokens)
 	return &Response{
 		Output:       output,
-		Duration:     measured(time.Since(start)),
-		Model:        req.Head.ID,
 		InputTokens:  promptTokens,
 		OutputTokens: responseTokens,
-		Truncated:    stdout.Truncated(),
-		// CLI tools (claude, codex, cursor, ...) report no token usage, these
-		// are char/4 estimates, same heuristic as the agy executor.
+		// The CLI reported no usage, or none we could read: char/4 estimates,
+		// same heuristic as the agy executor.
 		TokensEstimated: true,
 	}, nil
 }
@@ -74,6 +119,8 @@ func (e *CLIExecutor) Execute(ctx context.Context, req Request) (*Response, erro
 type cliTemplate struct {
 	args        []string // positional args before the prompt; use "" as prompt placeholder
 	stdinPrompt bool     // if true, prompt is passed via stdin instead of args
+	// parse reads the CLI's structured output, nil for plain text.
+	parse func(stdout []byte) (cliParsed, error)
 }
 
 func (t cliTemplate) buildArgs(prompt string) []string {

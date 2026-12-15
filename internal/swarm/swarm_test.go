@@ -572,3 +572,15 @@ func TestAttemptCost_UsesCacheUsage(t *testing.T) {
 		t.Errorf("priced usage %+v, want %+v", got, want)
 	}
 }
+
+// A head that printed its own cost is charged that figure, priced or not.
+func TestAttemptCost_ReportedCostWins(t *testing.T) {
+	a := Attempt{Head: registryHead("a", "A", 90), Status: StatusOK,
+		InputTokens: 100, OutputTokens: 50, ReportedCostUSD: 0.25}
+	if got := attemptCost(a, fakePricing{per: 0.02}); got != 0.25 {
+		t.Errorf("attemptCost = %v, want the reported 0.25", got)
+	}
+	if got := attemptCost(a, nil); got != 0.25 {
+		t.Errorf("unpriced swarm cost = %v, want the reported 0.25", got)
+	}
+}

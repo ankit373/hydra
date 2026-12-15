@@ -39,7 +39,8 @@ type Attempt struct {
 	TokensEstimated bool // true when Hydra estimated the tokens, not provider-reported
 	Duration        time.Duration
 	EstCostUSD      float64
-	Err             error // original typed error, never stringified before display
+	ReportedCostUSD float64 // the provider's own figure, 0 when it reported none
+	Err             error   // original typed error, never stringified before display
 	StartedAt       time.Time
 	FinishedAt      time.Time
 	Rank            int // 1 = winner; 0 = unranked

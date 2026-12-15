@@ -137,14 +137,19 @@ func TestTokenSourceShare(t *testing.T) {
 
 func TestSourceLabels(t *testing.T) {
 	// estimated=true → estimated everywhere, legacy "estimate"
-	ts, cs, ls := SourceLabels(true)
+	ts, cs, ls := SourceLabels(true, false)
 	if ts != "estimated" || cs != "estimated" || ls != "estimate" {
-		t.Errorf("SourceLabels(true) = %q/%q/%q, want estimated/estimated/estimate", ts, cs, ls)
+		t.Errorf("SourceLabels(true, false) = %q/%q/%q, want estimated/estimated/estimate", ts, cs, ls)
 	}
 	// estimated=false → actual tokens, but cost is still derived, legacy "real"
-	ts, cs, ls = SourceLabels(false)
+	ts, cs, ls = SourceLabels(false, false)
 	if ts != "actual" || cs != "estimated" || ls != "real" {
-		t.Errorf("SourceLabels(false) = %q/%q/%q, want actual/estimated/real", ts, cs, ls)
+		t.Errorf("SourceLabels(false, false) = %q/%q/%q, want actual/estimated/real", ts, cs, ls)
+	}
+	// a CLI head that printed its cost: the cost is the provider's, not ours
+	ts, cs, ls = SourceLabels(false, true)
+	if ts != "actual" || cs != "reported" || ls != "real" {
+		t.Errorf("SourceLabels(false, true) = %q/%q/%q, want actual/reported/real", ts, cs, ls)
 	}
 }
 
