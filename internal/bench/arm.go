@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ankit373/hydra/internal/evalset"
 	"github.com/ankit373/hydra/internal/executor"
 	"github.com/ankit373/hydra/internal/provider"
 )
@@ -49,9 +50,21 @@ const GraderArm = "grader"
 
 // ArmConfig is what run.json freezes about an arm.
 type ArmConfig struct {
-	Kind      string   `json:"kind"`   // KindDirect or KindCheck
-	Models    []string `json:"models"` // "<provider>:<model id>", in fallback order; none for a check
-	FaultRate float64  `json:"fault_rate,omitempty"`
+	Kind   string   `json:"kind"`   // KindDirect or KindCheck
+	Models []string `json:"models"` // "<provider>:<model id>", in fallback order; none for a check
+	// Harness is the loop around the models and EditFormat how an answer writes a file,
+	// as evalset.Example names them. Every arm today is evalset.HarnessDirect with none.
+	Harness    string  `json:"harness,omitempty"`
+	EditFormat string  `json:"edit_format,omitempty"`
+	FaultRate  float64 `json:"fault_rate,omitempty"`
+}
+
+// HarnessName is the arm's harness; a run.json written before arms named one is direct.
+func (c ArmConfig) HarnessName() string {
+	if c.Harness == "" {
+		return evalset.HarnessDirect
+	}
+	return c.Harness
 }
 
 // Attempt is one arm's answer to one item, everything the provider reported.
@@ -124,9 +137,12 @@ func newCheckArm(name string, s Suite) (*checkArm, error) {
 }
 
 func (a *checkArm) Name() string                                   { return a.name }
-func (a *checkArm) Config() ArmConfig                              { return ArmConfig{Kind: KindCheck} }
 func (a *checkArm) Preflight(context.Context) error                { return nil }
 func (a *checkArm) WorstCaseUSD(executor.Request) (float64, error) { return 0, nil }
+
+func (a *checkArm) Config() ArmConfig {
+	return ArmConfig{Kind: KindCheck, Harness: evalset.HarnessDirect}
+}
 
 // Call fails the run on a check error: the check is local code, so an error is a bug.
 func (a *checkArm) Call(ctx context.Context, it Item, _ executor.Request, _ *Budget, _ func(Call) error) (Attempt, error) {

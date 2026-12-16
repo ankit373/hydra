@@ -10,16 +10,27 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ankit373/hydra/internal/evalset"
 )
 
 const tableHeader = "| Suite | Arm | n | Pass % (95% CI) | Δ vs frontier, pts (one-sided 95% LB) | $ / accepted | Escalation % | Verdict |\n" +
 	"|---|---|---|---|---|---|---|---|\n"
 
+const harnessHeader = "| Suite | Arm | Harness | n | Pass % (95% CI) | Δ vs frontier, pts (one-sided 95% LB) | $ / accepted | Escalation % | Verdict |\n" +
+	"|---|---|---|---|---|---|---|---|---|\n"
+
 // Table renders summaries as one markdown row per (suite, arm). It reads only what
-// the summaries hold, and never rounds an interval into a pass.
+// the summaries hold, and never rounds an interval into a pass. A Harness column
+// appears only when some arm is not direct or names an edit format.
 func Table(sums []Summary) string {
 	var b strings.Builder
-	b.WriteString(tableHeader)
+	harness := anyHarness(sums)
+	if harness {
+		b.WriteString(harnessHeader)
+	} else {
+		b.WriteString(tableHeader)
+	}
 	var runs, shas []string
 	var priced time.Time
 	for _, s := range sums {
@@ -51,7 +62,11 @@ func Table(sums []Summary) string {
 			case s.Tier == "smoke":
 				v = "not a verdict (smoke)"
 			}
-			fmt.Fprintf(&b, "| %s | %s | %d | %.1f (%.1f–%.1f) | %s | %s | — | %s |\n", s.Breadcrumb.Suite, arm, a.N,
+			cells := arm
+			if harness {
+				cells += " | " + harnessLabel(s.Breadcrumb.Arms, arm)
+			}
+			fmt.Fprintf(&b, "| %s | %s | %d | %.1f (%.1f–%.1f) | %s | %s | — | %s |\n", s.Breadcrumb.Suite, cells, a.N,
 				100*a.PassRate, 100*a.PassWilson[0], 100*a.PassWilson[1], delta, cost, v)
 		}
 	}
@@ -66,6 +81,31 @@ func Table(sums []Summary) string {
 		b.WriteString(line + "\n")
 	}
 	return b.String()
+}
+
+// anyHarness reports whether any arm in sums ran other than direct with no edit format.
+func anyHarness(sums []Summary) bool {
+	for _, s := range sums {
+		for _, ac := range s.Breadcrumb.Arms {
+			if ac.HarnessName() != evalset.HarnessDirect || ac.EditFormat != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// harnessLabel is an arm's harness, with its edit format when it has one. The computed
+// oracle is in no run.json, so it has none.
+func harnessLabel(arms map[string]ArmConfig, arm string) string {
+	ac, ok := arms[arm]
+	if !ok {
+		return "—"
+	}
+	if ac.EditFormat == "" {
+		return ac.HarnessName()
+	}
+	return ac.HarnessName() + ", " + ac.EditFormat + " edits"
 }
 
 // suiteLines is one public-since line per suite in sums, in first-seen order.

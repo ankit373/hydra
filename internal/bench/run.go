@@ -10,6 +10,8 @@ import (
 	"math/rand/v2"
 	"runtime/debug"
 	"strconv"
+
+	"github.com/ankit373/hydra/internal/evalset"
 )
 
 // Run is the frozen description of one run, written to run.json before the first
@@ -69,6 +71,14 @@ type HostInfo struct {
 // cfg8 hashes what the run asks, not what it costs today: prices are frozen into
 // run.json on the first start and read back on resume, and the cap is not hashed either.
 func (r *Run) cfg8() string {
+	// A direct arm hashes with no harness, as it did before arms named one, so those runs resume.
+	arms := make(map[string]ArmConfig, len(r.Arms))
+	for name, a := range r.Arms {
+		if a.Harness == evalset.HarnessDirect {
+			a.Harness = ""
+		}
+		arms[name] = a
+	}
 	b, _ := json.Marshal(struct {
 		Track, Suite, Tier string
 		Seed               uint64
@@ -77,7 +87,7 @@ func (r *Run) cfg8() string {
 		Split              string
 		Data               map[string]string
 		Prompt             string
-	}{r.Track, r.Suite, r.Tier, r.Seed, r.Arms, r.ArmOrder, r.ItemIDs, r.Crumb.SplitSHA256, r.Crumb.DataSHA256,
+	}{r.Track, r.Suite, r.Tier, r.Seed, arms, r.ArmOrder, r.ItemIDs, r.Crumb.SplitSHA256, r.Crumb.DataSHA256,
 		r.Crumb.PromptSHA256})
 	s := sha256.Sum256(b)
 	return hex.EncodeToString(s[:4])
