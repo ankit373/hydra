@@ -287,7 +287,8 @@ internal/payload/       ← Opt-in store for prompt/response text. Chunked, pack
 internal/waterfall/     ← A run as nested spans on a timeline, with the verdicts on each.
                           `hyctl trace view`.
 internal/runlog/        ← Per-run event log, v2 spans: identity + parent, level, tokens,
-                          TTFT, and an open Meta map. Old runs seal into ~/.hydra/logs/seg/YYYY-MM.zst
+                          TTFT, and an open Meta map. An agent head's commands and edits are
+                          `tool_call` and `edit` spans under its dispatch span (#1906). Old runs seal into ~/.hydra/logs/seg/YYYY-MM.zst
                           (+ .idx), lossless and invisible to readers. `hyctl trace seal`.
 internal/runid/         ← Run and task ids that tie every log a run writes together.
 internal/otlp/          ← Run log → nested OpenTelemetry spans (OTLP/HTTP JSON). `hyctl trace export`.

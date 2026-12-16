@@ -1286,6 +1286,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 		recordContextEcho(resp.Output, hiddenContextFor(opts, handoffText), h)
 		inRef, outRef := d.capturePayloads(out.prompt, opts, resp)
 		d.captureRecall(span, prompt)
+		logAgentEvents(rl, taskID, span, resp.AgentEvents)
 		_ = rl.Append(runlog.Event{
 			Kind: runlog.KindDispatchFinished, TaskID: taskID,
 			SpanID: span, ParentSpanID: taskSpan,
@@ -2354,6 +2355,9 @@ func dispatchMeta(opts Options, resp *executor.Response) map[string]any {
 	}
 	if resp.Truncated {
 		m["truncated"] = true
+	}
+	if n := len(resp.AgentEvents) - maxAgentEvents; n > 0 {
+		m["agent_events_omitted"] = n
 	}
 	if len(m) == 0 {
 		return nil

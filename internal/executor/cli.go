@@ -76,14 +76,7 @@ type cliParsed struct {
 	CacheReadTokens  int
 	CacheWriteTokens int
 	CostUSD          float64 // 0 when the CLI reports no cost
-	Events           []cliEvent
-}
-
-// cliEvent is something the agent did on its own: a command it ran or a file
-// it changed. Parsed here; logging them is #1906.
-type cliEvent struct {
-	Kind   string // "command" or "file_change"
-	Detail string
+	Events           []AgentEvent
 }
 
 // finish turns a CLI's stdout into a Response. A parser's answer and reported
@@ -102,6 +95,7 @@ func (t cliTemplate) finish(headID, prompt, stdout string) (*Response, error) {
 				CacheReadTokens:  p.CacheReadTokens,
 				CacheWriteTokens: p.CacheWriteTokens,
 				CostUSD:          p.CostUSD,
+				AgentEvents:      p.Events,
 			}, nil
 		}
 		if errors.Is(err, errCLIFailed) {

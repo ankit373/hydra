@@ -189,6 +189,11 @@ func Apply(t *Tree, e runlog.Event) *Tree {
 	if e.Kind == runlog.KindRunStarted || e.Kind == runlog.KindRunFinished {
 		return t
 	}
+	// A tool call is something a head did, not a node; folded in, its
+	// duration would overwrite the dispatch's.
+	if e.Kind == runlog.KindToolCall {
+		return t
+	}
 	// A task span carries no agent and no head: it exists so a waterfall has a
 	// parent to nest under, and says nothing about ownership. Rendering it here
 	// would materialise a root labelled with a raw task id, which is the same

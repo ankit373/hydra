@@ -93,6 +93,29 @@ type Response struct {
 	// reported none. Set only by CLI heads that print it; pricing × tokens
 	// stays the cost of every other call.
 	CostUSD float64
+
+	// AgentEvents are what an agent head reported doing on its own while it
+	// worked. Dispatch writes them to the run log (#1906).
+	AgentEvents []AgentEvent
+}
+
+// Kinds of AgentEvent.
+const (
+	AgentToolCall = "tool_call"
+	AgentEdit     = "edit"
+)
+
+// AgentEvent is one thing an agent head did on its own: a tool it called (a
+// shell command counts) or a file it changed. Text is as the agent sent it,
+// so it is untrusted.
+type AgentEvent struct {
+	Kind     string        // AgentToolCall or AgentEdit
+	Tool     string        // a tool call's tool name
+	Args     string        // a tool call's arguments, in full
+	File     string        // the path an edit changed
+	Change   string        // an edit's kind, such as "add", "update" or "delete"
+	Status   string        // as the agent reported it
+	Duration time.Duration // zero when the agent reported none
 }
 
 // EstimateTokens approximates a token count from text length, for the CLI
