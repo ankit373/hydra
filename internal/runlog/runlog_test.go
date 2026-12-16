@@ -255,3 +255,38 @@ func TestAppend_SchemaVersionIsSerialized(t *testing.T) {
 		t.Error("wire format missing seq")
 	}
 }
+
+func TestToolCallEvent_RoundTrips(t *testing.T) {
+	tempHome(t)
+	in := Event{
+		Kind: KindToolCall, TaskID: "t1", SpanID: "aaaa", ParentSpanID: "bbbb",
+		Status: "ok", DurationMS: 42, Detail: "command: go test ./...",
+	}
+	if err := New("run-tc").Append(in); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load("run-tc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("loaded %d events, want 1", len(got))
+	}
+	g := got[0]
+	if g.Kind != KindToolCall || g.SpanID != in.SpanID || g.ParentSpanID != in.ParentSpanID ||
+		g.Status != in.Status || g.DurationMS != in.DurationMS || g.Detail != in.Detail {
+		t.Errorf("got %+v, want the fields of %+v", g, in)
+	}
+	if !strings.Contains(string(mustRead(t, Path("run-tc"))), `"kind":"tool_call"`) {
+		t.Error(`the line does not carry "kind":"tool_call"`)
+	}
+}
+
+func mustRead(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}

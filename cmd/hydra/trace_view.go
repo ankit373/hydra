@@ -252,6 +252,9 @@ func spanFacts(s *waterfall.Span) string {
 	for _, sc := range s.Scores {
 		parts = append(parts, fmt.Sprintf("%s=%g", sc.Name, sc.Value))
 	}
+	if s.File != "" {
+		parts = append(parts, truncLabel(s.File, 60))
+	}
 	if s.Detail != "" && len(parts) < 3 {
 		parts = append(parts, oneLine(s.Detail))
 	}

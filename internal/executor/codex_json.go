@@ -24,6 +24,7 @@ type codexItem struct {
 	Type    string `json:"type"`
 	Text    string `json:"text"`
 	Command string `json:"command"`
+	Status  string `json:"status"`
 	Changes []struct {
 		Path string `json:"path"`
 		Kind string `json:"kind"`
@@ -88,10 +89,14 @@ func (p *cliParsed) addItem(it codexItem) {
 	case "agent_message":
 		p.Answer = it.Text
 	case "command_execution":
-		p.Events = append(p.Events, cliEvent{Kind: "command", Detail: it.Command})
+		p.Events = append(p.Events, AgentEvent{
+			Kind: AgentToolCall, Tool: "command", Args: it.Command, Status: it.Status,
+		})
 	case "file_change":
 		for _, c := range it.Changes {
-			p.Events = append(p.Events, cliEvent{Kind: "file_change", Detail: c.Kind + " " + c.Path})
+			p.Events = append(p.Events, AgentEvent{
+				Kind: AgentEdit, File: c.Path, Change: c.Kind, Status: it.Status,
+			})
 		}
 	}
 }
