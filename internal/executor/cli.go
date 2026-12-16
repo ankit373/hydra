@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
 
@@ -27,29 +28,26 @@ func (e *CLIExecutor) Execute(ctx context.Context, req Request) (*Response, erro
 		return nil, fmt.Errorf("no CLI template for head %q (provider %q)", req.Head.ID, req.Head.Provider)
 	}
 
-	args := tmpl.buildArgs(req.Prompt)
-	cmd := sandbox.Harden(exec.CommandContext(ctx, req.Head.Executable, args...))
 	env, closeGate, err := gateIfLocalOnly(ctx, req.Head, headEnv(req.Head))
 	if err != nil {
 		return nil, err
 	}
 	defer closeGate()
-	cmd.Env = env
-	if err := sandbox.WithLimits(cmd, req.MaxMemoryMB, req.MaxCPUSeconds); err != nil {
-		return nil, err
-	}
-
-	if tmpl.stdinPrompt {
-		cmd.Stdin = strings.NewReader(req.Prompt)
-	}
-
-	stdout := util.NewAccumulator(0)
-	stderr := util.NewAccumulator(64 << 10)
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
 
 	start := time.Now()
-	if err := cmd.Run(); err != nil {
+	stdout, stderr, err := tmpl.run(ctx, req, env)
+	if stdout == nil {
+		return nil, err
+	}
+	if err != nil && tmpl.rejectedFlag(stderr.String()) {
+		// The CLI stopped at argument parsing, so nothing ran and the rerun cannot repeat a paid call.
+		log.Printf("warning: %s CLI is too old for its JSON output flag, running it without", req.Head.ID)
+		tmpl = cliTemplate{args: tmpl.plainArgs}
+		if stdout, stderr, err = tmpl.run(ctx, req, env); stdout == nil {
+			return nil, err
+		}
+	}
+	if err != nil {
 		return nil, &CLIError{Head: req.Head.ID, Err: err, Stderr: stderr.String()}
 	}
 
@@ -61,6 +59,50 @@ func (e *CLIExecutor) Execute(ctx context.Context, req Request) (*Response, erro
 	resp.Model = req.Head.ID
 	resp.Truncated = stdout.Truncated()
 	return resp, nil
+}
+
+// run starts the CLI once with the template's args and waits for it. Nil
+// buffers mean the command could not be set up.
+func (t cliTemplate) run(ctx context.Context, req Request, env []string) (stdout, stderr *util.Accumulator, err error) {
+	cmd := sandbox.Harden(exec.CommandContext(ctx, req.Head.Executable, t.buildArgs(req.Prompt)...))
+	cmd.Env = env
+	if err := sandbox.WithLimits(cmd, req.MaxMemoryMB, req.MaxCPUSeconds); err != nil {
+		return nil, nil, err
+	}
+	if t.stdinPrompt {
+		cmd.Stdin = strings.NewReader(req.Prompt)
+	}
+	stdout = util.NewAccumulator(0)
+	stderr = util.NewAccumulator(64 << 10)
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	return stdout, stderr, cmd.Run()
+}
+
+// ansiEscape matches terminal colour codes, which clap can wrap around the rejected flag.
+var ansiEscape = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+
+// rejectedFlag reports whether stderr is the CLI's argument parser refusing the
+// JSON flag: some line holds every string in t.rejected.
+func (t cliTemplate) rejectedFlag(stderr string) bool {
+	if len(t.rejected) == 0 || t.plainArgs == nil {
+		return false
+	}
+	for _, line := range strings.Split(ansiEscape.ReplaceAllString(stderr, ""), "\n") {
+		if containsAll(line, t.rejected) {
+			return true
+		}
+	}
+	return false
+}
+
+func containsAll(s string, subs []string) bool {
+	for _, sub := range subs {
+		if !strings.Contains(s, sub) {
+			return false
+		}
+	}
+	return true
 }
 
 // errCLIFailed marks a parse that read the CLI's own report of a failed run.
@@ -129,6 +171,10 @@ type cliTemplate struct {
 	stdinPrompt bool     // if true, prompt is passed via stdin instead of args
 	// parse reads the CLI's structured output, nil for plain text.
 	parse func(stdout []byte) (cliParsed, error)
+	// rejected is what a CLI too old for the JSON flag prints on one stderr
+	// line; Execute then reruns it once with plainArgs.
+	rejected  []string
+	plainArgs []string
 }
 
 func (t cliTemplate) buildArgs(prompt string) []string {
@@ -148,14 +194,28 @@ func (t cliTemplate) buildArgs(prompt string) []string {
 var cliTemplates = map[string]cliTemplate{
 	// claude --print --output-format json "<prompt>"
 	// (https://code.claude.com/docs/en/cli-reference, https://code.claude.com/docs/en/headless).
-	"anthropic": {args: []string{"--print", "--output-format", "json", ""}, parse: parseClaudeJSON},
+	// --output-format arrived in 0.2.66; older builds fail in commander with this line.
+	"anthropic": {
+		args: []string{"--print", "--output-format", "json", ""}, parse: parseClaudeJSON,
+		rejected:  []string{"error: unknown option '--output-format'"},
+		plainArgs: []string{"--print", ""},
+	},
 	// codex exec --json "<prompt>": bare codex opens its TUI (#491). exec refuses to run outside a
 	// git repo unless told; it stays read-only (https://learn.chatgpt.com/docs/non-interactive-mode).
-	"openai": {args: []string{"exec", "--json", "--skip-git-repo-check", ""}, parse: parseCodexJSON},
+	// exec --json arrived in rust-v0.8.0 (openai/codex#1603); older builds fail in clap with this line.
+	"openai": {
+		args: []string{"exec", "--json", "--skip-git-repo-check", ""}, parse: parseCodexJSON,
+		rejected:  []string{"unexpected argument '--json' found"},
+		plainArgs: []string{"exec", "--skip-git-repo-check", ""},
+	},
 	// gemini --output-format json --prompt "<prompt>": --prompt forces headless mode
-	// (google-gemini/gemini-cli docs/cli/headless.md, docs/cli/cli-reference.md). Needs
-	// v0.6.0 or newer: an older gemini rejects the flag and the call fails.
-	"google":      {args: []string{"--output-format", "json", "--prompt", ""}, parse: parseGeminiJSON},
+	// (google-gemini/gemini-cli docs/cli/headless.md, docs/cli/cli-reference.md). --output-format
+	// arrived in v0.6.0; older builds fail in strict yargs with "Unknown arguments: output-format, outputFormat".
+	"google": {
+		args: []string{"--output-format", "json", "--prompt", ""}, parse: parseGeminiJSON,
+		rejected:  []string{"Unknown argument", "output-format"},
+		plainArgs: []string{""},
+	},
 	"antigravity": {args: []string{"--print", ""}}, // agy --print "<prompt>", bare agy launches its interactive TUI and, unlike codex, still exits 0 (#492)
 	"cursor":      {args: []string{"--stdio"}, stdinPrompt: true},
 	"amazon":      {args: []string{""}},                       // kiro "<prompt>"
