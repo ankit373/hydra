@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/ankit373/hydra/internal/evalset"
 )
 
 // StaticFallback is the arm that moves down a model list on transport errors.
@@ -94,7 +96,7 @@ func (c *Config) ArmConfigs() (map[string]ArmConfig, error) {
 			if !(c.Fallback.FaultRate >= 0 && c.Fallback.FaultRate <= 1) {
 				return nil, fmt.Errorf("%s fault_rate %v is outside [0, 1]", name, c.Fallback.FaultRate)
 			}
-			ac := ArmConfig{Kind: KindDirect, FaultRate: c.Fallback.FaultRate}
+			ac := ArmConfig{Kind: KindDirect, Harness: evalset.HarnessDirect, FaultRate: c.Fallback.FaultRate}
 			for _, a := range c.Fallback.Arms {
 				if c.Models[a] == "" {
 					return nil, fmt.Errorf("%s names %s, which [models] does not define", name, a)
@@ -109,13 +111,13 @@ func (c *Config) ArmConfigs() (map[string]ArmConfig, error) {
 			if spec != "" {
 				return nil, fmt.Errorf("arm %s is both a check and a [models] entry", name)
 			}
-			out[name] = ArmConfig{Kind: KindCheck}
+			out[name] = ArmConfig{Kind: KindCheck, Harness: evalset.HarnessDirect}
 			continue
 		}
 		if spec == "" {
 			return nil, fmt.Errorf("arm %s has no [models] entry", name)
 		}
-		out[name] = ArmConfig{Kind: KindDirect, Models: []string{spec}}
+		out[name] = ArmConfig{Kind: KindDirect, Models: []string{spec}, Harness: evalset.HarnessDirect}
 	}
 	for _, ac := range out {
 		for _, spec := range ac.Models {

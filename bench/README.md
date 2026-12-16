@@ -16,7 +16,9 @@ hyctl bench table <run-id>                         # write bench/results/<run-id
 - `run` writes `results/<run-id>/run.json` before the first call and one row per
   (item, arm) to `items.jsonl`. The run id hashes the config, the item ids and the data, but
   not prices or the cap. Prices are frozen into `run.json` on the first start, so a resumed
-  run is priced exactly as it began.
+  run is priced exactly as it began. Each arm in `run.json` also names its harness, the
+  loop around the model (`direct` for every arm today), and its edit format when it writes
+  files. `table` adds a Harness column only when some arm is not `direct`.
 - `--max-usd` is checked before every call. Every call that may have been billed is
   appended to `items.jsonl` as its own spend row the moment it returns, so even a hard
   kill cannot make a resume spend the cap twice. Result rows list their calls but carry

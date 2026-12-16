@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ankit373/hydra/internal/evalset"
 	"github.com/ankit373/hydra/internal/executor"
 )
 
@@ -97,11 +98,23 @@ func TestCfg8_WhatChangesTheRun(t *testing.T) {
 	if same.cfg8() != base.cfg8() {
 		t.Fatal("the cap or a price changed the run id")
 	}
+	base.Arms = map[string]ArmConfig{"a": {Kind: KindDirect}}
+	named := base
+	named.Arms = map[string]ArmConfig{"a": {Kind: KindDirect, Harness: evalset.HarnessDirect}}
+	if named.cfg8() != base.cfg8() {
+		t.Fatal("naming a direct arm's harness changed the run id")
+	}
 	for name, edit := range map[string]func(*Run){
 		"items":  func(r *Run) { r.ItemIDs = []string{"b"} },
 		"seed":   func(r *Run) { r.Seed = 2 },
 		"arms":   func(r *Run) { r.ArmOrder = []string{"x"} },
 		"prompt": func(r *Run) { r.Crumb.PromptSHA256 = "changed" },
+		"harness": func(r *Run) {
+			r.Arms = map[string]ArmConfig{"a": {Kind: KindDirect, Harness: "opencode"}}
+		},
+		"edit format": func(r *Run) {
+			r.Arms = map[string]ArmConfig{"a": {Kind: KindDirect, Harness: evalset.HarnessDirect, EditFormat: "diff"}}
+		},
 	} {
 		diff := base
 		edit(&diff)
