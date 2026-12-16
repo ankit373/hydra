@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 )
 
@@ -109,6 +110,7 @@ func TestSync_ReportsProgressPerPage(t *testing.T) {
 
 func TestSync_HTTPErrorPropagates(t *testing.T) {
 	withTempHydraHome(t)
+	noRetryWait(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
@@ -138,5 +140,236 @@ func TestCachePath_IsUnderHydraHome(t *testing.T) {
 	want := "mcp_registry_cache.json"
 	if filepath.Base(got) != want {
 		t.Errorf("cachePath() base = %q, want %q", filepath.Base(got), want)
+	}
+}
+
+func noRetryWait(t *testing.T) {
+	t.Helper()
+	orig := retryBackoff
+	retryBackoff = 0
+	t.Cleanup(func() { retryBackoff = orig })
+}
+
+// withScriptedRegistry serves page i of pages for cursor "c<i>". fail(page, attempt)
+// returning a status other than 200 makes that attempt fail with it.
+func withScriptedRegistry(t *testing.T, pages [][]ServerRecord, fail func(page, attempt int) int) *[]string {
+	t.Helper()
+	var queries []string
+	attempts := map[int]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		queries = append(queries, r.URL.RawQuery)
+		page := 0
+		if c := r.URL.Query().Get("cursor"); c != "" {
+			page = int(c[len(c)-1] - '0')
+		}
+		attempts[page]++
+		if code := fail(page, attempts[page]); code != http.StatusOK {
+			w.WriteHeader(code)
+			return
+		}
+		items := make([]serverListItem, len(pages[page]))
+		for i, s := range pages[page] {
+			items[i] = serverListItem{Server: s}
+		}
+		resp := serverListResponse{Servers: items}
+		if page+1 < len(pages) {
+			resp.Metadata.NextCursor = "c" + string(rune('0'+page+1))
+		}
+		_ = json.NewEncoder(w).Encode(resp)
+	}))
+	t.Cleanup(srv.Close)
+	origURL := registryServersURL
+	registryServersURL = srv.URL
+	t.Cleanup(func() { registryServersURL = origURL })
+	return &queries
+}
+
+func TestSync_AsksForLatestOnlyAndEncodesTheCursor(t *testing.T) {
+	withTempHydraHome(t)
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		got = append(got, q.Get("limit")+" "+q.Get("version")+" "+q.Get("cursor"))
+		resp := serverListResponse{Servers: []serverListItem{{Server: ServerRecord{Name: "a"}}}}
+		if q.Get("cursor") == "" {
+			resp.Metadata.NextCursor = "io.x/y:1.0.0+build.1&z"
+		}
+		_ = json.NewEncoder(w).Encode(resp)
+	}))
+	t.Cleanup(srv.Close)
+	origURL := registryServersURL
+	registryServersURL = srv.URL
+	t.Cleanup(func() { registryServersURL = origURL })
+
+	if _, err := Sync(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"100 latest ", "100 latest io.x/y:1.0.0+build.1&z"}
+	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("queries = %q, want %q (cursor must arrive exactly as returned)", got, want)
+	}
+}
+
+func TestSync_RetriesATransientPageFailure(t *testing.T) {
+	withTempHydraHome(t)
+	noRetryWait(t)
+	withScriptedRegistry(t, [][]ServerRecord{{{Name: "a"}}, {{Name: "b"}}}, func(page, attempt int) int {
+		if page == 1 && attempt < pageAttempts {
+			return http.StatusBadGateway
+		}
+		return http.StatusOK
+	})
+
+	n, err := Sync(context.Background(), nil)
+	if err != nil || n != 2 {
+		t.Fatalf("Sync() = %d, %v; want 2, nil after retrying page 2", n, err)
+	}
+	cache, err := loadCache()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cache.Partial {
+		t.Error("a sync that finished is marked partial")
+	}
+}
+
+func TestSync_KeepsWhatWasFetchedWhenAPageKeepsFailing(t *testing.T) {
+	withTempHydraHome(t)
+	noRetryWait(t)
+	withScriptedRegistry(t, [][]ServerRecord{{{Name: "a"}, {Name: "b"}}, {{Name: "c"}}}, func(page, _ int) int {
+		if page == 1 {
+			return http.StatusServiceUnavailable
+		}
+		return http.StatusOK
+	})
+
+	n, err := Sync(context.Background(), nil)
+	if err == nil || n != 2 {
+		t.Fatalf("Sync() = %d, %v; want 2 and an error", n, err)
+	}
+	cache, err := loadCache()
+	if err != nil {
+		t.Fatalf("partial cache not written: %v", err)
+	}
+	if !cache.Partial || len(cache.Servers) != 2 {
+		t.Errorf("cache = partial %v with %d servers, want partial with 2", cache.Partial, len(cache.Servers))
+	}
+}
+
+func TestSync_WritesNothingWhenTheFirstPageFails(t *testing.T) {
+	withTempHydraHome(t)
+	noRetryWait(t)
+	withScriptedRegistry(t, [][]ServerRecord{{{Name: "a"}}}, func(int, int) int {
+		return http.StatusInternalServerError
+	})
+
+	if n, err := Sync(context.Background(), nil); err == nil || n != 0 {
+		t.Fatalf("Sync() = %d, %v; want 0 and an error", n, err)
+	}
+	if Synced() {
+		t.Error("a sync that fetched nothing wrote a cache")
+	}
+}
+
+func TestSync_DoesNotRetryAClientError(t *testing.T) {
+	withTempHydraHome(t)
+	noRetryWait(t)
+	queries := withScriptedRegistry(t, [][]ServerRecord{{{Name: "a"}}}, func(int, int) int {
+		return http.StatusBadRequest
+	})
+
+	if _, err := Sync(context.Background(), nil); err == nil {
+		t.Fatal("expected an error from a 400")
+	}
+	if len(*queries) != 1 {
+		t.Errorf("a 400 was tried %d times, want 1", len(*queries))
+	}
+}
+
+func TestSync_RetriesTooManyRequests(t *testing.T) {
+	withTempHydraHome(t)
+	noRetryWait(t)
+	queries := withScriptedRegistry(t, [][]ServerRecord{{{Name: "a"}}}, func(int, int) int {
+		return http.StatusTooManyRequests
+	})
+
+	if _, err := Sync(context.Background(), nil); err == nil {
+		t.Fatal("expected an error")
+	}
+	if len(*queries) != pageAttempts {
+		t.Errorf("a 429 was tried %d times, want %d", len(*queries), pageAttempts)
+	}
+}
+
+func TestSync_CancelStopsRetrying(t *testing.T) {
+	withTempHydraHome(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		cancel()
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	t.Cleanup(srv.Close)
+	origURL := registryServersURL
+	registryServersURL = srv.URL
+	t.Cleanup(func() { registryServersURL = origURL })
+
+	if _, err := Sync(ctx, nil); err == nil {
+		t.Fatal("expected an error")
+	}
+	if calls.Load() != 1 {
+		t.Errorf("page tried %d times after cancel, want 1", calls.Load())
+	}
+}
+
+func TestSync_PartialNeverReplacesACompleteCache(t *testing.T) {
+	withTempHydraHome(t)
+	noRetryWait(t)
+	complete := []ServerRecord{{Name: "a"}, {Name: "b"}, {Name: "c"}}
+	if err := writeCache(&registryCache{Servers: complete}); err != nil {
+		t.Fatal(err)
+	}
+	withScriptedRegistry(t, [][]ServerRecord{{{Name: "a"}}, {{Name: "b"}}}, func(page, _ int) int {
+		if page == 1 {
+			return http.StatusBadGateway
+		}
+		return http.StatusOK
+	})
+
+	if n, err := Sync(context.Background(), nil); err == nil || n != 0 {
+		t.Fatalf("Sync() = %d, %v; want 0 and an error", n, err)
+	}
+	cache, err := loadCache()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cache.Partial || len(cache.Servers) != len(complete) {
+		t.Errorf("complete cache replaced: partial %v, %d servers", cache.Partial, len(cache.Servers))
+	}
+}
+
+func TestSync_PartialReplacesAPartialCache(t *testing.T) {
+	withTempHydraHome(t)
+	noRetryWait(t)
+	if err := writeCache(&registryCache{Servers: []ServerRecord{{Name: "old"}}, Partial: true}); err != nil {
+		t.Fatal(err)
+	}
+	withScriptedRegistry(t, [][]ServerRecord{{{Name: "a"}, {Name: "b"}}, {{Name: "c"}}}, func(page, _ int) int {
+		if page == 1 {
+			return http.StatusBadGateway
+		}
+		return http.StatusOK
+	})
+
+	if n, err := Sync(context.Background(), nil); err == nil || n != 2 {
+		t.Fatalf("Sync() = %d, %v; want 2 and an error", n, err)
+	}
+	cache, err := loadCache()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cache.Partial || len(cache.Servers) != 2 || cache.Servers[0].Name != "a" {
+		t.Errorf("cache = partial %v %+v, want the 2 fresh servers", cache.Partial, cache.Servers)
 	}
 }
