@@ -53,10 +53,10 @@ func TestCodexJSON_LastMessageIsAnswer(t *testing.T) {
 		t.Errorf("tokens = %d in / %d cached / %d out, want both turns summed: 3900/2900/150",
 			p.InputTokens, p.CacheReadTokens, p.OutputTokens)
 	}
-	want := []cliEvent{
-		{Kind: "command", Detail: "bash -lc 'cat CHANGELOG.md'"},
-		{Kind: "file_change", Detail: "update CHANGELOG.md"},
-		{Kind: "file_change", Detail: "add docs/notes.md"},
+	want := []AgentEvent{
+		{Kind: AgentToolCall, Tool: "command", Args: "bash -lc 'cat CHANGELOG.md'", Status: "completed"},
+		{Kind: AgentEdit, File: "CHANGELOG.md", Change: "update", Status: "completed"},
+		{Kind: AgentEdit, File: "docs/notes.md", Change: "add", Status: "completed"},
 	}
 	if !slices.Equal(p.Events, want) {
 		t.Errorf("Events = %+v, want %+v", p.Events, want)
@@ -91,5 +91,20 @@ func TestCodexJSON_FailedTurnIsAnError(t *testing.T) {
 		if _, err := parseCodexJSON([]byte(stream)); !errors.Is(err, errCLIFailed) {
 			t.Errorf("err = %v for %q, want errCLIFailed", err, stream)
 		}
+	}
+}
+
+// The events the parser reads must reach the Response, or dispatch has
+// nothing to log (#1906).
+func TestCLIFinish_CodexEventsReachResponse(t *testing.T) {
+	resp, err := cliTemplates["openai"].finish("codex", "p", string(codexFixture(t, "codex-exec-json-edits.jsonl")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.AgentEvents) != 3 {
+		t.Fatalf("AgentEvents = %+v, want the command and both edits", resp.AgentEvents)
+	}
+	if e := resp.AgentEvents[0]; e.Kind != AgentToolCall || e.Args != "bash -lc 'cat CHANGELOG.md'" {
+		t.Errorf("first event = %+v, want the command", e)
 	}
 }

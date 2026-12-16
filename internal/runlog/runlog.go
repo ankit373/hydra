@@ -110,6 +110,10 @@ const (
 	// content, which is never inlined.
 	KindEdit Kind = "edit"
 
+	// KindToolCall is a tool an agent head called while it worked. Detail is
+	// the tool name and a short summary of its arguments, never all of them.
+	KindToolCall Kind = "tool_call"
+
 	// KindScore is a verdict on a span, appended after it closes. See score.go.
 	KindScore Kind = "score"
 

@@ -31,6 +31,7 @@ type Span struct {
 	Tier   int          `json:"tier,omitempty"`
 	Status string       `json:"status,omitempty"`
 	Detail string       `json:"detail,omitempty"`
+	File   string       `json:"file,omitempty"` // set on an edit's own span
 
 	Start time.Time `json:"start"`
 	End   time.Time `json:"end"`
@@ -225,6 +226,9 @@ func fold(s *Span, e runlog.Event) {
 	setIfEmpty(&s.Model, e.Model)
 	setIfEmpty(&s.Status, e.Status)
 	setIfEmpty(&s.Detail, e.Detail)
+	if s.Kind == runlog.KindEdit {
+		setIfEmpty(&s.File, e.File)
+	}
 	setIfEmpty(&s.InputRef, e.InputRef)
 	setIfEmpty(&s.OutputRef, e.OutputRef)
 	if e.Tier != 0 {

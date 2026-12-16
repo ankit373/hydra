@@ -504,3 +504,35 @@ func TestSpanFacts_NamesTheSpanAnEscalationCameFrom(t *testing.T) {
 		t.Errorf("a first attempt reads as an escalation: %q", got)
 	}
 }
+
+// An agent head's commands and edits show as rows nested under its dispatch
+// span, with the command and the file named (#1906).
+func TestCLI_TraceViewListsAgentToolCallsAndEdits(t *testing.T) {
+	cliSandbox(t)
+	id := "20260908T060000Z-bbbbbbbbbbbbbbbb"
+	_, okSpan := seedRun(t, id)
+	l := runlog.New(id)
+	for _, e := range []runlog.Event{
+		{Kind: runlog.KindToolCall, TaskID: "t1", SpanID: runlog.NewSpanID(), ParentSpanID: okSpan,
+			Status: "ok", Detail: "command: go test ./..."},
+		{Kind: runlog.KindEdit, TaskID: "t1", SpanID: runlog.NewSpanID(), ParentSpanID: okSpan,
+			Status: "ok", File: "CHANGELOG.md", Detail: "update"},
+	} {
+		if err := l.Append(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	out := captureStdout(t, func() {
+		cmd := cmdTraceView()
+		cmd.SetArgs([]string{id})
+		if err := cmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	for _, want := range []string{"    tool_call", "command: go test ./...", "    edit", "CHANGELOG.md"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the waterfall never shows %q:\n%s", want, out)
+		}
+	}
+}
