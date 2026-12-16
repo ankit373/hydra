@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: MIT
 
-package update
+package util
 
 import (
 	"sort"
 	"testing"
 )
 
-// internal/update was at 0%. semverGT decides whether a user is told a new
+// SemverGT decides whether a user is told a new
 // release exists, so a wrong answer is silent: nobody sees a notification that
 // was never printed.
 
 func TestSemverGT_ReleaseBeatsItsOwnPrerelease(t *testing.T) {
 	// The bug this package shipped with: parseVer discarded everything after
-	// "-", so a release and its pre-releases compared equal and semverGT
+	// "-", so a release and its pre-releases compared equal and SemverGT
 	// returned false. Every user running v1.1.0-rc.9 would never be told that
 	// v1.1.0 exists.
 	cases := []struct {
@@ -28,8 +28,8 @@ func TestSemverGT_ReleaseBeatsItsOwnPrerelease(t *testing.T) {
 		{"v1.2.0-rc.1", "v1.1.0", true},       // a newer minor, even as an rc
 	}
 	for _, tc := range cases {
-		if got := semverGT(tc.a, tc.b); got != tc.want {
-			t.Errorf("semverGT(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
+		if got := SemverGT(tc.a, tc.b); got != tc.want {
+			t.Errorf("SemverGT(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
 		}
 	}
 }
@@ -48,8 +48,8 @@ func TestSemverGT_NumericCore(t *testing.T) {
 		{"v1.10.0", "v1.9.0", true}, // numeric, not lexical
 	}
 	for _, tc := range cases {
-		if got := semverGT(tc.a, tc.b); got != tc.want {
-			t.Errorf("semverGT(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
+		if got := SemverGT(tc.a, tc.b); got != tc.want {
+			t.Errorf("SemverGT(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
 		}
 	}
 }
@@ -61,18 +61,18 @@ func TestSemverGT_BuildMetadataIsIgnored(t *testing.T) {
 		{"v1.1.0", "v1.1.0+build.1"},
 		{"v1.1.0+a", "v1.1.0+b"},
 	} {
-		if semverGT(pair[0], pair[1]) {
-			t.Errorf("semverGT(%q, %q) = true; build metadata must not affect precedence",
+		if SemverGT(pair[0], pair[1]) {
+			t.Errorf("SemverGT(%q, %q) = true; build metadata must not affect precedence",
 				pair[0], pair[1])
 		}
 	}
 	// …but it must not swallow the pre-release next to it.
-	if !semverGT("v1.1.0+build", "v1.1.0-rc.1+build") {
+	if !SemverGT("v1.1.0+build", "v1.1.0-rc.1+build") {
 		t.Error("build metadata masked the pre-release comparison")
 	}
 }
 
-// The SemVer spec's own example ordering, end to end. Sorting with semverGT
+// The SemVer spec's own example ordering, end to end. Sorting with SemverGT
 // must reproduce it exactly.
 func TestSemverGT_SpecExampleOrdering(t *testing.T) {
 	want := []string{
@@ -86,12 +86,12 @@ func TestSemverGT_SpecExampleOrdering(t *testing.T) {
 		"1.0.0",
 	}
 	got := append([]string(nil), want...)
-	// Shuffle deterministically, then sort back with semverGT.
+	// Shuffle deterministically, then sort back with SemverGT.
 	for i := range got {
 		j := (i * 7) % len(got)
 		got[i], got[j] = got[j], got[i]
 	}
-	sort.Slice(got, func(i, j int) bool { return semverGT(got[j], got[i]) })
+	sort.Slice(got, func(i, j int) bool { return SemverGT(got[j], got[i]) })
 
 	for i := range want {
 		if got[i] != want[i] {
@@ -129,8 +129,8 @@ func TestParseVer(t *testing.T) {
 // notice pointing at a version that does not exist.
 func TestSemverGT_GarbageIsNeverNewer(t *testing.T) {
 	for _, junk := range []string{"", "garbage", "vv1", "...", "-rc.1", "v"} {
-		if semverGT(junk, "v1.0.0") {
-			t.Errorf("semverGT(%q, v1.0.0) = true", junk)
+		if SemverGT(junk, "v1.0.0") {
+			t.Errorf("SemverGT(%q, v1.0.0) = true", junk)
 		}
 	}
 }
@@ -141,12 +141,12 @@ func TestSemverGT_HydraReleaseHistory(t *testing.T) {
 	for _, installed := range []string{
 		"v1.0.0", "v1.0.1", "v1.1.0-rc.1", "v1.1.0-rc.8", "v1.1.0-rc.9",
 	} {
-		if !semverGT("v1.1.0", installed) {
+		if !SemverGT("v1.1.0", installed) {
 			t.Errorf("a user on %s is never told about v1.1.0", installed)
 		}
 	}
 	// …and a user already on v1.1.0 is not nagged.
-	if semverGT("v1.1.0", "v1.1.0") {
+	if SemverGT("v1.1.0", "v1.1.0") {
 		t.Error("v1.1.0 offered as an update to itself")
 	}
 }
@@ -168,12 +168,12 @@ func FuzzSemverGT_IsAStrictOrdering(f *testing.F) {
 			t.Skip()
 		}
 		// Irreflexive: nothing is greater than itself.
-		if semverGT(a, a) {
-			t.Fatalf("semverGT(%q, %q) = true, not irreflexive", a, a)
+		if SemverGT(a, a) {
+			t.Fatalf("SemverGT(%q, %q) = true, not irreflexive", a, a)
 		}
 		// Asymmetric: both directions cannot hold.
-		if semverGT(a, b) && semverGT(b, a) {
-			t.Fatalf("semverGT is true in both directions for %q and %q", a, b)
+		if SemverGT(a, b) && SemverGT(b, a) {
+			t.Fatalf("SemverGT is true in both directions for %q and %q", a, b)
 		}
 	})
 }
@@ -186,7 +186,7 @@ func FuzzSemverGT_IsTransitive(f *testing.F) {
 		if len(a) > 32 || len(b) > 32 || len(c) > 32 {
 			t.Skip()
 		}
-		if semverGT(a, b) && semverGT(b, c) && !semverGT(a, c) {
+		if SemverGT(a, b) && SemverGT(b, c) && !SemverGT(a, c) {
 			t.Fatalf("not transitive: %q > %q > %q but not %q > %q", a, b, c, a, c)
 		}
 	})
@@ -206,28 +206,49 @@ func TestSemverGT_EdgeBuildIsNotToldToDowngrade(t *testing.T) {
 
 	// The bug, kept as a case so the ordering that causes it stays documented.
 	for _, behind := range []string{"0.0.0-SNAPSHOT-none", "1.4.2-edge.g0f001bb"} {
-		if !semverGT(released, behind) {
-			t.Errorf("semverGT(%q, %q) = false; the case this guards against no longer holds "+
+		if !SemverGT(released, behind) {
+			t.Errorf("SemverGT(%q, %q) = false; the case this guards against no longer holds "+
 				"and the comment above is stale", released, behind)
 		}
 	}
 
 	// The scheme edge actually uses: ahead of the release it is built past.
 	const edge = "1.4.3-edge.g0f001bb"
-	if semverGT(released, edge) {
+	if SemverGT(released, edge) {
 		t.Errorf("an edge build reporting %q is told to upgrade to %q, which is older code",
 			edge, released)
 	}
 	// And once the release that carries its code lands, it must be told.
 	for _, next := range []string{"v1.4.3", "v1.5.0", "v2.0.0"} {
-		if !semverGT(next, edge) {
+		if !SemverGT(next, edge) {
 			t.Errorf("an edge build reporting %q is not told about %q, so it never updates",
 				edge, next)
 		}
 	}
 	// Two edge builds order by commit only, which is not meaningful, but the
 	// newer must never read as older than the release either.
-	if semverGT("1.4.3-edge.gaaaaaaa", "v1.4.3") {
+	if SemverGT("1.4.3-edge.gaaaaaaa", "v1.4.3") {
 		t.Error("an edge prerelease outranks its own release")
+	}
+}
+
+func TestIsSemver(t *testing.T) {
+	valid := []string{
+		"0.0.0", "1.2.3", "v1.2.3", "0.2.18", "1.0.0-rc.1", "1.0.0-alpha-1.0",
+		"1.0.0+build.5", "1.0.0-0.3.7+exp.sha.5114f85", "10.20.30",
+	}
+	invalid := []string{
+		"", "1", "1.2", "1.2.3.4", "01.2.3", "1.02.3", "1.2.3-", "1.2.3-01",
+		"1.2.3-a..b", "1.2.3+", "1.2.3+a..b", "vv1.2.3", "latest", " 1.2.3", "1.2.3 ",
+	}
+	for _, v := range valid {
+		if !IsSemver(v) {
+			t.Errorf("IsSemver(%q) = false, want true", v)
+		}
+	}
+	for _, v := range invalid {
+		if IsSemver(v) {
+			t.Errorf("IsSemver(%q) = true, want false", v)
+		}
 	}
 }
