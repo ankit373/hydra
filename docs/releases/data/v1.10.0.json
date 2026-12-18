@@ -1,0 +1,367 @@
+{
+  "advisories": [],
+  "prs": {
+    "2015": {
+      "author": "ankit373",
+      "issues": [
+        2014
+      ],
+      "upgrade_notes": ""
+    },
+    "2029": {
+      "author": "ankit373",
+      "issues": [
+        1954,
+        2016
+      ],
+      "upgrade_notes": ""
+    },
+    "2034": {
+      "author": "ankit373",
+      "issues": [
+        1981
+      ],
+      "upgrade_notes": ""
+    },
+    "2035": {
+      "author": "ankit373",
+      "issues": [
+        2013
+      ],
+      "upgrade_notes": ""
+    },
+    "2041": {
+      "author": "ankit373",
+      "issues": [
+        1632
+      ],
+      "upgrade_notes": ""
+    },
+    "2042": {
+      "author": "ankit373",
+      "issues": [
+        1633
+      ],
+      "upgrade_notes": ""
+    },
+    "2051": {
+      "author": "ankit373",
+      "issues": [
+        1635
+      ],
+      "upgrade_notes": ""
+    },
+    "2052": {
+      "author": "ankit373",
+      "issues": [
+        1636
+      ],
+      "upgrade_notes": ""
+    },
+    "2054": {
+      "author": "ankit373",
+      "issues": [
+        1637
+      ],
+      "upgrade_notes": ""
+    },
+    "2056": {
+      "author": "ankit373",
+      "issues": [
+        1638
+      ],
+      "upgrade_notes": ""
+    },
+    "2057": {
+      "author": "ankit373",
+      "issues": [
+        1873
+      ],
+      "upgrade_notes": ""
+    },
+    "2058": {
+      "author": "ankit373",
+      "issues": [
+        1645
+      ],
+      "upgrade_notes": ""
+    },
+    "2059": {
+      "author": "ankit373",
+      "issues": [
+        1639
+      ],
+      "upgrade_notes": ""
+    },
+    "2062": {
+      "author": "ankit373",
+      "issues": [
+        1640
+      ],
+      "upgrade_notes": ""
+    },
+    "2063": {
+      "author": "ankit373",
+      "issues": [
+        1641
+      ],
+      "upgrade_notes": ""
+    },
+    "2065": {
+      "author": "ankit373",
+      "issues": [
+        1647
+      ],
+      "upgrade_notes": ""
+    },
+    "2066": {
+      "author": "ankit373",
+      "issues": [
+        1643
+      ],
+      "upgrade_notes": ""
+    },
+    "2067": {
+      "author": "ankit373",
+      "issues": [
+        1644
+      ],
+      "upgrade_notes": ""
+    },
+    "2068": {
+      "author": "ankit373",
+      "issues": [
+        1648
+      ],
+      "upgrade_notes": ""
+    },
+    "2069": {
+      "author": "ankit373",
+      "issues": [
+        1646
+      ],
+      "upgrade_notes": ""
+    },
+    "2070": {
+      "author": "ankit373",
+      "issues": [
+        1649
+      ],
+      "upgrade_notes": ""
+    },
+    "2075": {
+      "author": "ankit373",
+      "issues": [
+        2074
+      ],
+      "upgrade_notes": ""
+    },
+    "2092": {
+      "author": "ankit373",
+      "issues": [
+        2091
+      ],
+      "upgrade_notes": ""
+    },
+    "2094": {
+      "author": "ankit373",
+      "issues": [
+        2090
+      ],
+      "upgrade_notes": ""
+    },
+    "2095": {
+      "author": "ankit373",
+      "issues": [
+        2093
+      ],
+      "upgrade_notes": ""
+    },
+    "2104": {
+      "author": "ankit373",
+      "issues": [
+        2103
+      ],
+      "upgrade_notes": "a data dir scored before this change fails `merge` with \"did not score the sanitized sample\". delete `$D/results/` and run `run_evalplus.sh` again."
+    },
+    "2114": {
+      "author": "ankit373",
+      "issues": [
+        1441
+      ],
+      "upgrade_notes": ""
+    },
+    "2116": {
+      "author": "ankit373",
+      "issues": [
+        1912
+      ],
+      "upgrade_notes": ""
+    },
+    "2118": {
+      "author": "ankit373",
+      "issues": [
+        1913
+      ],
+      "upgrade_notes": ""
+    },
+    "2119": {
+      "author": "ankit373",
+      "issues": [
+        1909
+      ],
+      "upgrade_notes": "`serve.Handler` takes a `Checker` before the token. Only callers inside this repo use it."
+    },
+    "2121": {
+      "author": "ankit373",
+      "issues": [
+        2120
+      ],
+      "upgrade_notes": ""
+    },
+    "2122": {
+      "author": "ankit373",
+      "issues": [
+        1914
+      ],
+      "upgrade_notes": ""
+    },
+    "2123": {
+      "author": "ankit373",
+      "issues": [
+        1908
+      ],
+      "upgrade_notes": ""
+    },
+    "2124": {
+      "author": "ankit373",
+      "issues": [
+        1919
+      ],
+      "upgrade_notes": ""
+    },
+    "2125": {
+      "author": "ankit373",
+      "issues": [
+        1918
+      ],
+      "upgrade_notes": ""
+    },
+    "2126": {
+      "author": "ankit373",
+      "issues": [
+        1463,
+        1543
+      ],
+      "upgrade_notes": ""
+    },
+    "2127": {
+      "author": "ankit373",
+      "issues": [
+        1917
+      ],
+      "upgrade_notes": ""
+    },
+    "2130": {
+      "author": "ankit373",
+      "issues": [
+        2166
+      ],
+      "upgrade_notes": ""
+    },
+    "2131": {
+      "author": "ankit373",
+      "issues": [
+        2117
+      ],
+      "upgrade_notes": ""
+    },
+    "2133": {
+      "author": "ankit373",
+      "issues": [
+        2132
+      ],
+      "upgrade_notes": "`hyctl bench replay`'s table has a new last column, and `--json` summaries have `accepted` and `wrong_accepted`."
+    },
+    "2134": {
+      "author": "ankit373",
+      "issues": [
+        1738
+      ],
+      "upgrade_notes": "`hyctl bench fetch mbppplus` downloads the new suite. HumanEval+ grading now fails an answer that returns an infinity of the wrong sign where it passed before."
+    },
+    "2159": {
+      "author": "ankit373",
+      "issues": [
+        2158
+      ],
+      "upgrade_notes": ""
+    },
+    "2168": {
+      "author": "ankit373",
+      "issues": [
+        1915,
+        1916
+      ],
+      "upgrade_notes": ""
+    },
+    "2179": {
+      "author": "ankit373",
+      "issues": [
+        1898
+      ],
+      "upgrade_notes": "`cost.jsonl` rows and `trust.jsonl` runs can now carry `cost_source: \"reported\"`. Readers that assumed it is always `estimated` should accept the new value. No row is written with it until a parser PR lands."
+    },
+    "2181": {
+      "author": "ankit373",
+      "issues": [
+        1893
+      ],
+      "upgrade_notes": ""
+    },
+    "2182": {
+      "author": "ankit373",
+      "issues": [
+        1899
+      ],
+      "upgrade_notes": "Hydra now passes `--output-format json` to `claude`. Usage and cost for Claude Code requests are the CLI's own figures, not estimates."
+    },
+    "2183": {
+      "author": "ankit373",
+      "issues": [
+        1901
+      ],
+      "upgrade_notes": "Hydra now passes `--json` to `codex exec`. Token counts for Codex requests are the CLI's own, not estimates."
+    },
+    "2197": {
+      "author": "ankit373",
+      "issues": [
+        1902
+      ],
+      "upgrade_notes": "Hydra now passes `--output-format json --prompt` to `gemini`, and needs Gemini CLI v0.6.0 or newer. Token counts for Gemini CLI requests are the CLI's own, not estimates."
+    },
+    "2206": {
+      "author": "ankit373",
+      "issues": [
+        2210
+      ],
+      "upgrade_notes": ""
+    },
+    "2207": {
+      "author": "ankit373",
+      "issues": [
+        1897
+      ],
+      "upgrade_notes": ""
+    },
+    "2212": {
+      "author": "ankit373",
+      "issues": [
+        2196
+      ],
+      "upgrade_notes": ""
+    }
+  },
+  "release": null,
+  "version": "1.10.0"
+}
