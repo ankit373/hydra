@@ -20,7 +20,7 @@ toolchain go1.26.12
 
 require (
 	github.com/ankit373/hydra v0.0.0
-	github.com/wailsapp/wails/v2 v2.17.1
+	github.com/wailsapp/wails/v2 v2.17.2
 	golang.org/x/sys v0.51.0
 	gopkg.in/yaml.v3 v3.0.1
 )
