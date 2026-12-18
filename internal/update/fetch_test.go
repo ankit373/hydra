@@ -209,6 +209,7 @@ func TestDoCheck_RefusesBeforeTouchingTheNetwork(t *testing.T) {
 	// A dev build has no release to compare against.
 	t.Run("dev build", func(t *testing.T) {
 		testutil.NewSandbox(t)
+		clearCheckGates(t)
 		calls := stubReleases(t, 200, `{"tag_name":"v9.9.9"}`)
 		orig := build.Version
 		build.Version = "dev"
@@ -227,6 +228,7 @@ func TestDoCheck_RefusesBeforeTouchingTheNetwork(t *testing.T) {
 	// so this is the state under test here.
 	t.Run("non-interactive stdout", func(t *testing.T) {
 		testutil.NewSandbox(t)
+		clearCheckGates(t)
 		calls := stubReleases(t, 200, `{"tag_name":"v9.9.9"}`)
 		orig := build.Version
 		build.Version = "v0.0.1"
@@ -240,6 +242,14 @@ func TestDoCheck_RefusesBeforeTouchingTheNetwork(t *testing.T) {
 			t.Errorf("made %d network calls with no terminal to show a banner on", *calls)
 		}
 	})
+}
+
+// clearCheckGates unsets the env gates doCheck tests first, so a subtest
+// reaches the gate it names even when the suite itself runs in CI.
+func clearCheckGates(t *testing.T) {
+	t.Helper()
+	t.Setenv("CI", "")
+	t.Setenv("HYDRA_NO_UPDATE_CHECK", "")
 }
 
 // Check memoises, so a command that consults it more than once fetches at most

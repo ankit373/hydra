@@ -140,3 +140,92 @@ func TestCachePath_IsUnderHydraHome(t *testing.T) {
 		t.Errorf("cachePath() base = %q, want %q", filepath.Base(got), want)
 	}
 }
+
+func TestSync_IsLatestComesFromRegistryMetaNotServerJSON(t *testing.T) {
+	withTempHydraHome(t)
+	body := `{"servers":[
+		{"server":{"name":"a","version":"1.0.0","isLatest":true},
+		 "_meta":{"io.modelcontextprotocol.registry/official":{"isLatest":false}}},
+		{"server":{"name":"b","version":"1.0.0"},
+		 "_meta":{"io.modelcontextprotocol.registry/official":{"isLatest":true}}}
+	],"metadata":{}}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	origURL := registryServersURL
+	registryServersURL = srv.URL
+	t.Cleanup(func() { registryServersURL = origURL })
+
+	if _, err := Sync(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	cache, err := loadCache()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, s := range cache.Servers {
+		got[s.Name] = s.IsLatest
+	}
+	if got["a"] || !got["b"] {
+		t.Errorf("IsLatest = %v, want a=false (server.json claim ignored), b=true", got)
+	}
+}
+
+func TestLatestPerName(t *testing.T) {
+	cases := []struct {
+		name     string
+		versions []ServerRecord
+		want     string
+	}{
+		{"semver, not text order", []ServerRecord{
+			{Version: "0.2.0"}, {Version: "0.2.18"}, {Version: "0.2.9"},
+		}, "0.2.18"},
+		{"registry flag wins over semver", []ServerRecord{
+			{Version: "0.3.0"}, {Version: "0.2.0", IsLatest: true},
+		}, "0.2.0"},
+		{"semver beats non-semver", []ServerRecord{
+			{Version: "2024-12-01"}, {Version: "0.0.1"}, {Version: "zzz"},
+		}, "0.0.1"},
+		{"two-part version is not semver", []ServerRecord{
+			{Version: "9.9"}, {Version: "1.0.0"},
+		}, "1.0.0"},
+		{"release beats its prerelease", []ServerRecord{
+			{Version: "1.0.0"}, {Version: "1.0.0-rc.1"},
+		}, "1.0.0"},
+		{"non-semver falls back to a fixed order", []ServerRecord{
+			{Version: "2024-12-01"}, {Version: "2025-01-02"},
+		}, "2025-01-02"},
+	}
+	for _, tc := range cases {
+		for _, order := range [][]ServerRecord{tc.versions, reversed(tc.versions)} {
+			in := make([]ServerRecord, len(order))
+			for i, r := range order {
+				r.Name = "x"
+				in[i] = r
+			}
+			got := latestPerName(in)
+			if len(got) != 1 || got[0].Version != tc.want {
+				t.Errorf("%s: got %+v, want one record at %s", tc.name, got, tc.want)
+			}
+		}
+	}
+}
+
+func TestLatestPerName_KeepsFirstSeenOrderAcrossNames(t *testing.T) {
+	got := latestPerName([]ServerRecord{
+		{Name: "b", Version: "1.0.0"}, {Name: "a", Version: "1.0.0"}, {Name: "b", Version: "1.1.0"},
+	})
+	if len(got) != 2 || got[0].Name != "b" || got[0].Version != "1.1.0" || got[1].Name != "a" {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func reversed(in []ServerRecord) []ServerRecord {
+	out := make([]ServerRecord, len(in))
+	for i, r := range in {
+		out[len(in)-1-i] = r
+	}
+	return out
+}
