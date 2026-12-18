@@ -120,12 +120,12 @@ func (a *API) SyncMCPRegistry() MCPSyncResult {
 
 	n, err := mcpregistry.Sync(ctx, nil)
 	if err != nil {
-		return MCPSyncResult{Error: err.Error()}
+		return MCPSyncResult{Servers: n, Error: err.Error()}
 	}
 	return MCPSyncResult{Servers: n}
 }
 
-// MCPSyncResult is how many server records the sync stored, or why it could not.
+// MCPSyncResult is how many server records the sync stored, and why it stopped if it did.
 type MCPSyncResult struct {
 	Servers int    `json:"servers"`
 	Error   string `json:"error,omitempty"`
