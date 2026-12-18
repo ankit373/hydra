@@ -398,6 +398,7 @@ hyctl context restore &lt;conversation&gt;   <span class="c"># send its next req
 hyctl oracle verify go test ./... --source verifier:go-test  <span class="c"># verifier as evidence + its LLR</span>
 hyctl oracle ground --prompt prompt.txt --candidate summary.txt  <span class="c"># every number, date, name, identifier and quote is in the source</span>
 hyctl eval stats                        <span class="c"># the verified corpus: size and pass rate by task type</span>
+hyctl eval stats --by harness           <span class="c"># per model, harness, edit format and task type, with a 95% lower bound</span>
 <span class="c"># Filled by edit, parallel, oracle verify --candidate, hyverify and dispatch --check</span>
 hyctl eval readiness                    <span class="c"># per enum, whether the corpus can yet fit a routing choice</span>
 hyctl eval list --failed                <span class="c"># the examples the oracle rejected</span>
