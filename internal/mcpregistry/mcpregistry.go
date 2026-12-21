@@ -63,6 +63,8 @@ type ServerRecord struct {
 	Repository Repository `json:"repository"`
 	Packages   []Package  `json:"packages"`
 	Remotes    []Remote   `json:"remotes"`
+	// IsLatest comes from the registry's _meta, never from the publisher's server.json.
+	IsLatest bool `json:"isLatest,omitempty"`
 }
 
 // InstalledServer is one MCP server found configured on this machine.
