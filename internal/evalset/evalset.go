@@ -29,6 +29,7 @@ import (
 
 	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/policy"
+	"github.com/ankit373/hydra/internal/stats"
 	"github.com/ankit373/hydra/internal/util"
 )
 
@@ -530,6 +531,73 @@ func Stats(examples []Example) []DomainStat {
 			return out[i].Total > out[j].Total
 		}
 		return out[i].Domain < out[j].Domain
+	})
+	return out
+}
+
+// ThinBelow is the answer count under which a HarnessStat row is marked thin.
+const ThinBelow = 10
+
+// HarnessStat is one (head, harness, edit format, kind of work) cell of the corpus,
+// so one model through two harnesses reads as two rows.
+type HarnessStat struct {
+	Head       string  `json:"head"`
+	Harness    string  `json:"harness"`
+	EditFormat string  `json:"edit_format"`
+	Kind       string  `json:"kind"`
+	N          int     `json:"n"`
+	Passed     int     `json:"passed"`
+	PassRate   float64 `json:"pass_rate"`
+	Lower95    float64 `json:"lower95"` // Wilson, two-sided 95%
+	Thin       bool    `json:"thin"`
+}
+
+type harnessKey struct{ head, harness, format, kind string }
+
+// HarnessStats groups examples by head, harness, edit format and kind of work,
+// sorted on those four. A missing head or kind is "(none)"; a missing harness is direct.
+func HarnessStats(examples []Example) []HarnessStat {
+	acc := map[harnessKey]*HarnessStat{}
+	for _, e := range examples {
+		k := harnessKey{e.Head, e.Harness, e.EditFormat, e.Domain}
+		if k.head == "" {
+			k.head = "(none)"
+		}
+		if k.harness == "" {
+			k.harness = HarnessDirect
+		}
+		if k.kind == "" {
+			k.kind = "(none)"
+		}
+		s := acc[k]
+		if s == nil {
+			s = &HarnessStat{Head: k.head, Harness: k.harness, EditFormat: k.format, Kind: k.kind}
+			acc[k] = s
+		}
+		s.N++
+		if e.Passed {
+			s.Passed++
+		}
+	}
+	out := make([]HarnessStat, 0, len(acc))
+	for _, s := range acc {
+		s.PassRate = float64(s.Passed) / float64(s.N)
+		s.Lower95, _, _ = stats.Wilson(s.Passed, s.N, stats.Z95) // 0 <= Passed <= N, N > 0
+		s.Thin = s.N < ThinBelow
+		out = append(out, *s)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.Head != b.Head {
+			return a.Head < b.Head
+		}
+		if a.Kind != b.Kind {
+			return a.Kind < b.Kind
+		}
+		if a.Harness != b.Harness {
+			return a.Harness < b.Harness
+		}
+		return a.EditFormat < b.EditFormat
 	})
 	return out
 }
