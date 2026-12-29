@@ -108,3 +108,22 @@ func TestClaudeJSON_NonJSONFallsBackToText(t *testing.T) {
 		t.Errorf("Output %q estimated=%v, want the text kept and tokens estimated", resp.Output, resp.TokensEstimated)
 	}
 }
+
+// Claude Code 0.2.66 to 0.2.116 print a JSON shape with no type and no
+// token counts (#2217). The answer is the result field, not the JSON.
+func TestClaudeJSON_OldShapeGivesTheAnswer(t *testing.T) {
+	resp, err := cliTemplates["anthropic"].finish("claude", "summarise the meeting notes",
+		string(readFixture(t, "claude-print-json-0.2.116.json")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Output != "The meeting notes are summarised in three bullet points." {
+		t.Errorf("Output = %q, want the result field", resp.Output)
+	}
+	if resp.CostUSD != 0.01873 {
+		t.Errorf("CostUSD = %v, want cost_usd 0.01873", resp.CostUSD)
+	}
+	if !resp.TokensEstimated || resp.InputTokens == 0 || resp.OutputTokens == 0 {
+		t.Errorf("no token counts in this shape, want estimates: %+v", resp)
+	}
+}
