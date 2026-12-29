@@ -1634,13 +1634,23 @@ improved against.`,
 	list.Flags().BoolVar(&failedOnly, "failed", false, "only examples the oracle rejected")
 	list.Flags().IntVar(&limit, "limit", 20, "maximum examples to show (0 = all)")
 
+	var by string
 	stats := &cobra.Command{
 		Use:   "stats",
-		Short: "Corpus size and pass rate by domain",
+		Short: "Corpus size and pass rate by domain, or by model, harness and edit format",
+		Long: "With --by harness, one row per model, harness, edit format and kind of work, with n,\n" +
+			"the pass rate and its 95% Wilson lower bound. A row under " + strconv.Itoa(evalset.ThinBelow) +
+			" answers is listed but marked thin.",
 		RunE: func(_ *cobra.Command, _ []string) error {
+			if by != "domain" && by != "harness" {
+				return fmt.Errorf("--by %q: want domain or harness", by)
+			}
 			all, err := evalset.Load(evalset.DefaultPath())
 			if err != nil {
 				return err
+			}
+			if by == "harness" {
+				return printHarnessStats(evalset.HarnessStats(all), jsonOut)
 			}
 			st := evalset.Stats(all)
 			if jsonOut {
@@ -1662,6 +1672,7 @@ improved against.`,
 		},
 	}
 	stats.Flags().BoolVar(&jsonOut, "json", false, "machine-readable output")
+	stats.Flags().StringVar(&by, "by", "domain", "group by domain, or by harness: model, harness, edit format and kind of work")
 
 	readiness := &cobra.Command{
 		Use:   "readiness",
