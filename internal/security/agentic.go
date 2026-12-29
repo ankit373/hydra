@@ -36,9 +36,9 @@ type AgenticCoverage struct {
 }
 
 // computeAgentic classifies ASI01-ASI10 against Hydra's real state. pol, sc and
-// integrityIntact are what Build already loaded, passed in rather than
-// rederived, the same arrangement computeCoverage uses.
-func computeAgentic(pol ledger.Policy, sc SupplyChain, integrityIntact bool) AgenticCoverage {
+// chain are what Build already loaded, passed in rather than rederived, the
+// same arrangement computeCoverage uses.
+func computeAgentic(pol ledger.Policy, sc SupplyChain, chain ledger.ChainResult) AgenticCoverage {
 	cats := []Category{
 		asi01GoalHijack(),
 		asi02ToolMisuse(pol),
@@ -49,7 +49,7 @@ func computeAgentic(pol ledger.Policy, sc SupplyChain, integrityIntact bool) Age
 		asi07InterAgentComms(),
 		asi08CascadingFailures(),
 		asi09HumanTrust(pol),
-		asi10RogueAgents(sc, integrityIntact),
+		asi10RogueAgents(sc, chain),
 	}
 
 	applicable, covered, partial, pct := tally(cats)
@@ -117,10 +117,25 @@ func asi03IdentityAbuse() Category {
 	c.Status = Enforced
 	c.Detail = "a model subprocess gets its own provider's credential and no other; validators, " +
 		"oracles and --check commands get the base environment plus toolchain paths and no credential"
+	if home := homeIn(val); home != "" {
+		c.Status = Partial
+		c.Detail += ", but every subprocess keeps " + home + ", so credential files under it " +
+			"(such as ~/.aws/credentials or ~/.ssh) stay readable"
+	}
 	if len(refused) > 0 {
 		c.Detail += "; validator_env asked for " + strings.Join(refused, ", ") + " and was refused"
 	}
 	return c
+}
+
+// homeIn names the home-directory variable env passes on, "" when none.
+func homeIn(env []string) string {
+	for _, kv := range env {
+		if k, v, _ := strings.Cut(kv, "="); v != "" && (k == "HOME" || k == "USERPROFILE") {
+			return k
+		}
+	}
+	return ""
 }
 
 // credentialsIn names the entries of env that look like credentials: a
@@ -241,9 +256,15 @@ func asi09HumanTrust(pol ledger.Policy) Category {
 
 // asi10: an agent operating outside policy while looking legitimate. The
 // tamper-evident log is what makes drift visible after the fact.
-func asi10RogueAgents(sc SupplyChain, integrityIntact bool) Category {
+func asi10RogueAgents(sc SupplyChain, chain ledger.ChainResult) Category {
 	c := Category{ID: "ASI10", Name: "Rogue Agents"}
-	if !integrityIntact {
+	if chain.Intact && chain.Chained == 0 {
+		c.Status = NotEvaluated
+		c.Detail = "the ledger has no hash-chained events yet, so there is no record to show an " +
+			"agent acting outside policy"
+		return c
+	}
+	if !chain.Intact {
 		c.Status = Gap
 		c.Detail = "the ledger chain is broken, so the record that would show an agent acting outside " +
 			"policy cannot be trusted"

@@ -113,7 +113,7 @@ A check is not equally good on every model's answers. Strong models make subtler
 
 ## Install
 
-The CLI is **`hyctl`** (the product is Hydra). Every method installs the same prebuilt binary and checks its checksum.
+The CLI is **`hyctl`** (the product is Hydra). Every method installs the same prebuilt binary and checks it against the release's `checksums.txt`. That file comes from the same release as the archive, so it catches a corrupt download, not a tampered release; `gh attestation verify` checks the build provenance.
 
 ```bash
 brew trust ankit373/hydra && brew install ankit373/hydra/hyctl              # Homebrew, macOS and Linux
@@ -177,7 +177,7 @@ Every command: [command reference](https://hydra.uvansa.com/docs.html#commands).
 
 **Cost and budget.** Every request is logged with its tokens and an estimated cost, clearly labelled as an estimate. `hyctl cost` and `hyctl stats` show where the money went. Once 30 answers have been checked, the usage view in `hyctl tui` shows what each passed answer cost, with its pass rate and a 95% interval, beside the best single model on your own record for the same kind of work. A budget governor steps down to lower-cost models as usage climbs. [Cost](https://hydra.uvansa.com/docs.html#cost) · [budget governor](https://hydra.uvansa.com/docs.html#governor)
 
-**Privacy and local-only.** Files like `.env` or `~/.aws/credentials` never reach a model that leaves your machine, and with local-only on, a prompt holding personal data goes to a local model. Each agent gets only its own key. `hyctl security` reads the audit log and says what the agents did. [Egress gate](https://hydra.uvansa.com/docs.html#egress) · [PII](https://hydra.uvansa.com/docs.html#policy) · [least privilege](https://hydra.uvansa.com/docs.html#least-privilege) · [security](https://hydra.uvansa.com/docs.html#security)
+**Privacy and local-only.** Files like `.env` or `~/.aws/credentials` never reach a model that leaves your machine, and with local-only on, a prompt holding personal data goes to a local model. Each agent's environment carries only its own key, though it can still read files in your home directory. `hyctl security` reads the audit log and says what the agents did. [Egress gate](https://hydra.uvansa.com/docs.html#egress) · [PII](https://hydra.uvansa.com/docs.html#policy) · [least privilege](https://hydra.uvansa.com/docs.html#least-privilege) · [security](https://hydra.uvansa.com/docs.html#security)
 
 **Serve.** `hyctl serve` puts the router behind an OpenAI-compatible endpoint on loopback, so any tool that speaks OpenAI routes through Hydra. [hyctl serve](https://hydra.uvansa.com/docs.html#serve) · [routing objective](https://hydra.uvansa.com/docs.html#serve-objective)
 
