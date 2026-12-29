@@ -10,12 +10,12 @@ name: Publish (all channels)
 # A channel whose credential is missing fails, so a release cannot read green while a
 # registry never got it (#1315):
 #   HOMEBREW_TAP_GITHUB_TOKEN  → PAT with push access to ankit373/homebrew-hydra
-#   PYPI_API_TOKEN             → PyPI API token (publish)
 # Zenodo is optional and skipped while its token is unset:
 #   ZENODO_TOKEN               → Zenodo token, scopes deposit:write and deposit:actions
 #   vars.ZENODO_CONCEPT_ID     → the concept record id, set after the first upload
-# npm uses trusted publishing (OIDC), so it needs no secret; NPM_TOKEN is only a
-# fallback until the trusted publisher is set on npmjs.com.
+# npm and PyPI use trusted publishing (OIDC) from the `release` environment.
+# NPM_TOKEN and PYPI_API_TOKEN are only a fallback until the trusted publishers
+# are set; with no token the run publishes by OIDC and attests the package.
 
 on:
   workflow_call:
@@ -23,6 +23,16 @@ on:
       tag:
         required: true
         type: string
+    # Named, not inherited, so a new repo secret never reaches the publish jobs.
+    secrets:
+      HOMEBREW_TAP_GITHUB_TOKEN:
+        required: false
+      NPM_TOKEN:
+        required: false
+      PYPI_API_TOKEN:
+        required: false
+      ZENODO_TOKEN:
+        required: false
   workflow_dispatch:
     inputs:
       tag:
@@ -42,16 +52,18 @@ jobs:
   binaries:
     name: Binaries + checksums (GoReleaser)
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: write
       # Build provenance: id-token signs it, attestations stores it.
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag }}
           fetch-depth: 0
+          persist-credentials: false
       # Safe to re-run. checksums.txt lists every archive and SBOM GoReleaser
       # made, whatever the format, so it is the manifest to check against:
       #   none of GoReleaser's assets   -> build
@@ -87,7 +99,7 @@ jobs:
           fi
           echo "All $(wc -l < "$RUNNER_TEMP/checksums.txt") assets in checksums.txt are on the release, skipping GoReleaser."
           echo "has_assets=1" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: ${{ steps.check.outputs.has_assets == '0' }}
         with:
           go-version-file: go.mod
@@ -111,7 +123,7 @@ jobs:
       # this run made: a skipped build would claim files an earlier run built.
       - name: Attest build provenance
         if: ${{ steps.check.outputs.has_assets == '0' }}
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-checksums: dist/checksums.txt
 
@@ -119,12 +131,14 @@ jobs:
     name: Homebrew tap
     needs: binaries
     runs-on: ubuntu-latest
+    environment: release
     env:
       TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag }}
+          persist-credentials: false
       - name: Update tap formula
         if: ${{ env.TAP_TOKEN != '' }}
         env:
@@ -138,21 +152,23 @@ jobs:
     name: npm
     needs: binaries
     runs-on: ubuntu-latest
+    environment: release
     # id-token lets npm verify this run by OIDC (trusted publishing), so no token can expire.
     permissions:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag }}
-      - uses: actions/setup-node@v7
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           registry-url: "https://registry.npmjs.org"
       # Trusted publishing needs npm 11.5.1 or later.
       - name: Update npm
-        run: npm install -g npm@11
+        run: npm install -g npm@11.21.3
       - name: Publish
         working-directory: npm
         env:
@@ -167,7 +183,7 @@ jobs:
             echo "hyctl@$VERSION is already on npm, nothing to publish."
             exit 0
           fi
-          if ! npm publish --access public 2>&1 | tee "$RUNNER_TEMP/npm.log"; then
+          if ! npm publish --access public --provenance 2>&1 | tee "$RUNNER_TEMP/npm.log"; then
             if grep -q "cannot publish over the previously published versions" "$RUNNER_TEMP/npm.log"; then
               echo "hyctl@$VERSION was published by an earlier attempt."
               exit 0
@@ -179,32 +195,35 @@ jobs:
     name: pip / PyPI
     needs: binaries
     runs-on: ubuntu-latest
-    env:
-      PYPI_API_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+    environment: release
+    # id-token is for PyPI trusted publishing and its attestations.
+    permissions:
+      contents: read
+      id-token: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag }}
-      - uses: actions/setup-python@v7
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
-      - name: Build + publish
-        if: ${{ env.PYPI_API_TOKEN != '' }}
+      - name: Build
         working-directory: pip
-        env:
-          TWINE_USERNAME: __token__
-          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
         run: |
           VERSION="${RELEASE_TAG#v}"
           sed -i "s/^version = .*/version = \"$VERSION\"/" pyproject.toml
           sed -i "s/^__version__ = .*/__version__ = \"$VERSION\"/" hyctl/__init__.py
-          python -m pip install --upgrade build twine
+          python -m pip install build==1.6.1
           python -m build
-          # PyPI never takes a file twice; skip the ones an earlier run uploaded.
-          python -m twine upload --skip-existing dist/*
-      - name: Missing token
-        if: ${{ env.PYPI_API_TOKEN == '' }}
-        run: echo "::error::PYPI_API_TOKEN is not set, so PyPI did not get this release." && exit 1
+      # An empty password means trusted publishing. PyPI never takes a file
+      # twice, so files an earlier run uploaded are skipped.
+      - name: Publish
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: pip/dist/
+          password: ${{ secrets.PYPI_API_TOKEN }}
+          skip-existing: true
 
   desktop:
     name: Desktop app
@@ -227,6 +246,7 @@ jobs:
     needs: binaries
     if: ${{ !contains(inputs.tag, '-') }}
     runs-on: ubuntu-latest
+    environment: release
     env:
       ZENODO_TOKEN: ${{ secrets.ZENODO_TOKEN }}
       ZENODO_CONCEPT_ID: ${{ vars.ZENODO_CONCEPT_ID }}
@@ -234,7 +254,7 @@ jobs:
       - name: Missing token
         if: ${{ env.ZENODO_TOKEN == '' }}
         run: echo "::notice::ZENODO_TOKEN is not set, so this release is not archived on Zenodo."
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ env.ZENODO_TOKEN != '' }}
         with:
           ref: ${{ inputs.tag }}
