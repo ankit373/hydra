@@ -29,16 +29,18 @@ jobs:
   edge:
     name: Build & publish edge release
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           # No cache: a release builds only what it checked out, nothing another run saved.
@@ -92,7 +94,7 @@ jobs:
       - name: Delete previous edge release
         run: |
           gh release delete edge --yes 2>/dev/null || true
-          git push origin :refs/tags/edge 2>/dev/null || true
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/edge" 2>/dev/null || true
           git tag -d edge 2>/dev/null || true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

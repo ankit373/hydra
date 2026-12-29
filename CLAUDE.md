@@ -1174,7 +1174,15 @@ internal/update/install.go    ← verified install for `hyctl upgrade` and the d
 .github/workflows/rc.yml      ← run by hand from a commit on main (`-f sha=`), or on a release/vX.Y.Z
                                 push (not a carry branch) → RC pre-release. Both build from a
                                 branch, so they must tag HEAD themselves, see below.
-.github/workflows/publish.yml ← fans a release out to brew/npm/pip
+.github/workflows/publish.yml ← fans a release out to brew/npm/pip. Its publishing jobs (and
+                                edge.yml's) run in the `release` environment. npm and PyPI
+                                publish by OIDC trusted publishing with provenance; NPM_TOKEN and
+                                PYPI_API_TOKEN are a fallback until those publishers are set.
+                                Callers pass secrets by name, never `secrets: inherit`.
+.github/workflows/scorecard.yml ← OpenSSF Scorecard on main pushes and weekly, published.
+.github/workflows/gosec.yml   ← gosec SARIF to code scanning on main pushes and weekly; never fails.
+                                Every action is pinned to a commit (.github/zizmor.yml), and
+                                checkouts keep no credential unless the job pushes with it.
                                 All three pin GoReleaser to an exact version, guarded by
                                 cmd/hydra/prerelease_naming_test.go. `latest` means upstream
                                 picks what builds the release: 2.17.1 and 2.18.1 disagree on

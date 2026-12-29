@@ -1,9 +1,7 @@
-# GitHub's own actions follow a tag; anything third-party is pinned to a commit
-# so a moved tag cannot change what runs. Dependabot bumps both.
+# Every action is pinned to a commit, GitHub's own included, so a moved tag
+# cannot change what runs. Dependabot bumps the commit and its comment.
 rules:
   unpinned-uses:
     config:
       policies:
-        "actions/*": ref-pin
-        "github/*": ref-pin
         "*": hash-pin
