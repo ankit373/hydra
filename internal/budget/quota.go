@@ -5,6 +5,7 @@ package budget
 import (
 	"encoding/json"
 	"math"
+	"time"
 )
 
 // SessionClaudeCode is the scope the orchestrator protocol's legacy key feeds.
@@ -15,7 +16,15 @@ const SessionClaudeCode = "session:claude-code"
 const (
 	legacyPctKey     = "claude_pct"
 	legacyHistoryKey = "claude_pct_history"
+	legacySeenKey    = "claude_pct_seen"
 )
+
+// StaleAfter is how long a level governs after hyctl first saw it. The
+// orchestrator writes it with jq and no time, so a sync stamps a new level.
+const StaleAfter = 6 * time.Hour
+
+// now is the clock stale levels are judged by; tests replace it.
+var now = time.Now
 
 // Quota is one scope's pressure. Session scopes only for now; limits in USD or
 // tokens arrive with the cost ledger that would enforce them.
@@ -68,13 +77,14 @@ func ParseState(raw []byte) State {
 	var w struct {
 		Pct     any             `json:"claude_pct"`
 		History any             `json:"claude_pct_history"`
+		Seen    any             `json:"claude_pct_seen"`
 		Budget  json.RawMessage `json:"budget"`
 	}
 	if json.Unmarshal(raw, &w) != nil {
 		return State{}
 	}
 	s := State{budget: w.Budget}
-	if q, ok := legacySessionQuota(w.Pct, w.History); ok {
+	if q, ok := legacySessionQuota(w.Pct, w.History, w.Seen); ok {
 		s.Quotas = []Quota{q}
 	}
 	return s
@@ -82,10 +92,14 @@ func ParseState(raw []byte) State {
 
 // legacySessionQuota derives SessionClaudeCode from claude_pct and its history
 // on every read, so the next `jq` write needs no migration step. A level below
-// the history's last point means that history is a previous session's.
-func legacySessionQuota(pct, history any) (Quota, bool) {
+// the history's last point means that history is a previous session's. A
+// level first seen more than StaleAfter ago no longer governs.
+func legacySessionQuota(pct, history, seen any) (Quota, bool) {
 	level, ok := legacyLevel(pct)
 	if !ok {
+		return Quota{}, false
+	}
+	if at, ok := seenAt(seen, level); ok && now().Sub(at) > StaleAfter {
 		return Quota{}, false
 	}
 	hist := parseHistory(history)
@@ -113,11 +127,32 @@ func Governing(qs []Quota) (q Quota, mode Mode, ok bool) {
 
 // MirrorLegacyHistory appends the orchestrator's level to its bounded history,
 // so the rate-aware governor and the frozen legacy readers see the trajectory.
+// It also stamps the time a level was first seen, kept until the level changes.
 func MirrorLegacyHistory(state map[string]any) {
-	if level, ok := legacyLevel(state[legacyPctKey]); ok && level > 0 {
-		state[legacyHistoryKey] = AppendPctHistory(
-			parseHistory(state[legacyHistoryKey]), level, MaxPctHistory)
+	level, ok := legacyLevel(state[legacyPctKey])
+	if !ok || level <= 0 {
+		return
 	}
+	state[legacyHistoryKey] = AppendPctHistory(
+		parseHistory(state[legacyHistoryKey]), level, MaxPctHistory)
+	if _, seen := seenAt(state[legacySeenKey], level); !seen {
+		state[legacySeenKey] = map[string]any{
+			"pct": float64(level), "at": now().UTC().Format(time.RFC3339),
+		}
+	}
+}
+
+// seenAt is when level was first seen, ok=false when the stamp is missing,
+// malformed or for another level (one jq wrote since the last sync).
+func seenAt(v any, level int) (time.Time, bool) {
+	m, _ := v.(map[string]any)
+	pct, ok := legacyLevel(m["pct"])
+	if !ok || pct != level {
+		return time.Time{}, false
+	}
+	s, _ := m["at"].(string)
+	at, err := time.Parse(time.RFC3339, s)
+	return at, err == nil
 }
 
 // parseHistory takes a JSON-decoded series. One point that is not a whole
