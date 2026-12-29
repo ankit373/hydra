@@ -72,9 +72,15 @@ func TestPublish_SkipCheckUsesTheChecksumManifest(t *testing.T) {
 }
 
 func TestPublish_PyPIUploadSkipsFilesAlreadyThere(t *testing.T) {
-	if run := runOf(t, "publish.yml", "pip", "twine upload"); !strings.Contains(run, "--skip-existing") {
-		t.Error("twine upload has no --skip-existing, so a re-run fails on the files PyPI already has")
+	for _, s := range publishSteps(t, "publish.yml", "pip") {
+		if strings.HasPrefix(s.Uses, "pypa/gh-action-pypi-publish@") {
+			if s.With["skip-existing"] != true {
+				t.Error("the PyPI upload has no skip-existing, so a re-run fails on the files PyPI already has")
+			}
+			return
+		}
 	}
+	t.Fatal("publish.yml pip has no pypa/gh-action-pypi-publish step; this test no longer checks what it thinks")
 }
 
 func TestPublish_NpmTreatsAPublishedVersionAsDone(t *testing.T) {
