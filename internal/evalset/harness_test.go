@@ -73,3 +73,37 @@ func TestCleanHarness(t *testing.T) {
 		}
 	}
 }
+
+// One head through two harnesses is two cells; a row with no harness is direct (#1896).
+func TestHarnessStats_GroupsByHeadHarnessFormatAndKind(t *testing.T) {
+	ex := []Example{
+		{Head: "m", Harness: "opencode", Domain: "code.go", Passed: true},
+		{Head: "m", Harness: "claude", EditFormat: EditFormatWhole, Domain: "code.go", Passed: true},
+		{Head: "m", Harness: "claude", EditFormat: EditFormatWhole, Domain: "code.go"},
+		{Head: "m", Domain: "code.go", Passed: true},
+		{Domain: "summary"},
+	}
+	got := HarnessStats(ex)
+	want := []struct {
+		head, harness, format, kind string
+		n, passed                   int
+	}{
+		{"(none)", HarnessDirect, "", "summary", 1, 0},
+		{"m", "claude", EditFormatWhole, "code.go", 2, 1},
+		{"m", HarnessDirect, "", "code.go", 1, 1},
+		{"m", "opencode", "", "code.go", 1, 1},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("%d rows, want %d: %+v", len(got), len(want), got)
+	}
+	for i, w := range want {
+		g := got[i]
+		if g.Head != w.head || g.Harness != w.harness || g.EditFormat != w.format || g.Kind != w.kind ||
+			g.N != w.n || g.Passed != w.passed || !g.Thin {
+			t.Errorf("row %d = %+v, want %+v", i, g, w)
+		}
+	}
+	if r := got[1]; r.PassRate != 0.5 || r.Lower95 < 0.094 || r.Lower95 > 0.095 {
+		t.Errorf("1 of 2: rate %v, lower %v; want 0.5 and Wilson 0.0945", r.PassRate, r.Lower95)
+	}
+}
