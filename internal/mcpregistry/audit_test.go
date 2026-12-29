@@ -235,6 +235,42 @@ func TestAudit_RemoteServerIsNeverMarkedVerified(t *testing.T) {
 	}
 }
 
+// The registry lists every version sorted as text, so 0.2.9 comes after 0.2.18.
+// The audit must score and hash 0.2.18, or a new release never moves the hash.
+func TestAudit_ManifestHashTracksNewestSemverNotTextOrder(t *testing.T) {
+	withTempHydraHome(t)
+	withStubbedScoringDeps(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	writeJSON(t, filepath.Join(home, ".cursor", "mcp.json"),
+		`{"mcpServers": {"widget": {"type":"stdio","command":"npx","args":["widget-mcp"]}}}`)
+
+	record := func(v string) ServerRecord {
+		return ServerRecord{Name: "com.acme/widget", Version: v,
+			Packages: []Package{{RegistryType: "npm", Identifier: "widget-mcp"}}}
+	}
+	if err := writeCache(&registryCache{
+		FetchedAt: time.Now().UTC(),
+		Servers:   []ServerRecord{record("0.2.0"), record("0.2.18"), record("0.2.9")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := Audit(context.Background(), ""); err != nil {
+		t.Fatal(err)
+	}
+	states, err := LoadStates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := states["com.acme/widget"].ManifestHash
+	if want := ManifestHash(record("0.2.18")); got != want {
+		t.Errorf("manifest hash = %s, want the 0.2.18 hash %s (0.2.9 hash is %s)",
+			got, want, ManifestHash(record("0.2.9")))
+	}
+}
+
 func TestBuildPackageIndex(t *testing.T) {
 	idx := buildPackageIndex([]ServerRecord{
 		{Name: "a", Packages: []Package{{Identifier: "pkg-a"}}},
