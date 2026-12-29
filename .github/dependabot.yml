@@ -63,3 +63,30 @@ updates:
     groups:
       desktop-frontend:
         patterns: ["*"]
+
+  # Design tokens build (Terrazzo) and the docs checks' tooling.
+  - package-ecosystem: "npm"
+    directory: "/design"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+    open-pull-requests-limit: 3
+    groups:
+      design:
+        patterns: ["*"]
+
+  - package-ecosystem: "npm"
+    directory: "/docs-check"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+    open-pull-requests-limit: 3
+    groups:
+      docs-check:
+        patterns: ["*"]
