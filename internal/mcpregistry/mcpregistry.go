@@ -86,4 +86,5 @@ func cachePath() string {
 type registryCache struct {
 	FetchedAt time.Time      `json:"fetched_at"`
 	Servers   []ServerRecord `json:"servers"`
+	Partial   bool           `json:"partial,omitempty"` // the sync stopped before the last page
 }

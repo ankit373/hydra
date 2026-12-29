@@ -5,9 +5,11 @@ package mcpregistry
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"time"
@@ -24,9 +26,16 @@ var httpClient = &http.Client{Timeout: 15 * time.Second}
 const maxResponseBytes = 10 << 20
 
 // maxPages bounds a sync run so a misbehaving server (an infinite cursor
-// loop) can't hang hyctl forever. At 100/page this covers 500k servers,
-// several times the entire known registry.
+// loop) can't hang hyctl forever. 5000 pages is 500k servers; on 2026-12-16
+// the registry was 949 pages (94,857 servers) with version=latest.
 const maxPages = 5000
+
+// pageAttempts is how many times one page is tried before the sync stops.
+const pageAttempts = 3
+
+// retryBackoff is the wait before the second attempt, doubled before the
+// third. A var so tests can zero it.
+var retryBackoff = 2 * time.Second
 
 type serverListItem struct {
 	Server ServerRecord `json:"server"`
@@ -39,24 +48,28 @@ type serverListResponse struct {
 	} `json:"metadata"`
 }
 
-// Sync fetches the full official MCP registry (paginated) and writes it to
-// the local cache. Returns the number of servers written. onProgress, if
-// non-nil, is called after every page, the full registry is thousands of
-// servers over dozens of sequential requests, easily a minute or two, and a
-// caller driving a CLI needs that to show something rather than sit silent.
+// Sync fetches the latest version of every server in the official MCP
+// registry (paginated) and writes it to the local cache. Returns the number of
+// servers written. onProgress, if non-nil, is called after every page.
+//
+// If a page still fails after its retries, or the page cap is hit, the servers
+// fetched so far are written with Partial set, and Sync returns their count
+// with the error. Nothing is written when no page succeeded, or when that
+// would replace a complete cache.
 func Sync(ctx context.Context, onProgress func(page, serversSoFar int)) (int, error) {
 	var servers []ServerRecord
+	var syncErr error
 	cursor := ""
 
-	for page := 1; page <= maxPages; page++ {
-		url := registryServersURL + "?limit=100"
-		if cursor != "" {
-			url += "&cursor=" + cursor
+	for page := 1; ; page++ {
+		if page > maxPages {
+			syncErr = fmt.Errorf("mcp registry: stopped at the %d-page cap", maxPages)
+			break
 		}
-
-		resp, err := fetchPage(ctx, url)
+		resp, err := fetchPageWithRetry(ctx, pageURL(cursor))
 		if err != nil {
-			return 0, err
+			syncErr = err
+			break
 		}
 		for _, item := range resp.Servers {
 			servers = append(servers, item.Server)
@@ -70,14 +83,69 @@ func Sync(ctx context.Context, onProgress func(page, serversSoFar int)) (int, er
 		cursor = resp.Metadata.NextCursor
 	}
 
-	if err := writeCache(&registryCache{FetchedAt: time.Now().UTC(), Servers: servers}); err != nil {
+	if syncErr != nil && len(servers) == 0 {
+		return 0, syncErr
+	}
+	partial := syncErr != nil
+	if partial && hasCompleteCache() {
+		return 0, fmt.Errorf("mcp registry sync stopped after %d servers, kept the last complete cache: %w",
+			len(servers), syncErr)
+	}
+	if err := writeCache(&registryCache{FetchedAt: time.Now().UTC(), Servers: servers, Partial: partial}); err != nil {
 		return 0, err
+	}
+	if partial {
+		return len(servers), fmt.Errorf("mcp registry sync stopped after %d servers: %w", len(servers), syncErr)
 	}
 	return len(servers), nil
 }
 
-func fetchPage(ctx context.Context, url string) (*serverListResponse, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+func hasCompleteCache() bool {
+	c, err := loadCache()
+	return err == nil && !c.Partial
+}
+
+func pageURL(cursor string) string {
+	q := url.Values{"limit": {"100"}, "version": {"latest"}}
+	if cursor != "" {
+		q.Set("cursor", cursor)
+	}
+	return registryServersURL + "?" + q.Encode()
+}
+
+func fetchPageWithRetry(ctx context.Context, pageURL string) (*serverListResponse, error) {
+	wait := retryBackoff
+	for attempt := 1; ; attempt++ {
+		resp, err := fetchPage(ctx, pageURL)
+		if err == nil || attempt == pageAttempts || ctx.Err() != nil || !retryable(err) {
+			return resp, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(wait):
+		}
+		wait *= 2
+	}
+}
+
+// statusError is a non-200 reply from the registry.
+type statusError int
+
+func (e statusError) Error() string { return fmt.Sprintf("mcp registry fetch: HTTP %d", int(e)) }
+
+// retryable is false for 4xx other than 429, which the same request will hit
+// again. A per-request timeout is retried: only the caller's ctx ends the sync.
+func retryable(err error) bool {
+	var code statusError
+	if errors.As(err, &code) {
+		return code == http.StatusTooManyRequests || code >= 500
+	}
+	return true
+}
+
+func fetchPage(ctx context.Context, pageURL string) (*serverListResponse, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, pageURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +158,7 @@ func fetchPage(ctx context.Context, url string) (*serverListResponse, error) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("mcp registry fetch: HTTP %d", resp.StatusCode)
+		return nil, statusError(resp.StatusCode)
 	}
 
 	limited := io.LimitReader(resp.Body, maxResponseBytes+1)
