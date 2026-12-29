@@ -1,0 +1,8 @@
+{"workdir":"/work/notes","model":"codex-mini-latest","provider":"openai","approval":"never","sandbox":"read-only"}
+{"prompt":"summarise the notes"}
+{"id":"0","msg":{"type":"task_started"}}
+{"id":"0","msg":{"type":"agent_reasoning","text":"Reading the notes first."}}
+{"id":"0","msg":{"type":"agent_message","message":"Reading notes.md."}}
+{"id":"0","msg":{"type":"token_count","input_tokens":1200,"cached_input_tokens":800,"output_tokens":40,"reasoning_output_tokens":10,"total_tokens":1240}}
+{"id":"0","msg":{"type":"agent_message","message":"The notes cover the launch date, the budget and two open risks."}}
+{"id":"0","msg":{"type":"token_count","input_tokens":1500,"cached_input_tokens":1100,"output_tokens":60,"reasoning_output_tokens":0,"total_tokens":1560}}

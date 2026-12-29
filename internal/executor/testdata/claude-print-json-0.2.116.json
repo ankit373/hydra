@@ -1,0 +1,8 @@
+{
+  "role": "system",
+  "cost_usd": 0.01873,
+  "duration_ms": 6120,
+  "duration_api_ms": 5874,
+  "result": "The meeting notes are summarised in three bullet points.",
+  "session_id": "0b6e3c52-7d1f-4a8e-9c2b-5f4d1e7a9b30"
+}

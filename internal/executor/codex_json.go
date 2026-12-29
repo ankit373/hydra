@@ -13,11 +13,26 @@ import (
 // https://learn.chatgpt.com/docs/non-interactive-mode#make-output-machine-readable,
 // command and file_change fields from the SDK's types (openai/codex sdk/typescript/src/items.ts).
 type codexEvent struct {
-	Type    string      `json:"type"`
-	Item    codexItem   `json:"item"`
-	Usage   *codexUsage `json:"usage"`
-	Error   codexError  `json:"error"`
-	Message string      `json:"message"`
+	Type    string       `json:"type"`
+	Item    codexItem    `json:"item"`
+	Usage   *codexUsage  `json:"usage"`
+	Error   codexError   `json:"error"`
+	Message string       `json:"message"`
+	Msg     *codexOldMsg `json:"msg"`
+}
+
+// codexOldMsg is the payload of one line of the stream `codex exec --json`
+// printed from rust-v0.8.0 until rust-v0.43.0 made the thread events above
+// its --json: {"id":..., "msg":{"type":...}} (codex-rs core protocol.rs).
+// token_count is one response's usage, flat up to rust-v0.30.0, then a
+// running total under info.total_token_usage.
+type codexOldMsg struct {
+	Type    string `json:"type"`
+	Message string `json:"message"`
+	codexUsage
+	Info *struct {
+		Total codexUsage `json:"total_token_usage"`
+	} `json:"info"`
 }
 
 type codexItem struct {
@@ -49,6 +64,8 @@ type codexError struct {
 func parseCodexJSON(stdout []byte) (cliParsed, error) {
 	var p cliParsed
 	completed, fatal := false, ""
+	var oldAnswer *string
+	var oldUsage codexUsage
 	for _, line := range bytes.Split(stdout, []byte("\n")) {
 		line = bytes.TrimSpace(line)
 		if len(line) == 0 {
@@ -57,6 +74,23 @@ func parseCodexJSON(stdout []byte) (cliParsed, error) {
 		var ev codexEvent
 		if err := json.Unmarshal(line, &ev); err != nil {
 			return cliParsed{}, err
+		}
+		if ev.Msg != nil {
+			switch ev.Msg.Type {
+			case "agent_message":
+				oldAnswer = &ev.Msg.Message
+			case "token_count":
+				if ev.Msg.Info != nil {
+					oldUsage = ev.Msg.Info.Total
+				} else {
+					oldUsage.InputTokens += ev.Msg.InputTokens
+					oldUsage.CachedInputTokens += ev.Msg.CachedInputTokens
+					oldUsage.OutputTokens += ev.Msg.OutputTokens
+				}
+			case "error":
+				fatal = ev.Msg.Message
+			}
+			continue
 		}
 		switch ev.Type {
 		case "turn.failed":
@@ -74,6 +108,15 @@ func parseCodexJSON(stdout []byte) (cliParsed, error) {
 		case "error":
 			fatal = ev.Message
 		}
+	}
+	if !completed && oldAnswer != nil {
+		return cliParsed{
+			Answer:          *oldAnswer,
+			InputTokens:     oldUsage.InputTokens,
+			CacheReadTokens: oldUsage.CachedInputTokens,
+			OutputTokens:    oldUsage.OutputTokens,
+			NoUsage:         oldUsage == codexUsage{},
+		}, nil
 	}
 	if !completed && fatal != "" {
 		return cliParsed{}, fmt.Errorf("%w: %s", errCLIFailed, fatal)
