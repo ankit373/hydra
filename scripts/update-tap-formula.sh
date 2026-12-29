@@ -84,10 +84,13 @@ if git -C "$work/tap" diff --cached --quiet; then
 fi
 git -C "$work/tap" -c user.name="hydra-release" -c user.email="release@uvansa.com" \
   commit -m "chore: hyctl ${TAG}" >/dev/null
-# git on a runner has no credential helper, so a plain push prompts for a username
-# and dies. GH_TOKEN is known to gh, not to git, so hand it over explicitly.
+# git has no credential for the tap, so a helper hands it GH_TOKEN from the
+# environment; the token never enters a URL, an argument or .git/config.
 if [ -n "${GH_TOKEN:-}" ]; then
-  git -C "$work/tap" push "https://x-access-token:${GH_TOKEN}@github.com/${TAP}.git" HEAD >/dev/null
+  # shellcheck disable=SC2016 # expanded by git's helper shell, not here
+  git -C "$work/tap" -c credential.helper= \
+    -c credential.helper='!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' \
+    push "https://github.com/${TAP}.git" HEAD >/dev/null
 else
   git -C "$work/tap" push origin HEAD >/dev/null
 fi
