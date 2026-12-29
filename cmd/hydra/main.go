@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -201,10 +202,9 @@ func cmdUpgrade() *cobra.Command {
 			"the old one. Nothing is installed if a check cannot run. This " +
 			"process keeps running on the old code; the next invocation uses " +
 			"the new one.\n\n" +
-			"Skipped for a Homebrew install: overwriting Homebrew's symlink here " +
-			"would desync it from `brew`'s own bookkeeping. Run `brew upgrade " +
-			"hyctl` there instead, the same command the update banner already " +
-			"recommends.",
+			"Skipped for a Homebrew, npm or pip install: overwriting the binary " +
+			"there would desync it from the package manager's own bookkeeping. " +
+			"It prints that manager's upgrade command instead.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runUpgrade(cmd.Context(), stdout)
 		},
@@ -219,9 +219,11 @@ var executablePath = os.Executable
 // install.sh's default directory when the running path cannot be found.
 func runUpgrade(ctx context.Context, w io.Writer) error {
 	exe, exeErr := executablePath()
-	if exeErr == nil && isHomebrewInstall(exe) {
-		fmt.Fprintln(w, dimStyle.Render("  hyctl was installed via Homebrew, run: brew upgrade hyctl"))
-		return nil
+	if exeErr == nil {
+		if manager, command := packageManager(exe); manager != "" {
+			fmt.Fprintln(w, dimStyle.Render("  hyctl was installed via "+manager+", run: "+command))
+			return nil
+		}
 	}
 	if runtime.GOOS == "windows" {
 		return errors.New("hyctl upgrade does not run on Windows, re-run install.ps1 or `npm install -g hyctl`")
@@ -233,15 +235,28 @@ func runUpgrade(ctx context.Context, w io.Writer) error {
 	return update.InstallCLI(ctx, filepath.Join(dir, "hyctl"), w)
 }
 
-// isHomebrewInstall reports whether exePath resolves into a Homebrew Cellar,
-// true for both /usr/local/Cellar and /opt/homebrew/Cellar on macOS, and
-// Linuxbrew's /home/linuxbrew/.linuxbrew/Cellar.
-func isHomebrewInstall(exePath string) bool {
+// pipBinary matches where the pip launcher caches the binary:
+// $XDG_CACHE_HOME/hyctl/<version>/hyctl (pip/hyctl/__init__.py).
+var pipBinary = regexp.MustCompile(`/hyctl/\d+\.\d+\.\d+[^/]*/hyctl(\.exe)?$`)
+
+// packageManager names the package manager that owns the binary at exePath
+// and the command that upgrades it, or "" for a standalone install. Replacing
+// a managed binary would leave the manager's recorded version behind.
+func packageManager(exePath string) (manager, command string) {
 	real, err := filepath.EvalSymlinks(exePath)
 	if err != nil {
 		real = exePath
 	}
-	return strings.Contains(real, "/Cellar/")
+	p := filepath.ToSlash(real)
+	switch {
+	case strings.Contains(p, "/Cellar/"):
+		return "Homebrew", "brew upgrade hyctl"
+	case strings.Contains(p, "/node_modules/hyctl/bin/"):
+		return "npm", "npm install -g hyctl@latest"
+	case pipBinary.MatchString(p):
+		return "pip", "pip install -U hyctl"
+	}
+	return "", ""
 }
 
 // ── tui (interactive cockpit) ───────────────────────────────────────────────────
