@@ -2856,11 +2856,14 @@ func cmdMCPRegistry() *cobra.Command {
 		Use:   "sync",
 		Short: "Pull server metadata from the official MCP registry into a local cache",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			fmt.Fprintln(stdout, "  syncing the official MCP registry, thousands of servers, this can take a minute or two...")
+			fmt.Fprintln(stdout, "  syncing the official MCP registry, about 95,000 servers over 950 pages, this takes around 25 minutes...")
 			n, err := mcpregistry.Sync(cmd.Context(), func(page, soFar int) {
 				fmt.Fprintf(stdout, "\r  page %-4d  %d servers so far...", page, soFar)
 			})
 			fmt.Fprintln(stdout)
+			if err != nil && n > 0 {
+				fmt.Fprintf(stdout, "  saved %d servers before the sync stopped; run sync again for the rest\n", n)
+			}
 			if err != nil {
 				return err
 			}
