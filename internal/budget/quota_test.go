@@ -3,6 +3,7 @@
 package budget
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -11,6 +12,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Every shape state.json is found in must read as the quotas it states.
@@ -194,5 +196,50 @@ func TestT1_NoLegacyKeyOutsideBudget(t *testing.T) {
 	}
 	if scanned < 100 {
 		t.Fatalf("scanned only %d Go files from %s; the guard would pass vacuously", scanned, root)
+	}
+}
+
+// A level hyctl first saw more than StaleAfter ago stops governing, so a stale
+// 90 cannot force emergency on every request for ever (#1326).
+func TestParseState_StaleLevelDoesNotGovern(t *testing.T) {
+	t0 := time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
+	now = func() time.Time { return t0 }
+	t.Cleanup(func() { now = time.Now })
+	state := func(pct int, ago time.Duration) []byte {
+		at := t0.Add(-ago).Format(time.RFC3339)
+		return []byte(fmt.Sprintf(`{"claude_pct":%d,"claude_pct_seen":{"pct":90,"at":%q}}`, pct, at))
+	}
+
+	if qs := ParseState(state(90, StaleAfter+time.Minute)).Quotas; len(qs) != 0 {
+		t.Errorf("stale 90 still governs: %+v", qs)
+	}
+	if qs := ParseState(state(90, time.Hour)).Quotas; len(qs) != 1 || qs[0].Mode() != ModeEmergency {
+		t.Errorf("fresh 90: %+v, want emergency", qs)
+	}
+	// jq wrote a new level after the stamp: it is fresh until a sync stamps it.
+	if qs := ParseState(state(92, StaleAfter+time.Minute)).Quotas; len(qs) != 1 {
+		t.Errorf("new level 92 under an old stamp for 90: %+v, want it to govern", qs)
+	}
+}
+
+// The stamp is set when a level is first seen and kept while it is unchanged.
+func TestMirrorLegacyHistory_StampsANewLevelOnly(t *testing.T) {
+	t0 := time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
+	clock := t0
+	now = func() time.Time { return clock }
+	t.Cleanup(func() { now = time.Now })
+	stamp := func(s map[string]any) any { return s["claude_pct_seen"].(map[string]any)["at"] }
+
+	state := map[string]any{"claude_pct": float64(85)}
+	MirrorLegacyHistory(state)
+	clock = t0.Add(time.Hour)
+	MirrorLegacyHistory(state)
+	if got := stamp(state); got != t0.Format(time.RFC3339) {
+		t.Errorf("unchanged level restamped: at = %v, want %v", got, t0.Format(time.RFC3339))
+	}
+	state["claude_pct"] = float64(88)
+	MirrorLegacyHistory(state)
+	if got := stamp(state); got != clock.Format(time.RFC3339) {
+		t.Errorf("new level kept the old stamp: at = %v", got)
 	}
 }
