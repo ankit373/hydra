@@ -13,6 +13,8 @@ import (
 // https://code.claude.com/docs/en/agent-sdk/typescript#sdkresultmessage
 type claudeResult struct {
 	Type         string                      `json:"type"`
+	Role         string                      `json:"role"`
+	CostUSD      float64                     `json:"cost_usd"`
 	Subtype      string                      `json:"subtype"`
 	IsError      bool                        `json:"is_error"`
 	Result       string                      `json:"result"`
@@ -45,6 +47,11 @@ func parseClaudeJSON(stdout []byte) (cliParsed, error) {
 	var r claudeResult
 	if err := json.Unmarshal(stdout, &r); err != nil {
 		return cliParsed{}, err
+	}
+	if r.Type == "" && r.Role == "system" {
+		// 0.2.66 to 0.2.116 print {role, cost_usd, duration_ms, duration_api_ms,
+		// result}, with no type and no token counts.
+		return cliParsed{Answer: r.Result, CostUSD: r.CostUSD, NoUsage: true}, nil
 	}
 	if r.Type != "result" {
 		return cliParsed{}, fmt.Errorf("type %q, want a result message", r.Type)

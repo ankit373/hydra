@@ -119,6 +119,7 @@ type cliParsed struct {
 	CacheWriteTokens int
 	CostUSD          float64 // 0 when the CLI reports no cost
 	Events           []AgentEvent
+	NoUsage          bool // the output has no token counts, so finish estimates them
 }
 
 // finish turns a CLI's stdout into a Response. A parser's answer and reported
@@ -129,15 +130,20 @@ func (t cliTemplate) finish(headID, prompt, stdout string) (*Response, error) {
 	if t.parse != nil {
 		p, err := t.parse([]byte(output))
 		if err == nil {
-			writeTokenSidecar(headID, "cli", "reported", p.InputTokens, p.OutputTokens)
+			answer, source := strings.TrimSpace(p.Answer), "reported"
+			if p.NoUsage {
+				p.InputTokens, p.OutputTokens, source = EstimateTokens(prompt), EstimateTokens(answer), "estimate"
+			}
+			writeTokenSidecar(headID, "cli", source, p.InputTokens, p.OutputTokens)
 			return &Response{
-				Output:           strings.TrimSpace(p.Answer),
+				Output:           answer,
 				InputTokens:      p.InputTokens,
 				OutputTokens:     p.OutputTokens,
 				CacheReadTokens:  p.CacheReadTokens,
 				CacheWriteTokens: p.CacheWriteTokens,
 				CostUSD:          p.CostUSD,
 				AgentEvents:      p.Events,
+				TokensEstimated:  p.NoUsage,
 			}, nil
 		}
 		if errors.Is(err, errCLIFailed) {

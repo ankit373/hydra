@@ -108,3 +108,39 @@ func TestCLIFinish_CodexEventsReachResponse(t *testing.T) {
 		t.Errorf("first event = %+v, want the command", e)
 	}
 }
+
+// Codex rust-v0.8.0 to v0.42 print the older {"id","msg"} stream under --json
+// (#2217): token_count is flat per response up to v0.30, then a running total.
+func TestCodexJSON_OldStreamGivesTheAnswer(t *testing.T) {
+	for _, name := range []string{"codex-exec-json-v0.30.jsonl", "codex-exec-json-v0.42.jsonl"} {
+		t.Run(name, func(t *testing.T) {
+			resp, err := cliTemplates["openai"].finish("codex", "summarise the notes", string(codexFixture(t, name)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.Output != "The notes cover the launch date, the budget and two open risks." {
+				t.Errorf("Output = %q, want the last agent message", resp.Output)
+			}
+			if resp.TokensEstimated || resp.InputTokens != 2700 || resp.CacheReadTokens != 1900 || resp.OutputTokens != 100 {
+				t.Errorf("tokens = %d in / %d cached / %d out (estimated=%v), want 2700/1900/100 reported",
+					resp.InputTokens, resp.CacheReadTokens, resp.OutputTokens, resp.TokensEstimated)
+			}
+		})
+	}
+}
+
+func TestCodexJSON_OldStreamErrorsAndMissingUsage(t *testing.T) {
+	failed := `{"prompt":"p"}` + "\n" + `{"id":"0","msg":{"type":"error","message":"stream disconnected"}}`
+	if _, err := parseCodexJSON([]byte(failed)); !errors.Is(err, errCLIFailed) {
+		t.Errorf("err = %v, want errCLIFailed", err)
+	}
+
+	noUsage := `{"prompt":"p"}` + "\n" + `{"id":"0","msg":{"type":"agent_message","message":"done"}}`
+	resp, err := cliTemplates["openai"].finish("codex", "p", noUsage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Output != "done" || !resp.TokensEstimated {
+		t.Errorf("Output %q estimated=%v, want the answer with estimated tokens", resp.Output, resp.TokensEstimated)
+	}
+}
