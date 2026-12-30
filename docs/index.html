@@ -566,7 +566,7 @@ table.cmp.checks code{font-family:var(--hy-font-family-mono);font-size:.94em;}
     <article class="card use">
       <div class="ut">summarise</div>
       <h3>A report in three bullets</h3>
-      <pre><code translate="no">hyctl dispatch --kind summary --enum SIMPLE --check ground "$(cat prompt.txt)"</code></pre>
+      <pre><code translate="no">hyctl dispatch --kind summary --enum SIMPLE --check ground --source-file report.txt "summarise this report in three bullets"</code></pre>
       <dl>
         <dt>model</dt><dd>Gemini 3.8 Flash (Medium)</dd>
         <dt>check</dt><dd>all 6 claims it checked appear in the source: <b>grounded</b></dd>

@@ -25,7 +25,7 @@ func TestDispatch_SourceOnlyNeedsAFence(t *testing.T) {
 	f := supportHeads(t, "Refunds are given within 30 days.", "Refunds are given within 30 days.")
 	_, _, err := run(t, "dispatch", "--no-stream", "--kind", "writing.support", "--source-only",
 		"how long do I have to ask for a refund?")
-	if err == nil || !strings.Contains(err.Error(), "--source-only needs the documents fenced") {
+	if err == nil || !strings.Contains(err.Error(), "--source-file <file>") {
 		t.Fatalf("err = %v, want a prompt with no fence refused", err)
 	}
 	if f.called("a")+f.called("b") != 0 {
