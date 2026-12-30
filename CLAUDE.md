@@ -1409,6 +1409,10 @@ each at their own rate. A cache rate nobody published is nil, and those tokens p
 rate, never at a guessed discount. `CostForModel` is the no-cache case of it. `dispatch.CallCost`
 prices every finished call from its response usage through it, and a swarm attempt through the same
 function (`Dispatcher.PriceCall`), so the two cannot disagree.
+`dispatch.SwitchCost` prices leaving a warm cache mid-run: the run's newest call (`CallRef`, kept in
+memory per run where the cost row is written) priced at the candidate's input rate less its cache
+read rate, through `CallCost`. Zero with no earlier call, on the same model, or past `cacheLifetime`
+(5 minutes). Nothing routes on it yet (#1576).
 
 ### Swarm dispatch
 ```

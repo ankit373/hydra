@@ -469,6 +469,9 @@ type Dispatcher struct {
 	// Nil when the catalogue will not load, which leaves every flag unknown.
 	caps *capabilities.DB
 
+	// last is each run's newest call, for SwitchCost.
+	last lastCalls
+
 	// rng draws exploration; nil is the global source, which is today's.
 	rng *exploreRand
 
@@ -2370,6 +2373,8 @@ func (d *Dispatcher) logDispatch(r *Result, prompt string, opts Options, first f
 			costEntry["domain"] = dom
 		}
 		_ = appendJSONL(filepath.Join(logDir, "cost.jsonl"), costEntry)
+		d.last.record(runID, CallRef{Model: cacheModel(r.Head), InputTokens: r.Response.InputTokens,
+			CacheReadTokens: r.Response.CacheReadTokens, At: time.Now()})
 	}
 
 	return nil
