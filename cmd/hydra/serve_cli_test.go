@@ -86,9 +86,11 @@ func TestFlattenConversation_CarriesEveryTurnPastThePolicyGate(t *testing.T) {
 		{Role: "system", Content: "you review code"},
 		{Role: "user", Content: "review this"},
 		{Role: "assistant", Content: ""},
+		{Role: "assistant", ToolCalls: []executor.ToolCall{{Function: executor.ToolCallFunction{
+			Name: "mail", Arguments: `{"to":"sam.lee@example.com"}`}}}},
 		{Role: "tool", Content: "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI"},
 	})
-	for _, want := range []string{"you review code", "review this", "wJalrXUtnFEMI"} {
+	for _, want := range []string{"you review code", "review this", "sam.lee@example.com", "wJalrXUtnFEMI"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("%q never reached the prompt the policy gate reads:\n%s", want, got)
 		}

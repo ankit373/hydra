@@ -182,10 +182,11 @@ func (c *compactor) pays(before, after float64, warm bool, quiet time.Duration, 
 func coveredPrefix(msgs []executor.Message, cover idle.Covers) (int, []idle.Turn) {
 	var turns []idle.Turn
 	for i, m := range msgs {
-		if m.Content == "" {
+		text := turnText(m)
+		if text == "" {
 			continue
 		}
-		turns = append(turns, idle.Turn{Role: m.Role, Text: m.Content})
+		turns = append(turns, idle.Turn{Role: m.Role, Text: text})
 		if len(turns) == cover.To {
 			return i + 1, turns
 		}

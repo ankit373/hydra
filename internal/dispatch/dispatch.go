@@ -842,6 +842,9 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 		texts := []string{prompt, opts.System}
 		for _, m := range opts.Messages {
 			texts = append(texts, m.Content)
+			for _, c := range m.ToolCalls {
+				texts = append(texts, c.Function.Arguments)
+			}
 		}
 		var err error
 		if namePass, err = d.namePass(ctx, texts, vault); err != nil {
