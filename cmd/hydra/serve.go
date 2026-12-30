@@ -578,7 +578,7 @@ func cmdServe() *cobra.Command {
 				compact: newCompactor(cfg.Idle.Swap),
 			}
 			printServeBanner(stdout, ln.Addr().String(), defaultRouting(enum, objective), token != "", localOnly, d.Heads(), decider.unlisted)
-			return serve.Serve(ctx, ln, serve.Handler(r, decider, r, token),
+			return serve.Serve(ctx, ln, serve.Handler(r, decider, r, token), token,
 				serve.AllowHost(addr), serve.AllowOrigins(origins...), serve.Limit(maxInFlight, rate))
 		},
 	}
