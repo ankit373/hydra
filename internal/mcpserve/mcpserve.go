@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/ankit373/hydra/internal/checks"
+	"github.com/ankit373/hydra/internal/evalset"
 )
 
 // ToolName is the one tool this server offers.
@@ -35,11 +36,17 @@ const (
 
 const metaPrefix = "io.modelcontextprotocol/"
 
-// Call is one hydra_check's arguments.
+// Call is one hydra_check's arguments. Model and Kind are optional; with both,
+// the verdict is filed for that model in this client's harness.
 type Call struct {
 	Check  string `json:"check"`
 	Answer string `json:"answer"`
 	Source string `json:"source,omitempty"`
+	Model  string `json:"model,omitempty"`
+	Kind   string `json:"kind,omitempty"`
+
+	// Harness is the client's name from initialize, cleaned; set by the server.
+	Harness string `json:"-"`
 }
 
 // CheckFunc runs one check. An error is the caller's mistake, shown as a tool error.
@@ -50,7 +57,8 @@ type Server struct {
 	Check   CheckFunc
 	Version string // hydra's version, sent as serverInfo
 
-	legacy string // the negotiated legacy revision once initialize arrives
+	legacy  string // the negotiated legacy revision once initialize arrives
+	harness string // the client's clientInfo.name from initialize, cleaned
 }
 
 type message struct {
@@ -77,6 +85,7 @@ type response struct {
 type params struct {
 	Meta            map[string]json.RawMessage `json:"_meta"`
 	ProtocolVersion string                     `json:"protocolVersion"` // initialize only
+	ClientInfo      implementation             `json:"clientInfo"`      // initialize only
 	Name            string                     `json:"name"`
 	Arguments       json.RawMessage            `json:"arguments"`
 }
@@ -153,6 +162,7 @@ func (s *Server) initialize(id json.RawMessage, p params) response {
 		v = p.ProtocolVersion
 	}
 	s.legacy = v
+	s.harness = evalset.CleanHarness(p.ClientInfo.Name)
 	return s.result(id, map[string]any{"protocolVersion": v, "capabilities": capabilities(),
 		"serverInfo": s.info(), "instructions": instructions})
 }
@@ -181,6 +191,10 @@ func (s *Server) call(ctx context.Context, raw json.RawMessage) map[string]any {
 	}
 	if !checks.AnswerOnly(c.Check) {
 		return toolError(fmt.Sprintf("unknown check %q, want one of %s", c.Check, strings.Join(checks.AnswerSpecs, ", ")))
+	}
+	c.Harness = s.harness
+	if c.Harness == "" {
+		c.Harness = evalset.HarnessUnknown
 	}
 	v, err := s.Check(ctx, c)
 	if err != nil {
@@ -244,13 +258,17 @@ func tool() map[string]any {
 		"title": "Check an answer with hydra",
 		"description": "Check an answer before you say it is done. check is one of: ground (every number, date, " +
 			"name and quote in the answer must appear in source), match:pattern=<re> or sum:.... " +
-			"Checks that read a file, fetch a URL or run a command are refused. checked=false means the check could not run, never a pass.",
+			"Checks that read a file, fetch a URL or run a command are refused. checked=false means the check could not run, never a pass. " +
+			"Give model (who wrote the answer) and kind (the kind of work) to have the verdict recorded for that model; " +
+			"without both, the verdict is returned and nothing is recorded.",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"check":  str("the named check, for example ground or match:pattern=^(bug|feature)$"),
 				"answer": str("the text to check"),
 				"source": str("what the answer must be grounded in, for ground"),
+				"model":  str("the model that wrote the answer, for example anthropic/claude-sonnet-4.5; needed to record the verdict"),
+				"kind":   str("the kind of work, for example code or writing; needed to record the verdict"),
 			},
 			"required":             []string{"check", "answer"},
 			"additionalProperties": false,
