@@ -298,11 +298,11 @@ func (m InstallModel) View() tea.View {
 
 func (m InstallModel) frame() string {
 	var b strings.Builder
-	b.WriteString(sTitle.Render("  Hydra, No AI models found") + "\n\n")
+	b.WriteString(sTitle.Render("  Hydra, no AI model can run yet") + "\n\n")
 
 	switch m.step {
 	case installStepPick:
-		b.WriteString(warnStyle.Render("  Nothing detected on this machine.") + "\n")
+		b.WriteString(warnStyle.Render("  Nothing on this machine can run a model yet.") + "\n")
 		b.WriteString(styleLines(sDim, "  Hydra needs at least one model to work. What would you like to install?\n\n"))
 		for i, opt := range m.options {
 			tag := ""

@@ -795,7 +795,7 @@ models = ["anthropic/claude-sonnet-4.5", "google/gemini-2.5-pro"]</pre><p><span 
     <!-- ══ INIT ══ -->
     <section class="doc" id="init">
       <h2><span class="cmd">hyctl init</span> <span class="tagline">first-run wizard</span></h2>
-      <p class="sum">Scans your machine, ranks every model, and walks you through picking your <b>main model</b> (the orchestrator), a local model calibrated to your real free RAM, and whether you handle sensitive data. Writes <span class="fx">~/.hydra/config.toml</span>.</p>
+      <p class="sum">Scans your machine, ranks the models that can run on it, and walks you through picking your <b>main model</b> (the orchestrator), a local model calibrated to your real free RAM, and whether you handle sensitive data. Writes <span class="fx">~/.hydra/config.toml</span>. When no model can run yet, it says why and opens the install guide instead.</p>
       <div class="sub"><div class="lbl">Usage</div><pre translate="no">hyctl init</pre></div>
     </section>
 
