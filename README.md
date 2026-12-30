@@ -171,7 +171,7 @@ Every command: [command reference](https://hydra.uvansa.com/docs.html#commands).
 
 ## The main ideas
 
-**Routing.** Hydra finds your models in about two seconds and sends each request to the lowest-cost one measured good enough at that kind of work, with stronger models behind it as the fallback chain. `--enum` or `--tier` pins a level, and `--dry-run` shows the chain. [Discovery](https://hydra.uvansa.com/docs.html#probe) · [routing levels](https://hydra.uvansa.com/docs.html#tiers) · [dispatch](https://hydra.uvansa.com/docs.html#dispatch) · [swarm](https://hydra.uvansa.com/docs.html#swarm)
+**Routing.** Hydra finds your models in about two seconds and sends each request to the lowest-cost one measured good enough at that kind of work, with stronger models behind it as the fallback chain. Cost counts each model's own cache hits over the last 14 days, so a model that reads most of its prompt from cache ranks cheaper. `--enum` or `--tier` pins a level, and `--dry-run` shows the chain. [Discovery](https://hydra.uvansa.com/docs.html#probe) · [routing levels](https://hydra.uvansa.com/docs.html#tiers) · [dispatch](https://hydra.uvansa.com/docs.html#dispatch) · [swarm](https://hydra.uvansa.com/docs.html#swarm)
 
 **Checking and trust.** `--check` judges one answer. `--confidence 0.95` asks models one at a time and stops once the answer is that likely to be right, using a record of how often each model and check has been right before. [Confidence](https://hydra.uvansa.com/docs.html#confidence) · [calibration](https://hydra.uvansa.com/docs.html#trust) · [the math](https://hydra.uvansa.com/first-principles.html)
 

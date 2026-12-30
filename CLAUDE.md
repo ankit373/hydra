@@ -20,7 +20,7 @@ verification oracles (`internal/oracle`), graph-aware routing for code (`interna
 handoffs between agents (`internal/handoff`), a context-entropy governor (`internal/entropy`) and a local MCP
 accountability ledger (`internal/ledger`), all shipped, not roadmap. Not yet shipped: the RFC's
 `quality`/`balanced`/`cost` objective; today an unpinned request goes to the lowest-cost model
-measured competent at the task type. See the package map below, and the private planning docs
+measured competent at the task type, priced with that model's own cache hits over 14 days. See the package map below, and the private planning docs
 (`ROADMAP_TRUST_CONTROL_PLANE.md`, `HYDRA_MANIFESTO.md`, `SPEC_TRUST_V1.md`) for the theory.
 
 **User-facing vocabulary (site, README, `docs/llms.txt`, desktop app, CLI help).** Use RFC 0001 §4,
