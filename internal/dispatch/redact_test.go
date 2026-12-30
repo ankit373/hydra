@@ -4,10 +4,17 @@ package dispatch
 
 import (
 	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/ankit373/hydra/internal/executor"
 	"github.com/ankit373/hydra/internal/policy"
+	"github.com/ankit373/hydra/internal/provider"
 	"github.com/ankit373/hydra/internal/testutil"
 )
 
@@ -160,5 +167,82 @@ func TestDispatch_NoLocalHeadAddsNote(t *testing.T) {
 	}
 	if res.Head.ID != "away" || !strings.Contains(res.RedactionMiss, "<<EMAIL_7>>") {
 		t.Errorf("answered by %q with miss %q, want the hosted answer and a note", res.Head.ID, res.RedactionMiss)
+	}
+}
+
+// bodyHead answers "done" and keeps the last request body it was sent.
+func bodyHead(t *testing.T, id string) (provider.Head, func() string) {
+	t.Helper()
+	var body atomic.Value
+	body.Store("")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		body.Store(string(raw))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"done"}}]}`)
+	}))
+	t.Cleanup(srv.Close)
+	return provider.Head{ID: id, Name: id, Provider: "openai", Source: "env", Endpoint: srv.URL, AuthReady: true, CapScore: 90},
+		func() string { return body.Load().(string) }
+}
+
+func toolTurns(args string) []executor.Message {
+	return []executor.Message{
+		{Role: "user", Content: "send the refund note"},
+		{Role: "assistant", ToolCalls: []executor.ToolCall{{ID: "c1", Type: "function",
+			Function: executor.ToolCallFunction{Name: "send", Arguments: args}}}},
+		{Role: "tool", ToolCallID: "c1", Content: "sent"},
+	}
+}
+
+// A client sends a tool call back on its next turn with the real values in it.
+func TestDispatch_RedactCoversToolCallArguments(t *testing.T) {
+	testutil.NewSandbox(t)
+	for name, tc := range map[string]struct{ args, secret, want string }{
+		"email":         {`{"to":"` + redactEmail + `"}`, redactEmail, `{"to":"<<EMAIL_1>>"}`},
+		"escaped":       {`{"to":"sam.lee\u0040example.com"}`, `sam.lee`, `{"to":"<<EMAIL_1>>"}`},
+		"nested":        {`{"cc":[{"addr":"` + redactEmail + `"}],"n":3}`, redactEmail, `{"cc":[{"addr":"<<EMAIL_1>>"}],"n":3}`},
+		"secret key":    {`{"password":"correct-horse9"}`, "correct-horse9", `{"password":"<<CREDENTIALS_1>>"}`},
+		"card number":   {`{"card":4111111111111111}`, "4111111111111111", `{"card":"<<CREDIT_CARD_1>>"}`},
+		"nothing in it": {`{"id":12345678901234567890}`, redactEmail, `{"id":12345678901234567890}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			away, body := bodyHead(t, "away")
+			msgs := toolTurns(tc.args)
+			if _, err := liveDispatcher(away).Dispatch(context.Background(), "send the refund note",
+				Options{Redact: true, Messages: msgs}); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(body(), tc.secret) {
+				t.Errorf("the hosted head was sent the value: %s", body())
+			}
+			var sent struct{ Messages []executor.Message }
+			if err := json.Unmarshal([]byte(body()), &sent); err != nil {
+				t.Fatal(err)
+			}
+			if got := sent.Messages[1].ToolCalls[0].Function.Arguments; got != tc.want {
+				t.Errorf("arguments sent = %s, want %s", got, tc.want)
+			}
+			if msgs[1].ToolCalls[0].Function.Arguments != tc.args {
+				t.Error("the caller's own messages were changed; a local fallback would get placeholders")
+			}
+		})
+	}
+}
+
+// A restored value with a quote in it stays inside its JSON string.
+func TestRestoreResponse_KeepsArgumentsParseable(t *testing.T) {
+	v := policy.NewVault()
+	const line = `password: "correct-horse9"`
+	policy.RedactReversible(line, v)
+	resp := &executor.Response{ToolCalls: []executor.ToolCall{{
+		Function: executor.ToolCallFunction{Name: "note", Arguments: `{"text": "<<CREDENTIALS_1>>"}`}}}}
+	restoreResponse(resp, v)
+	var args struct{ Text string }
+	if err := json.Unmarshal([]byte(resp.ToolCalls[0].Function.Arguments), &args); err != nil {
+		t.Fatalf("restored arguments do not parse: %v in %s", err, resp.ToolCalls[0].Function.Arguments)
+	}
+	if args.Text != line {
+		t.Errorf("restored %q, want %q", args.Text, line)
 	}
 }

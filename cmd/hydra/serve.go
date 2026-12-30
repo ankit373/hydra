@@ -421,7 +421,8 @@ func routeToDispatch(rt serve.Route, defaultEnum string) (tier, enum, head strin
 func flattenConversation(msgs []executor.Message) string {
 	var b strings.Builder
 	for _, m := range msgs {
-		if m.Content == "" {
+		text := turnText(m)
+		if text == "" {
 			continue
 		}
 		if b.Len() > 0 {
@@ -431,9 +432,22 @@ func flattenConversation(msgs []executor.Message) string {
 			b.WriteString(m.Role)
 			b.WriteString(":\n")
 		}
-		b.WriteString(m.Content)
+		b.WriteString(text)
 	}
 	return b.String()
+}
+
+// turnText is what one turn says: its text, then each tool call it made. The
+// arguments are JSON, so their newlines are escaped and cannot fake a turn.
+func turnText(m executor.Message) string {
+	lines := make([]string, 0, len(m.ToolCalls)+1)
+	if m.Content != "" {
+		lines = append(lines, m.Content)
+	}
+	for _, c := range m.ToolCalls {
+		lines = append(lines, "tool call "+c.Function.Name+" "+c.Function.Arguments)
+	}
+	return strings.Join(lines, "\n")
 }
 
 func cmdServe() *cobra.Command {
