@@ -159,7 +159,7 @@ func (e *HTTPExecutor) streamOpenAILike(ctx context.Context, req Request, onDelt
 	answer.Truncated = sink.truncated()
 	answer.TTFT = sink.firstTokenAt()
 	answer.ToolCalls = tools.done()
-	answer.FinishReason = finish
+	answer.stopped(finish)
 	// The buffered path's recovery, on the streamed half it missed (#1147, #1223).
 	if len(answer.ToolCalls) == 0 && recovered != nil {
 		answer.ToolCalls, answer.ToolCallsRecovered = recovered, true
