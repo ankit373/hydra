@@ -85,6 +85,9 @@ type deltaSink struct {
 	// that only asks for tools carries no content at all, and an emptiness
 	// check on text alone reads that complete reply as a stream that failed.
 	structured bool
+	// done records the dialect's own end of answer. A connection that closes
+	// without one was cut, however whole the text looks.
+	done bool
 }
 
 // newDeltaSink starts measuring from started, which must be when the request
@@ -145,6 +148,20 @@ func (s *deltaSink) noteStructured() {
 	defer s.mu.Unlock()
 	s.structured = true
 	s.markFirst()
+}
+
+// markDone records that the head said its answer ended.
+func (s *deltaSink) markDone() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.done = true
+}
+
+// finished reports whether the head said so.
+func (s *deltaSink) finished() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.done
 }
 
 // empty reports that nothing arrived at all, text or otherwise.
