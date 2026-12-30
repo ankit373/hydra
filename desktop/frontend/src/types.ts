@@ -482,7 +482,7 @@ export interface SecurityReport {
   evidence: EvidenceQuality
   /** Whether the ledger spans more than one configuration. */
   drift: ConfigDrift
-  /** CLI head binaries and whether any changed since last seen. */
+  /** CLI head binaries and whether any changed since it was accepted. */
   supplyChain: SupplyChain
   /** Reach of what agents actually edited, per the code graph. */
   blast: BlastReport
@@ -620,6 +620,10 @@ export interface Exposure {
   /** False when the head was not discovered, so `remote` is an assumption
    *  rather than an observation. */
   known: boolean
+  /** Stopped, so nothing went anywhere. */
+  refused?: boolean
+  /** A person was asked; the ledger does not say what followed. */
+  held?: boolean
 }
 
 /** One security control and whether it can actually fire. */

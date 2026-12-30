@@ -383,9 +383,9 @@ func (m Cockpit) auditGuardrails() string {
 			case confirmed > 0:
 				tail = ckExpS.Render(fmt.Sprintf(" · %d REACHED REMOTE", confirmed))
 			case unknown > 0:
-				tail = ckMidS.Render(fmt.Sprintf(" · %d unidentified", unknown))
+				tail = ckMidS.Render(fmt.Sprintf(" · %d unconfirmed", unknown))
 			default:
-				tail = ckDimS.Render(" · all stayed local")
+				tail = ckDimS.Render(" · none left")
 			}
 		}
 		b.WriteString(" " + ckDimS.Render(ckCell("pii → local-only", 19)) +

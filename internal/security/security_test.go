@@ -86,8 +86,8 @@ func TestBuild_CorruptedTrustLogReportsGapNotConfigured(t *testing.T) {
 	// and this test is about Misinformation whatever slot it occupies (#748).
 	for _, c := range r.Coverage.Categories {
 		if c.Name == "Misinformation" {
-			if c.Status != Gap {
-				t.Errorf("Misinformation (%s) status = %q after a corrupted trust.jsonl, want Gap, Build is trusting partial/truncated data", c.ID, c.Status)
+			if c.Status != NotEvaluated {
+				t.Errorf("Misinformation (%s) status = %q after a corrupted trust.jsonl, want not evaluated, Build is trusting partial/truncated data", c.ID, c.Status)
 			}
 			return
 		}
@@ -190,10 +190,14 @@ func TestBuild_ActionsListsGapsAndRiskyHeads(t *testing.T) {
 		t.Fatal(err)
 	}
 	joined := actionsText(r.Actions)
-	for _, want := range []string{"LLM03", "LLM07", "sketchy"} {
+	for _, want := range []string{"LLM03", "sketchy"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("Actions missing %q:\n%s", want, joined)
 		}
+	}
+	// Nobody has used the ensemble, and that is not work to do.
+	if strings.Contains(joined, "LLM07") {
+		t.Errorf("Actions lists a feature nobody used:\n%s", joined)
 	}
 	// A head with only one denial is below the threshold and must not appear.
 	if err := ledger.Record(ledger.DefaultPath(), ledger.Event{Agent: "a", Tool: "barely-risky", Decision: ledger.Deny}); err != nil {
@@ -265,17 +269,16 @@ func TestBuildActions_SortedMostUrgentFirst(t *testing.T) {
 	}
 }
 
-// Build must persist a score-history entry every call, so the second call in
-// the same test sees a trend against the first.
-func TestBuild_PersistsScoreHistoryAcrossCalls(t *testing.T) {
+// Record saves the score a later Build shows a trend against; Build itself never does.
+func TestRecord_SavesTheScoreATrendNeeds(t *testing.T) {
 	testutil.NewSandbox(t)
 
-	first, err := Build(nil)
+	_, first, err := Record(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if first.Trend.Available {
-		t.Error("first-ever Build() call reported a trend, want none")
+		t.Error("the first record reported a trend, want none")
 	}
 
 	second, err := Build(nil)
@@ -283,24 +286,24 @@ func TestBuild_PersistsScoreHistoryAcrossCalls(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !second.Trend.Available {
-		t.Fatal("second Build() call reported no trend, the first call's history was not persisted")
+		t.Fatal("Build after a Record reported no trend, the score was not saved")
 	}
 	if second.Trend.FirstPct != first.Coverage.PercentCovered {
 		t.Errorf("Trend.FirstPct = %v, want %v (the first call's own coverage)", second.Trend.FirstPct, first.Coverage.PercentCovered)
 	}
 }
 
-// History is the raw series a chart draws from, it must always end with the
-// run that just computed it, and grow by exactly one point per Build call.
+// History is the raw series a chart draws from: what was recorded, then the
+// run that just computed it.
 func TestBuild_HistoryEndsWithTheCurrentRun(t *testing.T) {
 	testutil.NewSandbox(t)
 
-	first, err := Build(nil)
+	_, first, err := Record(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(first.History) != 1 {
-		t.Fatalf("first Build(): History = %+v, want exactly 1 point", first.History)
+		t.Fatalf("first Record(): History = %+v, want exactly 1 point", first.History)
 	}
 	if first.History[0].PercentCovered != first.Coverage.PercentCovered {
 		t.Errorf("History's only point = %v, want it to match this run's own coverage %v",
@@ -312,7 +315,7 @@ func TestBuild_HistoryEndsWithTheCurrentRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(second.History) != 2 {
-		t.Fatalf("second Build(): History = %+v, want 2 points (the first run's, plus this one)", second.History)
+		t.Fatalf("Build(): History = %+v, want 2 points (the first run's, plus this one)", second.History)
 	}
 	if second.History[len(second.History)-1].PercentCovered != second.Coverage.PercentCovered {
 		t.Error("History's last point must be the current run's own coverage, not a stale persisted one")

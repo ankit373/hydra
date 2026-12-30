@@ -166,7 +166,8 @@ type Action struct {
 // Build assembles the report from the ledger, the loaded access policy, and
 // heads is the currently-discovered head list (e.g. probe.Run's result),
 // passed in rather than probed here, so this package stays free of any
-// network/subprocess dependency and is testable on plain data.
+// network/subprocess dependency and is testable on plain data. It writes
+// nothing, so a view may call it as often as it likes; Record is what saves.
 func Build(heads []provider.Head) (*Report, error) { return BuildWith(heads, nil) }
 
 // BuildWith is Build with the result of a local-server scan, which is network
@@ -243,18 +244,15 @@ func BuildWith(heads []provider.Head, servers []LocalServer) (*Report, error) {
 	}
 	r.RiskHistory = ledger.ByDayRisk(events)
 
-	r.Coverage = computeCoverage(pol, r.SupplyChain, runs, costCeilingDenials)
+	r.Coverage = computeCoverage(pol, r.SupplyChain, runs, costCeilingDenials, r.HasData)
 	r.Agentic = computeAgentic(pol, r.SupplyChain, chainRes)
 
-	historyPath := DefaultScoreHistoryPath()
-	prior := loadScoreHistory(historyPath)
+	prior := loadScoreHistory(DefaultScoreHistoryPath())
 	r.Trend = buildTrend(prior, r.Coverage)
 
 	now := time.Now().UTC()
-	r.Coverage.Categories = annotateGapAge(r.Coverage.Categories, prior, now)
+	r.Coverage.Categories = clockFromFirstUse(annotateGapAge(r.Coverage.Categories, prior, now), events, now)
 	r.History = append(toHistoryPoints(prior), HistoryPoint{TS: now.Format(time.RFC3339), PercentCovered: r.Coverage.PercentCovered})
-
-	appendScoreHistory(historyPath, r.Coverage)
 
 	r.Register = BuildRegister(r, now)
 	r.Posture = AssessPosture(r, chainRes)
@@ -359,8 +357,8 @@ func buildActions(cov Coverage, byHead []ledger.HeadRisk, exps []Exposure, audit
 		if b.Changed {
 			out = append(out, Action{
 				ID: "binary-" + b.HeadID, Kind: "supply-chain",
-				Title:    fmt.Sprintf("%s binary changed since it was last seen", b.HeadID),
-				Detail:   fmt.Sprintf("%s, an upgrade and a swap look identical here, so confirm which it was", b.Path),
+				Title:    fmt.Sprintf("%s binary changed since it was accepted", b.HeadID),
+				Detail:   fmt.Sprintf("%s, an upgrade and a swap look identical here. If it was an upgrade: %s", b.Path, acceptCommand(b.HeadID)),
 				Priority: PriorityNow,
 			})
 		}
@@ -559,7 +557,19 @@ func exposureCheck(exps []Exposure) Check {
 		return Check{Name: name, Status: "none detected",
 			Detail: "no ledger-recorded access has been classified as sensitive on this machine"}
 	}
-	remote, confirmed := RemoteCount(exps), ConfirmedRemote(exps)
+	remote, confirmed, refused, held := RemoteCount(exps), ConfirmedRemote(exps), 0, 0
+	for _, e := range exps {
+		switch {
+		case e.Refused:
+			refused++
+		case e.Held && e.Remote:
+			held++
+		}
+	}
+	if remote == 0 && refused > 0 {
+		return Check{Name: name, Status: fmt.Sprintf("%d detected, %d refused, none left", len(exps), refused),
+			Detail: "every sensitive access was refused or stayed on a local-only head, the control worked"}
+	}
 	if remote == 0 {
 		return Check{Name: name, Status: fmt.Sprintf("%d detected, all local", len(exps)),
 			Detail: "every sensitive access stayed on a local-only head, the control worked"}
@@ -570,8 +580,14 @@ func exposureCheck(exps []Exposure) Check {
 	// a confirmed leak.
 	assumed := remote - confirmed
 	status := fmt.Sprintf("%d detected, %d to a remote head", len(exps), confirmed)
-	if assumed > 0 {
-		status = fmt.Sprintf("%d detected, %d to a remote head, %d unidentified", len(exps), confirmed, assumed)
+	if n := assumed - held; n > 0 {
+		status += fmt.Sprintf(", %d unidentified", n)
+	}
+	if held > 0 {
+		status += fmt.Sprintf(", %d asked", held)
+	}
+	if refused > 0 {
+		status += fmt.Sprintf(", %d refused", refused)
 	}
 
 	// Only assert a leak when one was actually observed. With no confirmed
@@ -581,12 +597,12 @@ func exposureCheck(exps []Exposure) Check {
 	var detail string
 	switch {
 	case confirmed > 0 && assumed > 0:
-		detail = fmt.Sprintf("%s, and %d more to a head not currently discoverable", exposureSummary(exps), assumed)
+		detail = fmt.Sprintf("%s, and %d more that cannot be confirmed", exposureSummary(exps), assumed)
 	case confirmed > 0:
 		detail = fmt.Sprintf("%s, sensitive data reached a head that leaves this machine", exposureSummary(exps))
 	default:
-		detail = fmt.Sprintf("%d access(es) went to a head that is not currently discoverable, so it cannot be "+
-			"confirmed local, run `hyctl probe` with those heads available to resolve this", assumed)
+		detail = fmt.Sprintf("%d access(es) cannot be confirmed: the head is not currently discoverable (run "+
+			"`hyctl probe` with it available), or a person was asked and the ledger does not say what followed", assumed)
 	}
 	return Check{Name: name, Status: status, Detail: detail}
 }
@@ -597,7 +613,7 @@ func exposureSummary(exps []Exposure) string {
 	heads := map[string]bool{}
 	types := map[string]bool{}
 	for _, e := range exps {
-		if !e.Remote || !e.Known {
+		if !e.confirmed() {
 			continue // summarise only confirmed destinations
 		}
 		if e.Head != "" {

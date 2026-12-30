@@ -3,6 +3,7 @@
 package security
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/ankit373/hydra/internal/ledger"
@@ -81,5 +82,61 @@ func TestExposures_CarriesPIITypes(t *testing.T) {
 	exps := Exposures(events, nil)
 	if len(exps) != 1 || len(exps[0].PIITypes) != 2 || exps[0].PIITypes[0] != "github token" {
 		t.Errorf("PIITypes = %+v, want them carried through verbatim", exps)
+	}
+}
+
+func recorded(tool, sensitivity string, d ledger.Decision, pii bool) ledger.Event {
+	e := ledger.Event{Agent: dispatchAgent, Tool: tool, Action: ledger.Exec, Decision: d,
+		Provenance: &ledger.EventProvenance{Sensitivity: sensitivity, Sink: "remote"}}
+	if pii {
+		e.Classification, e.PIITypes = "pii", []string{"email"}
+	}
+	return e
+}
+
+func TestExposures_RefusedIsNeverExposed(t *testing.T) {
+	heads := []provider.Head{{ID: "gpt-4o"}, {ID: "claude"}}
+	egressDeny := ledger.Event{Agent: dispatchAgent, Tool: "gpt-4o", Action: ledger.Exec, Decision: ledger.Deny,
+		Reason: "secret content cannot leave this machine (path:**/.env*)"}
+	costDeny := ledger.Event{Agent: dispatchAgent, Tool: "gpt-4o", Decision: ledger.Deny, Reason: "exceeds cost ceiling: estimated $1.00 > limit $0.50"}
+	declined := ledger.Event{Agent: dispatchAgent, Tool: "gpt-4o", Action: ledger.Exec, Decision: ledger.Deny, Reason: "declined by user: no"}
+	sent := recorded("gpt-4o", "public", ledger.Allow, true)
+	secret := recorded("gpt-4o", "secret", ledger.Allow, true)
+	for _, tc := range []struct {
+		name                       string
+		events                     []ledger.Event
+		confirmed, remote, refused int
+	}{
+		{"denied by policy", []ledger.Event{{Agent: "a", Tool: "gpt-4o", Classification: "pii", Decision: ledger.Deny}}, 0, 0, 1},
+		{"allowed, then stopped at egress", []ledger.Event{secret, egressDeny}, 0, 0, 1},
+		{"allowed, then over the cost ceiling", []ledger.Event{sent, costDeny}, 0, 0, 1},
+		{"sent", []ledger.Event{sent}, 1, 1, 0},
+		{"sent, then a later request is stopped", []ledger.Event{sent, recorded("gpt-4o", "secret", ledger.Allow, false), egressDeny}, 1, 1, 0},
+		{"sent, then a later request is denied by policy", []ledger.Event{sent, recorded("gpt-4o", "public", ledger.Deny, false)}, 1, 1, 0},
+		{"sent, then a stray egress denial", []ledger.Event{sent, egressDeny}, 1, 1, 0},
+		{"sent, then a question about another request is declined", []ledger.Event{sent, declined}, 1, 1, 0},
+		{"stopped at another head", []ledger.Event{recorded("claude", "public", ledger.Allow, true), costDeny}, 1, 1, 0},
+		{"a person was asked", []ledger.Event{recorded("gpt-4o", "public", ledger.Ask, true)}, 0, 1, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			exps := Exposures(tc.events, heads)
+			refused := 0
+			for _, e := range exps {
+				if e.Refused {
+					refused++
+				}
+			}
+			if c, r := ConfirmedRemote(exps), RemoteCount(exps); c != tc.confirmed || r != tc.remote || refused != tc.refused {
+				t.Errorf("confirmed %d, remote %d, refused %d, want %d, %d, %d: %+v", c, r, refused, tc.confirmed, tc.remote, tc.refused, exps)
+			}
+			if tc.confirmed == 0 && len(evidenceFor(exps)) != 0 {
+				t.Errorf("evidence lists an access that is not confirmed: %v", evidenceFor(exps))
+			}
+			if s := exposureCheck(exps).Status; tc.name == "a person was asked" && s != "1 detected, 0 to a remote head, 1 asked" {
+				t.Errorf("Status = %q, want the question named", s)
+			} else if tc.refused > 0 && !strings.Contains(s, "1 refused, none left") {
+				t.Errorf("Status = %q, want the refusal named", s)
+			}
+		})
 	}
 }
