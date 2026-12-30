@@ -327,6 +327,7 @@ func runEditTask(ctx context.Context, d *dispatch.Dispatcher, dispatchErr error,
 		MaxCPUSeconds: fp.MaxCPUSeconds,
 		PromptCache:   fp.PromptCache,
 		EditFormat:    evalset.EditFormatWhole,
+		AnswerTokens:  editor.AnswerTokens(origContent),
 	}
 	dispResult, err := d.Dispatch(ctx, editPrompt, opts)
 	if err != nil {

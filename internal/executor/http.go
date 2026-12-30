@@ -299,7 +299,7 @@ func anthropicBody(req Request, model string, stream bool) (map[string]interface
 	}
 	body := map[string]interface{}{
 		"model":      model,
-		"max_tokens": defaultMaxTokens(req.MaxTokens, 1024),
+		"max_tokens": defaultMaxTokens(req.MaxTokens, max(1024, min(req.AnswerTokens, anthropicHintCap))),
 		"messages":   msgs,
 	}
 	if req.Temperature != nil {
@@ -334,6 +334,11 @@ func anthropicBody(req Request, model string, stream bool) (map[string]interface
 	}
 	return body, nil
 }
+
+// anthropicHintCap is the lowest output limit of any Claude model still served:
+// 32K on Opus 4.1 and 4, which remain on Bedrock and Google Cloud.
+// https://platform.claude.com/docs/en/about-claude/models/overview (2026-12-30)
+const anthropicHintCap = 32_000
 
 func setAnthropicHeaders(r *http.Request) {
 	r.Header.Set("Content-Type", "application/json")

@@ -22,6 +22,10 @@ type Request struct {
 	MaxTokens int    // 0 = provider default
 	System    string // optional system prompt
 
+	// AnswerTokens is about how long the answer should be. It only raises a default
+	// the dialect must send (Anthropic's); it is never a cap, and MaxTokens wins.
+	AnswerTokens int
+
 	// Temperature pins decoding. A pointer because 0 is the meaningful value,
 	// greedy and reproducible, so it cannot spell "provider default" the way
 	// MaxTokens does: a measurement that resamples is not one (#1041).

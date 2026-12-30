@@ -15,16 +15,6 @@ import (
 func TestTruncated_FollowsTheFinishReason(t *testing.T) {
 	const openAI = `{"choices":[{"message":{"content":"hi"},"finish_reason":"%"}]}`
 	const openAIDelta = `{"choices":[{"delta":{"content":"hi"},"finish_reason":"%"}]}`
-	keys := func(t *testing.T) {
-		s := testutil.NewSandbox(t)
-		for _, k := range []string{"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "COHERE_API_KEY",
-			"AZURE_OPENAI_API_KEY", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"} {
-			s.SetKey(t, k, "test")
-		}
-		t.Setenv("AZURE_OPENAI_ENDPOINT", "https://x.openai.azure.com")
-		t.Setenv("AZURE_OPENAI_DEPLOYMENT", "d")
-		t.Setenv("AWS_REGION", "eu-west-1")
-	}
 	cases := []struct {
 		provider, cut, done string
 		buffered, streamed  func(reason string) string
@@ -63,7 +53,7 @@ func TestTruncated_FollowsTheFinishReason(t *testing.T) {
 	for _, tc := range cases {
 		for reason, want := range map[string]bool{tc.cut: true, tc.done: false} {
 			t.Run(tc.provider+"/"+reason, func(t *testing.T) {
-				keys(t)
+				everyHTTPKey(t)
 				req := Request{Prompt: "p", Head: head(tc.provider)}
 
 				srv, _ := serve(t, 200, tc.buffered(reason))
@@ -95,4 +85,18 @@ func fill(body string) func(string) string {
 
 func sseFill(chunk string) func(string) string {
 	return func(reason string) string { return "data: " + fill(chunk)(reason) + "\n\ndata: [DONE]\n\n" }
+}
+
+// everyHTTPKey makes every HTTP dialect callable with a fake credential.
+func everyHTTPKey(t *testing.T) {
+	t.Helper()
+	s := testutil.NewSandbox(t)
+	for _, k := range []string{"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "COHERE_API_KEY",
+		"AZURE_OPENAI_API_KEY", "REPLICATE_API_TOKEN", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"} {
+		s.SetKey(t, k, "test")
+	}
+	t.Setenv("AZURE_OPENAI_ENDPOINT", "https://x.openai.azure.com")
+	t.Setenv("AZURE_OPENAI_DEPLOYMENT", "d")
+	t.Setenv("AWS_REGION", "eu-west-1")
+	t.Setenv("REPLICATE_MODEL", "owner/model")
 }

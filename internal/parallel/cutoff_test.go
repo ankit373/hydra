@@ -19,7 +19,11 @@ import (
 // markers in it, the same as `hyctl edit` (#2341).
 func TestEdit_LengthStoppedAnswerIsRefused(t *testing.T) {
 	repo := editSandbox(t, "unused")
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	var sent struct {
+		MaxTokens int `json:"max_tokens"`
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&sent)
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"model": "m", "stop_reason": "max_tokens",
 			"content": []map[string]string{{"type": "text", "text": marked("line1")}},
@@ -37,6 +41,9 @@ func TestEdit_LengthStoppedAnswerIsRefused(t *testing.T) {
 	got := runEdit(t, Task{Label: "cut", Enum: "EXPERT", File: file, Prompt: "x"})
 	if got.Status != "fail" || got.Error != editor.CutOff {
 		t.Errorf("result = %+v, want it refused as cut off", got)
+	}
+	if want := editor.AnswerTokens(original); sent.MaxTokens != want {
+		t.Errorf("max_tokens = %d, want %d, room for the whole file", sent.MaxTokens, want)
 	}
 	if raw, _ := os.ReadFile(file); string(raw) != original {
 		t.Errorf("the file was modified: %q", raw)

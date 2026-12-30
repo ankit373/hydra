@@ -21,6 +21,7 @@ import (
 	"github.com/ankit373/hydra/internal/dispatch"
 	"github.com/ankit373/hydra/internal/embed"
 	"github.com/ankit373/hydra/internal/evalset"
+	"github.com/ankit373/hydra/internal/executor"
 	"github.com/ankit373/hydra/internal/policy"
 	"github.com/ankit373/hydra/internal/provider"
 	"github.com/ankit373/hydra/internal/rank"
@@ -201,6 +202,7 @@ func Edit(ctx context.Context, req Request) (*Result, error) {
 		MaxCPUSeconds: fp.MaxCPUSeconds,
 		PromptCache:   fp.PromptCache,
 		EditFormat:    evalset.EditFormatWhole,
+		AnswerTokens:  AnswerTokens(origContent),
 	}
 	dispResult, err := d.Dispatch(ctx, editPrompt, opts)
 	if err != nil {
@@ -485,6 +487,11 @@ func embedTask(ctx context.Context, emb embed.Embedder, task string) ([]float32,
 	}
 	return vec, emb.Model()
 }
+
+// AnswerTokens is the output an edit of current asks for: the whole file at twice
+// the usual estimate, since code can run near two characters a token, plus room
+// for what the edit adds and for thinking, which counts as output.
+func AnswerTokens(current string) int { return 2*executor.EstimateTokens(current) + 4096 }
 
 // CutOff refuses an answer that stopped before the end of the file (#2341).
 const CutOff = "answer_cut_off: the answer stopped before the end of the file, usually because the model " +
