@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 // Package acptest is a scripted ACP agent for tests. A test binary runs it
-// from TestMain when EnvMode is set, then starts itself as the agent.
+// from TestMain when started with Arg, then starts itself as the agent.
 package acptest
 
 import (
@@ -13,8 +13,9 @@ import (
 	"testing"
 )
 
-// EnvMode selects the script; unset means the binary is a normal test run.
-const EnvMode = "HYDRA_ACP_FAKE"
+// Arg, followed by a script name, makes the test binary the agent. An
+// argument rather than an env var, since a head's environment is scrubbed.
+const Arg = "hydra-acp-fake-agent"
 
 // Scripts.
 const (
@@ -32,29 +33,28 @@ const (
 	AsksFS = "asks-fs"
 )
 
-// Main runs the script named by EnvMode and exits, or returns when it is
-// unset. Call it first in TestMain.
+// Main runs the script named after Arg and exits, or returns when the binary
+// was not started with Arg. Call it first in TestMain.
 func Main() {
-	mode := os.Getenv(EnvMode)
-	if mode == "" {
+	if len(os.Args) != 3 || os.Args[1] != Arg {
 		return
 	}
-	if err := Serve(mode, os.Stdin, os.Stdout); err != nil {
+	if err := Serve(os.Args[2], os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 	os.Exit(0)
 }
 
-// Command is the current test binary set up to run script mode as an agent:
-// the command, its args and its environment.
-func Command(t testing.TB, mode string) (string, []string, []string) {
+// Command is the current test binary and the args that make it run script
+// mode as an agent.
+func Command(t testing.TB, mode string) (string, []string) {
 	t.Helper()
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return self, nil, append(os.Environ(), EnvMode+"="+mode)
+	return self, []string{Arg, mode}
 }
 
 type msg struct {

@@ -20,8 +20,8 @@ func TestMain(m *testing.M) {
 }
 
 func fake(t *testing.T, mode string) Config {
-	cmd, args, env := acptest.Command(t, mode)
-	return Config{Command: cmd, Args: args, Env: env}
+	cmd, args := acptest.Command(t, mode)
+	return Config{Command: cmd, Args: args}
 }
 
 func TestClient_InitializeAndPrompt(t *testing.T) {
