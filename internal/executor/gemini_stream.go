@@ -120,6 +120,6 @@ func (e *HTTPExecutor) streamGemini(ctx context.Context, req Request, onDelta On
 	answer.Truncated = sink.truncated()
 	answer.TTFT = sink.firstTokenAt()
 	answer.ToolCalls = tools.done()
-	answer.FinishReason = geminiFinish(finish, len(answer.ToolCalls))
+	answer.stopped(geminiFinish(finish, len(answer.ToolCalls)))
 	return answer, nil
 }

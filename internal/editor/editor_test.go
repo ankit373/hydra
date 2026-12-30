@@ -16,19 +16,22 @@ var tm = markersFor("package p\n")
 func TestExtractContent(t *testing.T) {
 	body := tm.start + "\nhello\nworld\n" + tm.end
 	tests := []struct {
-		name string
-		in   string
-		want string
+		name  string
+		in    string
+		want  string
+		whole bool
 	}{
-		{"both markers", "prose\n" + body + "\ntrailing", "hello\nworld"},
-		{"end only", "hello\nworld\n" + tm.end + "\njunk", "hello\nworld"},
-		{"start only", "prose\n" + tm.start + "\nhello\nworld", "hello\nworld"},
-		{"neither", "just some text", ""},
+		{"both markers", "prose\n" + body + "\ntrailing", "hello\nworld", true},
+		{"end only", "hello\nworld\n" + tm.end + "\njunk", "hello\nworld", true},
+		{"start only", "prose\n" + tm.start + "\nhello\nworld", "", false},
+		{"markers named in prose, then cut off",
+			"I write between " + tm.start + " and " + tm.end + "\n" + tm.start + "\nhello", "", false},
+		{"neither", "just some text", "", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := extractContent(tt.in, tm); got != tt.want {
-				t.Errorf("extractContent() = %q, want %q", got, tt.want)
+			if got, whole := extractContent(tt.in, tm); got != tt.want || whole != tt.whole {
+				t.Errorf("extractContent() = %q, whole %v, want %q, %v", got, whole, tt.want, tt.whole)
 			}
 		})
 	}
@@ -135,7 +138,7 @@ func TestExtractBetween_LineBeyondScannerLimit(t *testing.T) {
 	for _, n := range []int{1000, 65000, 70000, 1 << 20} {
 		long := strings.Repeat("x", n)
 		raw := tm.start + "\n" + long + "\n" + tm.end + "\n"
-		got := extractBetween(raw, tm)
+		got, _ := extractBetween(raw, tm)
 		if got != long {
 			t.Errorf("line of %d chars: extracted %d chars, want %d", n, len(got), n)
 		}
@@ -147,7 +150,7 @@ func TestExtractBetween_LongLineAmongShort(t *testing.T) {
 	long := strings.Repeat("y", 200000)
 	raw := tm.start + "\nfirst\n" + long + "\nlast\n" + tm.end + "\ntrailing junk\n"
 	want := "first\n" + long + "\nlast"
-	if got := extractBetween(raw, tm); got != want {
+	if got, _ := extractBetween(raw, tm); got != want {
 		t.Errorf("got %d chars, want %d", len(got), len(want))
 	}
 }

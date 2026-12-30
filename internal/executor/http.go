@@ -201,7 +201,7 @@ func (e *HTTPExecutor) executeOpenAICompatible(ctx context.Context, req Request,
 	// An answer that only asks for tools carries no text at all, so these are
 	// what say it replied rather than said nothing.
 	answer.ToolCalls = cr.Choices[0].Message.ToolCalls
-	answer.FinishReason = cr.Choices[0].FinishReason
+	answer.stopped(cr.Choices[0].FinishReason)
 	// Some servers report a model's tool call as ordinary message text, and the
 	// client then sees a JSON blob where a call should be and the agent loop
 	// stops. Only when the server reported none, so a server that structures
@@ -278,7 +278,7 @@ func (e *HTTPExecutor) executeAnthropic(ctx context.Context, req Request) (*Resp
 	answer.CacheReadTokens = out.Usage.CacheReadInputTokens
 	answer.CacheWriteTokens = out.Usage.CacheCreationInputTokens
 	answer.ToolCalls = calls
-	answer.FinishReason = anthropicFinish(out.StopReason)
+	answer.stopped(anthropicFinish(out.StopReason))
 	return answer, nil
 }
 
@@ -299,7 +299,7 @@ func anthropicBody(req Request, model string, stream bool) (map[string]interface
 	}
 	body := map[string]interface{}{
 		"model":      model,
-		"max_tokens": defaultMaxTokens(req.MaxTokens, 1024),
+		"max_tokens": defaultMaxTokens(req.MaxTokens, max(1024, min(req.AnswerTokens, anthropicHintCap))),
 		"messages":   msgs,
 	}
 	if req.Temperature != nil {
@@ -334,6 +334,11 @@ func anthropicBody(req Request, model string, stream bool) (map[string]interface
 	}
 	return body, nil
 }
+
+// anthropicHintCap is the lowest output limit of any Claude model still served:
+// 32K on Opus 4.1 and 4, which remain on Bedrock and Google Cloud.
+// https://platform.claude.com/docs/en/about-claude/models/overview (2026-12-30)
+const anthropicHintCap = 32_000
 
 func setAnthropicHeaders(r *http.Request) {
 	r.Header.Set("Content-Type", "application/json")
@@ -390,7 +395,7 @@ func (e *HTTPExecutor) executeGemini(ctx context.Context, req Request) (*Respons
 		out.UsageMetadata.PromptTokenCount, out.UsageMetadata.CandidatesTokenCount, start)
 	answer.CacheReadTokens = out.UsageMetadata.CachedContentTokenCount
 	answer.ToolCalls = calls
-	answer.FinishReason = geminiFinish(out.Candidates[0].FinishReason, len(calls))
+	answer.stopped(geminiFinish(out.Candidates[0].FinishReason, len(calls)))
 	return answer, nil
 }
 
@@ -515,7 +520,7 @@ func (e *HTTPExecutor) executeCohere(ctx context.Context, req Request) (*Respons
 	answer := httpResponse(req, joinCohereBlocks(out.Message.Content), model,
 		out.Usage.Tokens.InputTokens, out.Usage.Tokens.OutputTokens, start)
 	answer.ToolCalls = numbered(out.Message.ToolCalls)
-	answer.FinishReason = finish
+	answer.stopped(finish)
 	return answer, nil
 }
 
@@ -605,6 +610,7 @@ func (e *HTTPExecutor) executeAzureOpenAI(ctx context.Context, req Request) (*Re
 		firstNonEmpty(out.Model, azureDeployment()),
 		out.Usage.PromptTokens, out.Usage.CompletionTokens, start)
 	answer.CacheReadTokens = out.Usage.cacheRead()
+	answer.stopped(out.Choices[0].FinishReason)
 	return answer, nil
 }
 
@@ -662,7 +668,7 @@ func (e *HTTPExecutor) executeBedrock(ctx context.Context, req Request) (*Respon
 	answer.CacheReadTokens = out.Usage.CacheReadInputTokens
 	answer.CacheWriteTokens = out.Usage.CacheWriteInputTokens
 	answer.ToolCalls = calls
-	answer.FinishReason = bedrockFinish(out.StopReason)
+	answer.stopped(bedrockFinish(out.StopReason))
 	return answer, nil
 }
 
@@ -1123,6 +1129,15 @@ func httpResponse(req Request, output, model string, in, out int, started time.T
 		Duration:        measured(time.Since(started)),
 		Model:           model,
 		TokensEstimated: estimated,
+	}
+}
+
+// stopped records why the model ended its answer. One that hit its length limit
+// is cut off, the same as one the accumulator capped.
+func (r *Response) stopped(reason string) {
+	r.FinishReason = reason
+	if reason == "length" {
+		r.Truncated = true
 	}
 }
 

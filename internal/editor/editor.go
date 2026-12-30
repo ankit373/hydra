@@ -21,6 +21,7 @@ import (
 	"github.com/ankit373/hydra/internal/dispatch"
 	"github.com/ankit373/hydra/internal/embed"
 	"github.com/ankit373/hydra/internal/evalset"
+	"github.com/ankit373/hydra/internal/executor"
 	"github.com/ankit373/hydra/internal/policy"
 	"github.com/ankit373/hydra/internal/provider"
 	"github.com/ankit373/hydra/internal/rank"
@@ -201,6 +202,7 @@ func Edit(ctx context.Context, req Request) (*Result, error) {
 		MaxCPUSeconds: fp.MaxCPUSeconds,
 		PromptCache:   fp.PromptCache,
 		EditFormat:    evalset.EditFormatWhole,
+		AnswerTokens:  AnswerTokens(origContent),
 	}
 	dispResult, err := d.Dispatch(ctx, editPrompt, opts)
 	if err != nil {
@@ -297,11 +299,11 @@ func (e *editRun) apply(ctx context.Context, r *dispatch.Result) (*Result, strin
 		res.Head, res.ValidatorPassed, res.RolledBack = r.Head.ID, passed, rolledBack
 		return res
 	}
-	newContent := stripOuterFence(extractContent(r.Output, e.m))
-
-	if strings.Contains(newContent, e.m.start) || strings.Contains(newContent, e.m.end) {
-		return fail("marker_leakage", nil, false), "", nil
+	content, whole := extractContent(r.Output, e.m)
+	if !whole || r.Response.Truncated {
+		return fail(CutOff, nil, false), "", nil
 	}
+	newContent := stripOuterFence(content)
 	if newContent == "" {
 		if e.origExisted {
 			return fail("empty_replacement", nil, false), "", nil
@@ -486,6 +488,16 @@ func embedTask(ctx context.Context, emb embed.Embedder, task string) ([]float32,
 	return vec, emb.Model()
 }
 
+// AnswerTokens is the output an edit of current asks for: the whole file at twice
+// the usual estimate, since code can run near two characters a token, plus room
+// for what the edit adds and for thinking, which counts as output.
+func AnswerTokens(current string) int { return 2*executor.EstimateTokens(current) + 4096 }
+
+// CutOff refuses an answer that stopped before the end of the file (#2341).
+const CutOff = "answer_cut_off: the answer stopped before the end of the file, usually because the model " +
+	"reached its output limit, so the file was not changed. Raise that limit on the model's server, " +
+	"or use a stronger enum to reach a model with a larger one"
+
 // ── helpers ───────────────────────────────────────────────────────────────────
 
 // buildEditPrompt renders the prompt sent to the head.
@@ -660,16 +672,14 @@ func fileExt(path string) string {
 	return ""
 }
 
-// extractContent gets the text between the answer markers, leniently when one
-// is missing. With neither, a reply that is one fenced block is the file (#1164).
-func extractContent(raw string, m markers) string {
-	hasStart := strings.Contains(raw, m.start)
-	hasEnd := strings.Contains(raw, m.end)
-
+// extractContent gets the answer: between the markers, up to END when START is
+// missing, or a reply that is one fenced block (#1164). whole is false when START
+// was never closed, so the content is only part of the file.
+func extractContent(raw string, m markers) (content string, whole bool) {
 	switch {
-	case hasStart && hasEnd:
+	case strings.Contains(raw, m.start):
 		return extractBetween(raw, m)
-	case hasEnd && !hasStart:
+	case strings.Contains(raw, m.end):
 		// Everything before END
 		lines := strings.Split(raw, "\n")
 		var out []string
@@ -679,39 +689,31 @@ func extractContent(raw string, m markers) string {
 			}
 			out = append(out, l)
 		}
-		return strings.Join(out, "\n")
-	case hasStart && !hasEnd:
-		// Everything after START
-		parts := strings.SplitN(raw, m.start, 2)
-		if len(parts) == 2 {
-			return strings.TrimPrefix(parts[1], "\n")
-		}
+		return strings.Join(out, "\n"), true
 	}
-	return util.SoleFencedBlock(raw)
+	return util.SoleFencedBlock(raw), true
 }
 
-func extractBetween(raw string, m markers) string {
+func extractBetween(raw string, m markers) (content string, closed bool) {
 	// util.SplitLines, not bufio.Scanner: a Scanner stops at a token longer than
 	// its buffer and only says so via Err(), so a single >64 KiB line, minified
 	// JS, a data URI, one-line JSON, used to yield an empty extraction that was
 	// then written over the user's file as if it had succeeded (#168).
 	var out []string
 	inside := false
-	printed := false
 	for _, line := range util.SplitLines(raw) {
-		if !printed && strings.Contains(line, m.start) {
+		if strings.Contains(line, m.start) {
 			inside = true
 			continue
 		}
 		if inside && strings.Contains(line, m.end) {
-			printed = true
-			break
+			return strings.Join(out, "\n"), true
 		}
 		if inside {
 			out = append(out, line)
 		}
 	}
-	return strings.Join(out, "\n")
+	return "", false
 }
 
 // stripOuterFence removes a leading/trailing code fence line if the model disobeyed.
