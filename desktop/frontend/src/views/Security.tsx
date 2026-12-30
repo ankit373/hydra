@@ -55,6 +55,7 @@ const COVERAGE_SLICES: Record<CoverageStatus, Omit<DonutSegment, 'value'> | null
   configured: { label: 'Configured', colorVar: 'var(--hy-color-status-info)' },
   partial: { label: 'Partial', colorVar: 'var(--hy-color-status-warning)' },
   gap: { label: 'Gap', colorVar: 'var(--hy-color-status-danger)' },
+  'not evaluated': { label: 'Not evaluated', colorVar: 'var(--hy-color-text-subtle)' },
   'n/a': null,
 }
 
