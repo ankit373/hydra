@@ -890,6 +890,7 @@ hyctl dispatch <span class="fl">--local</span> <span class="fl">--kind</span> cl
 hyctl dispatch <span class="fl">--swarm</span> <span class="fl">--swarm-mode</span> best <span class="s">"implement a rate limiter"</span>
   <span class="fl">--swarm-max-heads</span> 5  <span class="fl">--swarm-max-cost</span> 0.05  <span class="fl">--swarm-judge-tier</span> 1
 hyctl dispatch <span class="fl">--swarm</span> <span class="fl">--swarm-mode</span> all <span class="fl">--swarm-heads</span> id1,id2 <span class="s">"draft three subject lines for this email"</span></pre></div>
+      <div class="sub"><div class="lbl">Busy models</div><p>A model that answers 429, 502, 503 or 504 is asked again up to <span class="fl">--swarm-retries</span> times (default 2, 0 turns it off), waiting 500ms, then 1s, then longer, with a 2s start after a rate limit. A server that asks for more than 10s is left out rather than holding up the rest. Each retry and its wait is recorded on that model's cost row.</p></div>
     </section>
 
     <section class="doc" id="confidence">

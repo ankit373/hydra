@@ -48,6 +48,11 @@ type Attempt struct {
 	// Parts of InputTokens read from or written to the provider's cache.
 	CacheReadTokens  int
 	CacheWriteTokens int
+
+	// Retries is how many times a transient failure was asked again, and
+	// RetryDelays the wait before each.
+	Retries     int
+	RetryDelays []time.Duration
 }
 
 // Succeeded reports whether the attempt produced usable output.
