@@ -41,6 +41,8 @@ floor internal/handoff                  93
 # internal/awsconf reads 88.3%. The uncovered lines are os.UserHomeDir failing
 # and the two default paths, which the tests override to stay off the
 # developer's real ~/.aws.
+floor internal/acp                  80
+floor internal/acp/acptest          79
 floor internal/awsconf              85
 floor internal/aver                 95
 # New packages (#1199). Measured 94.4% and 92.2% on macOS; neither has platform-split code.
