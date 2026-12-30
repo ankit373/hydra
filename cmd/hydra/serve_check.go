@@ -8,10 +8,13 @@ import (
 	"strings"
 
 	"github.com/ankit373/hydra/internal/checks"
+	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/decide"
 	"github.com/ankit373/hydra/internal/dispatch"
+	"github.com/ankit373/hydra/internal/evalset"
 	"github.com/ankit373/hydra/internal/runlog"
 	"github.com/ankit373/hydra/internal/serve"
+	"github.com/ankit373/hydra/internal/trust"
 )
 
 // servedChecks are the checks a request named in X-Hydra-Check.
@@ -77,22 +80,62 @@ func (s servedChecks) verdict(ctx context.Context, g genRun, res *dispatch.Resul
 
 // Check answers POST /v1/check. A client is not the local user, so cmd: checks are off.
 func (r serveRouter) Check(ctx context.Context, c serve.CheckCall) (checks.Verdict, error) {
-	v, err := runNamedCheck(ctx, c.Check, c.Answer, c.Source, c.RunID)
+	v, err := runNamedCheck(ctx, namedCheck{Spec: c.Check, Answer: c.Answer, Source: c.Source, RunID: c.RunID,
+		Model: c.Model, Kind: c.Kind, Harness: c.Harness})
 	if err != nil {
 		return v, fmt.Errorf("%w: %w", serve.ErrBadRequest, err)
 	}
 	return v, nil
 }
 
-// runNamedCheck judges an answer a caller already has, cmd: off, and logs it as a
-// check span, so a verdict no head produced still shows in the run. The error is a bad spec.
-func runNamedCheck(ctx context.Context, spec, answer, source, runID string) (checks.Verdict, error) {
-	v, err := checks.Run(ctx, spec, answer, checks.SourcePrompt(source), checks.Options{})
+// namedCheck is a check on an answer a caller already has. Model and Kind are
+// optional; with both, the verdict is filed for that model in Harness.
+type namedCheck struct {
+	Spec, Answer, Source, RunID string
+	Model, Kind, Harness        string
+}
+
+// maxModelLen caps a model name a client sent, since the eval set keeps it forever.
+const maxModelLen = 128
+
+// runNamedCheck judges the answer, cmd: off, and logs it as a check span, so a
+// verdict no head produced still shows in the run. The error is a bad request.
+func runNamedCheck(ctx context.Context, c namedCheck) (checks.Verdict, error) {
+	model := strings.TrimSpace(c.Model)
+	if len(model) > maxModelLen || strings.ContainsAny(model, "\r\n") {
+		return checks.Verdict{}, fmt.Errorf("model must be one line of at most %d characters", maxModelLen)
+	}
+	var domain string
+	if c.Kind != "" {
+		k, err := trust.ParseKind(c.Kind)
+		if err != nil {
+			return checks.Verdict{}, err
+		}
+		domain = k
+	}
+	v, err := checks.Run(ctx, c.Spec, c.Answer, checks.SourcePrompt(c.Source), checks.Options{})
 	if err != nil {
 		return v, err
 	}
-	logCheck(runID, "", v)
+	logCheck(c.RunID, "", v)
+	if model != "" && domain != "" && v.Checked {
+		_, _ = evalset.Add(evalset.DefaultPath(), checkExample(c, model, domain, v))
+	}
 	return v, nil
+}
+
+// checkExample is the verdict as an eval set example. The question is not
+// known, so the task hash falls back to the kind and the check.
+func checkExample(c namedCheck, model, domain string, v checks.Verdict) evalset.Example {
+	e := evalset.Example{
+		Domain: domain, Source: v.Source, Head: model, Harness: c.Harness,
+		Candidate: c.Answer, Passed: v.Passed,
+	}
+	if !v.Passed {
+		e.Detail = v.Detail
+	}
+	e.Config, _ = config.Breadcrumb()
+	return e
 }
 
 // logCheck files one verdict as a check span in the run.
