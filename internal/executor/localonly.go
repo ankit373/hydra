@@ -5,8 +5,10 @@ package executor
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"strings"
 
+	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/gateway"
 	"github.com/ankit373/hydra/internal/provider"
 )
@@ -34,11 +36,25 @@ func gateIfLocalOnly(ctx context.Context, h provider.Head, env []string) ([]stri
 	if !h.LocalOnly {
 		return env, func() {}, nil
 	}
-	gw, err := gateway.Start(ctx)
+	allow, err := localHosts()
+	if err != nil {
+		return nil, nil, err
+	}
+	gw, err := gateway.Start(ctx, allow)
 	if err != nil {
 		return nil, nil, fmt.Errorf("local-only gateway for %q: %w", h.ID, err)
 	}
 	return proxyEnv(env, gw.Addr()), func() { gw.Close() }, nil
+}
+
+// localHosts reads [egress] local_hosts. No readable config means loopback
+// only, the narrow reading; a config that names a bad entry is an error.
+func localHosts() ([]netip.Prefix, error) {
+	cfg, err := config.Load()
+	if err != nil {
+		return nil, nil
+	}
+	return gateway.ParseAllow(cfg.Egress.LocalHosts)
 }
 
 // proxyEnv strips any inherited proxy variable from env and points every
