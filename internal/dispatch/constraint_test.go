@@ -4,10 +4,16 @@ package dispatch
 
 import (
 	"context"
+	"fmt"
+	"math"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/ankit373/hydra/internal/config"
+	"github.com/ankit373/hydra/internal/cost"
 	"github.com/ankit373/hydra/internal/policy"
+	"github.com/ankit373/hydra/internal/pricing"
 	"github.com/ankit373/hydra/internal/provider"
 	"github.com/ankit373/hydra/internal/rank"
 	"github.com/ankit373/hydra/internal/testutil"
@@ -161,8 +167,61 @@ func TestRequirementFor_PersonalDataRaisesTheBar(t *testing.T) {
 // A head nothing can price is not free. Reading pricing's zero as $0.00 would
 // make an unpriceable head the cheapest thing on the machine.
 func TestHeadPrice_UnpriceableIsNotFree(t *testing.T) {
-	if p := headPrice(nil); p != nil {
+	if p := headPrice(nil, nil); p != nil {
 		t.Error("headPrice invented a price with no pricing database")
+	}
+}
+
+// sonnetHead is one of several heads on the same model, each with its own cache.
+func sonnetHead(id string) provider.Head {
+	return provider.Head{ID: id, Meta: map[string]string{"model": "anthropic/claude-sonnet-4.5"}}
+}
+
+// Eight of every ten input tokens came from cache, so the nominal call is
+// priced with 800 cache reads. The sibling on the same model has no hits of
+// its own and keeps the list price: caches are per model, not per family.
+func TestHeadPrice_MeasuredCacheShareLowersPrice(t *testing.T) {
+	testutil.NewSandbox(t)
+	db := pricedModels(t, cacheRates)
+	ts := time.Now().UTC().Format(time.RFC3339)
+	writeCostLog(t, config.Dir(),
+		fmt.Sprintf(`{"ts":%q,"head":"warm","prompt_tokens":1000,"cache_read_tokens":800}`, ts),
+		fmt.Sprintf(`{"ts":%q,"head":"cold","prompt_tokens":1000}`, ts))
+	price := headPrice(db, cacheShares(cost.DefaultLogPath()))
+
+	warm, _ := price(sonnetHead("warm"))
+	cold, _ := price(sonnetHead("cold"))
+	if want := (200*3 + 800*0.3 + 500*15) / 1e6; math.Abs(warm-want) > 1e-12 {
+		t.Errorf("warm head priced %.6f, want %.6f", warm, want)
+	}
+	if want := (1000*3 + 500*15) / 1e6; math.Abs(cold-want) > 1e-12 {
+		t.Errorf("cold head priced %.6f, want the list price %.6f", cold, want)
+	}
+}
+
+// No cost log means no measured share, which is the price routing used before.
+func TestHeadPrice_NoCacheHistoryUnchanged(t *testing.T) {
+	testutil.NewSandbox(t)
+	db := pricedModels(t, cacheRates)
+	h := sonnetHead("warm")
+	got, ok := headPrice(db, cacheShares(cost.DefaultLogPath()))(h)
+	want := CallCost(db, h, pricing.Usage{In: nominalTokens, Out: nominalTokens / 2})
+	if !ok || got != want {
+		t.Errorf("price = %.6f (known %v), want %.6f", got, ok, want)
+	}
+}
+
+// Old hits say nothing about today's prompts: a share over the whole log
+// would let a burst months ago keep a head cheap forever.
+func TestCacheShareByHead_RecentWindowOnly(t *testing.T) {
+	old := time.Now().UTC().AddDate(0, 0, -cacheShareDays).Format(time.RFC3339)
+	rows := cost.FilterDays([]cost.Row{
+		{TS: old, Head: "stale", PromptTokens: 1000, CacheReadTokens: 900},
+		{TS: time.Now().UTC().Format(time.RFC3339), Head: "warm", PromptTokens: 1000, CacheReadTokens: 400},
+	}, cacheShareDays)
+	got := cacheShareByHead(rows)
+	if _, ok := got["stale"]; ok || got["warm"] != 0.4 {
+		t.Errorf("shares = %v, want only warm at 0.4", got)
 	}
 }
 
