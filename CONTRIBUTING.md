@@ -133,6 +133,7 @@ No secrets or API keys are needed just to browse, modify, or test the routing lo
    ```
    CI runs that suite on **Linux, macOS and Windows**, and separately builds and
    vets all six release targets (`darwin`/`linux`/`windows` × `amd64`/`arm64`).
+   The macOS run happens in the merge queue, not on your PR.
    You only have one of those locally, so if you touch anything that reads a
    path, spawns a process, or checks a file mode, cross-compile before you push:
    ```bash
