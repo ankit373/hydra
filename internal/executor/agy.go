@@ -111,7 +111,7 @@ func agyCommand(ctx context.Context, req Request) (*exec.Cmd, context.CancelFunc
 		cancel()
 		return nil, nil, "", fmt.Errorf("agy executor: head %q carries no resolved agy path", req.Head.ID)
 	}
-	cmd := sandbox.Harden(exec.CommandContext(ctx, bin, "--print", req.Prompt,
+	cmd := sandbox.Harden(exec.CommandContext(ctx, bin, "--print="+req.Prompt,
 		"--model", modelFlag, "--print-timeout", fmt.Sprintf("%ds", int(timeout.Seconds()))))
 	env, closeGate, err := gateIfLocalOnly(ctx, req.Head, headEnv(req.Head))
 	if err != nil {
