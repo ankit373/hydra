@@ -20,6 +20,7 @@ jobs:
   drift:
     name: Check registry drift
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       issues: write # open, edit and close the one tracking issue
@@ -39,8 +40,8 @@ jobs:
           go run ./ci/registrydrift -md drift.md -json drift.json
           cat drift.md >> "$GITHUB_STEP_SUMMARY"
 
-      # The issue is found by label and exact title, so a renamed or hand-made
-      # issue is never edited or closed by mistake.
+      # The issue is found by label and exact title, open or closed, so one closed
+      # by hand while drift remains is reopened rather than filed again.
       - name: Open, update or close the tracking issue
         env:
           GH_TOKEN: ${{ github.token }}
@@ -52,11 +53,13 @@ jobs:
           label=registry-drift
           title="Registry drift: upstream models or prices changed"
           count=$(jq -r '.drift_count' drift.json)
-          issue=$(gh issue list --label "$label" --state open --limit 100 \
-            --json number,title --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+          found=$(gh issue list --label "$label" --state all --limit 100 \
+            --json number,title,state --jq "map(select(.title == \"$title\")) | .[0] // empty")
+          issue=$(jq -r '.number // empty' <<<"$found")
+          state=$(jq -r '.state // empty' <<<"$found")
 
           if [ "$count" -eq 0 ]; then
-            if [ -n "$issue" ]; then
+            if [ "$state" = OPEN ]; then
               gh issue close "$issue" --comment "No drift on the latest check: $RUN_URL"
             fi
             echo "No drift."
@@ -65,6 +68,9 @@ jobs:
 
           printf '\n---\nUpdated by %s. Closes itself on the first clean run.\n' "$RUN_URL" >> drift.md
           if [ -n "$issue" ]; then
+            if [ "$state" = CLOSED ]; then
+              gh issue reopen "$issue"
+            fi
             gh issue edit "$issue" --body-file drift.md
             echo "Updated #$issue ($count findings)."
           else

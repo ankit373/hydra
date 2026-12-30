@@ -159,6 +159,23 @@ func TestExceeds(t *testing.T) {
 	}
 }
 
+// OpenRouter prices per token. Read as written, 0.000000825 per token is
+// 0.8250000000000001 per 1M, which never equals the registry's 0.825.
+func TestPerMillion_RoundsAwayFloatError(t *testing.T) {
+	if got, err := perMillion("0.000000825"); err != nil || got != 0.825 {
+		t.Errorf("perMillion(0.000000825) = %v, %v; want 0.825", got, err)
+	}
+}
+
+// expiration_date is upstream text and goes into an issue body as is.
+func TestMarkdown_DefangsUpstreamText(t *testing.T) {
+	r := report{Missing: []missing{{Source: "s", Model: "m", Status: "retiring", Expires: "@team | soon"}}}
+	md := r.markdown()
+	if strings.Contains(md, "@team") || !strings.Contains(md, `\| soon`) {
+		t.Errorf("upstream text not defanged:\n%s", md)
+	}
+}
+
 // A tier renamed in registry/pricing.yaml must fail here, not in the weekly run on main.
 func TestWatchlist_NamesRealTiers(t *testing.T) {
 	opts := fixtureOptions()
