@@ -19,9 +19,10 @@ import (
 // and not a build error. It is a runtime "is not a function" in a shipped app.
 
 // A method the frontend can call takes only values that survive JSON. A
-// context or a func parameter is Wails wiring (Startup, SetEmit), so the
-// exemption is a property of the signature rather than a name on a list: a
-// guard that catches only what its author enumerated is what #753 was about.
+// context or a func parameter is Wails wiring, which belongs in Wire, not on
+// the bound type: the check is a property of the signature rather than a name
+// on a list, since a guard that catches only what its author enumerated is
+// what #753 was about.
 func callableFromJS(m reflect.Method) bool {
 	ctx := reflect.TypeOf((*context.Context)(nil)).Elem()
 	// In(0) is the receiver.
@@ -111,19 +112,18 @@ func TestBindings_MirrorEveryCallTheAPIOffers(t *testing.T) {
 	}
 }
 
-// The exemption has to be derived, or it is just a list with extra steps.
-func TestCallableFromJS_ExemptsWiringBySignature(t *testing.T) {
+// Wails binds every method of *API, so wiring left on it is reachable from
+// the page (#2313). It goes through Wire instead.
+func TestAPI_BindsNoWiringMethods(t *testing.T) {
 	_, wiring := goAPIMethods(t)
-	for _, name := range []string{"Startup", "SetEmit"} {
-		if !wiring[name] {
-			t.Errorf("%s was classed as frontend-callable; it takes a value JSON cannot carry", name)
-		}
+	for _, name := range sorted(wiring) {
+		t.Errorf("*API.%s takes a context or a func, so the page can call it; move it into Wire", name)
 	}
 	// A plain reader must not be swept up by the same rule.
 	frontend, _ := goAPIMethods(t)
 	for _, name := range []string{"GetDashboard", "GetSettings", "SaveSettings"} {
 		if !frontend[name] {
-			t.Errorf("%s was classed as wiring; the exemption is too wide", name)
+			t.Errorf("%s was classed as wiring; the rule is too wide", name)
 		}
 	}
 }
