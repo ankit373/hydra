@@ -164,6 +164,7 @@ const STATUS_FILL: Record<CoverageStatus, number> = {
   configured: 2 / 3,
   partial: 1 / 2, // detective, not preventive: real, and short of configured
   gap: 1 / 3,
+  'not evaluated': 0,
   'n/a': 0,
 }
 
@@ -181,7 +182,7 @@ export function CategoryGrid({ categories }: { categories: Category[] }) {
   return (
     <div className="sec-grid">
       {cats.map((c) => (
-        <div key={c.id} className={`sec-tile sec-tile--${c.status}`} title={c.name}>
+        <div key={c.id} className={`sec-tile sec-tile--${c.status.replace(' ', '-')}`} title={c.name}>
           <div className="sec-tile__id">{c.id}</div>
           <div className="sec-tile__bar">
             <div className="sec-tile__fill" style={{ width: `${STATUS_FILL[c.status] * 100}%` }} />

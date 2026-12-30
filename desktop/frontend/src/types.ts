@@ -356,7 +356,7 @@ export interface KeyTest {
 /** 'partial' is a mechanism that is detective rather than preventive. It never
  *  counts as covered: a control whose own implementation documents it as
  *  evadable is evidence for an audit trail, not a defence. */
-export type CoverageStatus = 'enforced' | 'configured' | 'partial' | 'gap' | 'n/a'
+export type CoverageStatus = 'enforced' | 'configured' | 'partial' | 'gap' | 'not evaluated' | 'n/a'
 
 export interface Category {
   id: string

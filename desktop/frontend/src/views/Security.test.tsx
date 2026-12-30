@@ -30,20 +30,20 @@ describe('the verdict and the measurement', () => {
 describe('coverage by category', () => {
   it('draws every applicable category into exactly one slice', () => {
     const categories: Category[] = (
-      ['enforced', 'configured', 'partial', 'gap', 'n/a'] as CoverageStatus[]
+      ['enforced', 'configured', 'partial', 'gap', 'not evaluated', 'n/a'] as CoverageStatus[]
     ).map((status, i) => ({ id: `C${i}`, name: status, status, detail: '' }))
 
     render(
       <Security
         data={securityReport({
-          coverage: { categories, applicable: 4, covered: 2, partial: 1, percentCovered: 50, edition: '2025' },
+          coverage: { categories, applicable: 5, covered: 2, partial: 1, percentCovered: 40, edition: '2025' },
         })}
       />,
     )
 
     // n/a is excluded from scoring, so it is excluded from the whole too.
     expect(screen.getByRole('img', { name: /^Enforced: / })).toHaveAccessibleName(
-      'Enforced: 1, Configured: 1, Partial: 1, Gap: 1',
+      'Enforced: 1, Configured: 1, Partial: 1, Gap: 1, Not evaluated: 1',
     )
   })
 })
