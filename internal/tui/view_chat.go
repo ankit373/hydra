@@ -10,6 +10,7 @@ package tui
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,6 +27,18 @@ var ckStarters = []string{
 	`Extract the supplier, date and total: "Invoice 4471, Acme Ltd, 3 March, $1,240"`,
 	"Draft a polite reply declining a meeting invitation",
 	"Review the staged diff",
+}
+
+// ckStarterKinds is each starter's kind of work, by index.
+var ckStarterKinds = []string{"summary", "extraction", "writing", "code"}
+
+// ckStarterKind is the kind a task carries when it is a starter as given; an
+// edited starter is free text and stays unnamed.
+func ckStarterKind(task string) string {
+	if i := slices.Index(ckStarters, task); i >= 0 {
+		return ckStarterKinds[i]
+	}
+	return ""
 }
 
 // chatKey handles keys while the chat view is active. Typing always wins on a
