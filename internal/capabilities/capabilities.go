@@ -34,6 +34,10 @@ type Entry struct {
 	EffectiveContext int   `json:"effectiveContext,omitempty"`
 	StrictJSON       *bool `json:"strictJSON,omitempty"`
 	Tools            *bool `json:"tools,omitempty"`
+
+	// Kinds is a starting score per kind of work (trust.Kinds), each with
+	// where it came from. Weighed like CapScore, as rank.MinCommitments results.
+	Kinds map[string]KindPrior `json:"kinds,omitempty"`
 }
 
 // Flags is the known capability flags as one short line, empty when none are.
@@ -56,6 +60,15 @@ func (e Entry) Flags() string {
 	}
 	return strings.Join(parts, ", ")
 }
+
+// KindPrior is one starting score, 0-100, and its source: a URL or "declared".
+type KindPrior struct {
+	Score  int    `json:"score"`
+	Source string `json:"source"`
+}
+
+// SourceDeclared marks a score that is the model's one declared number.
+const SourceDeclared = "declared"
 
 type ollamaFamily struct {
 	Pattern string `json:"pattern"`
@@ -176,6 +189,15 @@ func (db *DB) Score(id string) int {
 		return m.CapScore
 	}
 	return db.d.DefaultScore
+}
+
+// KindScore is id's starting score for one kind of work and its source: the
+// per-kind prior when one is stored, else Score with source "declared".
+func (db *DB) KindScore(id, kind string) (int, string) {
+	if p, ok := db.index[id].Kinds[kind]; ok {
+		return p.Score, p.Source
+	}
+	return db.Score(id), SourceDeclared
 }
 
 // scoreFamily scores a local model by matching family name patterns. The
