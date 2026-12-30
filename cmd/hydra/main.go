@@ -3910,8 +3910,8 @@ func cmdModels() *cobra.Command {
 					live++
 					routable = okStyle.Render("✓")
 				}
-				fmt.Fprintf(stdout, "  %-26.26s %-14.14s %6d  %-8s %s\n",
-					r.ID, r.Provider, r.CapScore, src, routable)
+				fmt.Fprintf(stdout, "  %-26.26s %-14.14s %6d  %-8s %s  %s\n",
+					r.ID, r.Provider, r.CapScore, src, routable, dimStyle.Render(r.Flags()))
 			}
 			fmt.Fprintln(stdout, "  "+strings.Repeat("─", 72))
 			fmt.Fprintf(stdout, "  %s\n", dimStyle.Render(fmt.Sprintf(
