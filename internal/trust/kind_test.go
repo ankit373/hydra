@@ -42,10 +42,14 @@ func TestKind_RefusesUnknownKind(t *testing.T) {
 	}
 }
 
-// A kind key and a file cell must never share a calibration row (#888).
+// A kind key and a file cell share a row only for code, where file work is
+// code.<ext> and a file with no extension is code.general (#888, #1512).
 func TestKind_NeverCollidesWithAnExtensionCell(t *testing.T) {
 	files := []string{"a.go", "b.ts", "c.py", "Makefile", "", "x.general", "summary"}
 	for _, k := range Kinds {
+		if k == "code" {
+			continue
+		}
 		key, err := Kind(k, "")
 		if err != nil {
 			t.Fatal(err)

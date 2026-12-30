@@ -445,7 +445,7 @@ func TestRunSPRT_AgreeingHeadsReachTheTargetAndRecordTheirAttempts(t *testing.T)
 	if res.Target != 0.75 {
 		t.Errorf("Target = %v, want the requested 0.75", res.Target)
 	}
-	if res.Domain != "go" {
+	if res.Domain != "code.go" {
 		t.Errorf("Domain = %q, want the requested one, calibration is per-domain", res.Domain)
 	}
 	if res.Prompt != "q" {

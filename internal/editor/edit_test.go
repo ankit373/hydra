@@ -426,7 +426,7 @@ func TestEdit_ValidationOutcomeReachesCalibration(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, s := range cal.Report() {
-				if s.Source == "cody" && s.Domain == "go" && s.N == 1 {
+				if s.Source == "cody" && s.Domain == "code.go" && s.N == 1 {
 					return
 				}
 			}

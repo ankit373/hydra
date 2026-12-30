@@ -12,8 +12,9 @@ import (
 )
 
 // snapshotSchema is the calibration snapshot file's schema version. 2 added
-// each cell's change detector; an older file is ignored and the log replayed.
-const snapshotSchema = 2
+// each cell's change detector, 3 the code.<ext> keys; an older file is
+// ignored and the log replayed.
+const snapshotSchema = 3
 
 // snapshotThreshold: replay at least this many records before checkpointing.
 const snapshotThreshold = 200

@@ -2116,7 +2116,7 @@ func conversationMeta(opts Options) map[string]any {
 // Empty means nothing narrows the ranking and the pooled order stands.
 func routingDomain(opts Options) string {
 	if d := strings.TrimSpace(opts.Domain); d != "" {
-		return d
+		return trust.Domain(d)
 	}
 	if f := strings.TrimSpace(opts.Resource); f != "" {
 		return trust.DomainForFile(f)

@@ -176,9 +176,7 @@ func (d *Dispatcher) corpus() *classify.Corpus {
 // calibratedIn reports whether internal/trust holds any real observation for
 // this domain. The prior alone is not evidence, so N must be above zero.
 func (d *Dispatcher) calibratedIn(domain string) bool {
-	if domain == "" {
-		domain = trust.DefaultDomain
-	}
+	domain = trust.Domain(domain)
 	for _, s := range d.cal.Report() {
 		if s.Domain == domain && s.N > 0 {
 			return true

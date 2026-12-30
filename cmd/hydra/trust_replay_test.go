@@ -35,7 +35,7 @@ func negatives(t *testing.T, source string) float64 {
 		t.Fatal(err)
 	}
 	for _, s := range cal.Report() {
-		if s.Source == source && s.Domain == "go" {
+		if s.Source == source && s.Domain == "code.go" {
 			return s.Neg
 		}
 	}
