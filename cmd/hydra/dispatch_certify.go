@@ -21,6 +21,7 @@ type certifyWalk struct {
 	walk    *aver.Walk
 	checks  []answerCheck
 	esc     *decide.OnFail
+	answers []aver.Answer // the verdict log, which gates the checks that ran on each answer
 	tab     aver.Table
 	kind    string // the calibration key; domain is what the verdict log is written under
 	domain  string
@@ -38,11 +39,11 @@ func newCertifyWalk(alpha float64, candidates int, checks []answerCheck, esc *de
 	c := &certifyWalk{alpha: alpha, walk: w, checks: checks, esc: esc, kind: orUnknown(domain), domain: domain,
 		outcome: aver.Outcome{Alpha: alpha, Reason: aver.ReasonNoCheck, Budget: candidates}}
 	if len(checks) > 0 {
-		tab, err := certifyTable()
+		answers, tab, err := certifyTable()
 		if err != nil {
 			fmt.Fprintf(stdout, "  %s\n", dimStyle.Render("certify: "+err.Error()))
 		}
-		c.tab = tab
+		c.answers, c.tab = answers, tab
 	}
 	return c, nil
 }
@@ -69,7 +70,9 @@ func (c *certifyWalk) Judge(ctx context.Context, r *dispatch.Result) (bool, stri
 	}
 	c.seen = append(c.seen, r)
 	bar, _ := c.walk.Next()
-	o := certifyOutcome(c.alpha, bar, verdicts, c.tab, c.kind, orUnknown(r.Head.ID))
+	head := orUnknown(r.Head.ID)
+	tab := aver.Gate(c.answers, c.tab.For(c.kind, head, verdicts)).Apply(c.tab)
+	o := certifyOutcome(c.alpha, bar, verdicts, tab, c.kind, head)
 	o.Candidates, o.Budget = c.walk.Bought(), c.walk.Budget()
 	c.outcome = o
 	c.lines = append(c.lines, fmt.Sprintf("candidate %d, %s: %s", o.Candidates, r.Head.ID, o.Line()))
@@ -112,24 +115,21 @@ func (c *certifyWalk) finish(r *dispatch.Result, runID, taskID string) aver.Outc
 	return o
 }
 
-// certifyTable is the verdict log's calibration, model votes included, counted
-// since each check's last change, with checks that fail together counted once.
-func certifyTable() (aver.Table, error) {
+// certifyTable is the verdict log's answers, model votes included, and their
+// calibration, counted since each check's last change.
+func certifyTable() ([]aver.Answer, aver.Table, error) {
 	joint, err := evalset.Joint(evalset.VerdictsPath())
 	if err != nil {
-		return aver.Table{}, err
+		return nil, aver.Table{}, err
 	}
 	runs, err := trust.LoadRuns(trust.DefaultLogPath())
 	if err != nil {
-		return aver.Table{}, err
+		return nil, aver.Table{}, err
 	}
 	joint, _ = evalset.AddModelVotes(joint, runs)
 	answers := averAnswers(joint)
 	tab, err := aver.FitSince(answers, aver.DefaultDelta, aver.Changes(answers))
-	if err != nil {
-		return aver.Table{}, err
-	}
-	return aver.Gate(answers, tab).Apply(tab), nil
+	return answers, tab, err
 }
 
 // certifyOutcome multiplies the verdicts' e-values, strongest evidence first,

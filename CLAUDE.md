@@ -246,6 +246,8 @@ internal/aver/          ← Certified acceptance (#1549). `Fit` bounds each chec
                           (check, model, kind) with Clopper-Pearson at delta/M, never pooled across models.
                           `FitSince` counts only answers after each cell's last change (`Changes`, an
                           `internal/drift` detector per cell); under 20 wrong answers since, it is skipped.
+                          `Gate` links two checks unless 20 or more shared wrong answers separate them;
+                          linked checks count once. dispatch gates only the checks that ran on the answer.
                           `hyctl trust certify-table`.
 internal/drift/         ← When a pass rate changed, and the record since: change-point detection that
                           keeps its hazard on idle steps, so a source nobody calls can recover. Used by trust calibration.
