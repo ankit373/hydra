@@ -49,7 +49,9 @@ jobs:
           # The text is fork-controlled: a zero-width space after @ and before a
           # digit after # stops it pinging users or teams, or linking issues.
           zwsp=$'\xe2\x80\x8b'
-          body=$(sed "s/@/@$zwsp/g; s/#\([0-9]\)/#$zwsp\1/g" out/comment.md | head -c 60000)
+          # Cut on a line, not a byte, so no table row or character is split.
+          body=$(sed "s/@/@$zwsp/g; s/#\([0-9]\)/#$zwsp\1/g" out/comment.md |
+            awk -v max=60000 '{ n += length($0) + 1 } n > max { print "\n_Truncated. The full diff is in the routing-bench artifact of this run._"; exit } { print }')
           case "$body" in "$marker"*) ;; *) echo "::error::comment lacks the marker"; exit 1 ;; esac
           # Captured, then cut: a failed list must fail the step, not post a duplicate.
           ids=$(gh api --paginate "repos/$REPO/issues/$pr/comments" \
