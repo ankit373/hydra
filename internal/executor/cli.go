@@ -167,8 +167,11 @@ func (t cliTemplate) finish(headID, prompt, stdout string) (*Response, error) {
 
 // cliTemplate describes how to invoke a specific AI CLI tool.
 type cliTemplate struct {
-	args        []string // positional args before the prompt; use "" as prompt placeholder
-	stdinPrompt bool     // if true, prompt is passed via stdin instead of args
+	// args is the argv. "" is the prompt, and must follow "--"; a flag ending
+	// in "=" takes the prompt as its value instead. Either way a prompt that
+	// starts with "-" cannot be read as a flag.
+	args        []string
+	stdinPrompt bool // if true, prompt is passed via stdin instead of args
 	// parse reads the CLI's structured output, nil for plain text.
 	parse func(stdout []byte) (cliParsed, error)
 	// rejected is what a CLI too old for the JSON flag prints on one stderr
@@ -180,9 +183,12 @@ type cliTemplate struct {
 func (t cliTemplate) buildArgs(prompt string) []string {
 	var out []string
 	for _, a := range t.args {
-		if a == "" {
+		switch {
+		case a == "":
 			out = append(out, prompt)
-		} else {
+		case strings.HasSuffix(a, "="):
+			out = append(out, a+prompt)
+		default:
 			out = append(out, a)
 		}
 	}
@@ -192,36 +198,38 @@ func (t cliTemplate) buildArgs(prompt string) []string {
 // cliTemplates maps provider ID (or head ID) to invocation template.
 // To add a new CLI tool, add an entry here and in capabilities/data.json.
 var cliTemplates = map[string]cliTemplate{
-	// claude --print --output-format json "<prompt>"
+	// claude --print --output-format json -- "<prompt>"
 	// (https://code.claude.com/docs/en/cli-reference, https://code.claude.com/docs/en/headless).
 	// --output-format arrived in 0.2.66; older builds fail in commander with this line.
 	"anthropic": {
-		args: []string{"--print", "--output-format", "json", ""}, parse: parseClaudeJSON,
+		args: []string{"--print", "--output-format", "json", "--", ""}, parse: parseClaudeJSON,
 		rejected:  []string{"error: unknown option '--output-format'"},
-		plainArgs: []string{"--print", ""},
+		plainArgs: []string{"--print", "--", ""},
 	},
-	// codex exec --json "<prompt>": bare codex opens its TUI (#491). exec refuses to run outside a
+	// codex exec --json -- "<prompt>": bare codex opens its TUI (#491). exec refuses to run outside a
 	// git repo unless told; it stays read-only (https://learn.chatgpt.com/docs/non-interactive-mode).
 	// exec --json arrived in rust-v0.8.0 (openai/codex#1603); older builds fail in clap with this line.
 	"openai": {
-		args: []string{"exec", "--json", "--skip-git-repo-check", ""}, parse: parseCodexJSON,
+		args: []string{"exec", "--json", "--skip-git-repo-check", "--", ""}, parse: parseCodexJSON,
 		rejected:  []string{"unexpected argument '--json' found"},
-		plainArgs: []string{"exec", "--skip-git-repo-check", ""},
+		plainArgs: []string{"exec", "--skip-git-repo-check", "--", ""},
 	},
-	// gemini --output-format json --prompt "<prompt>": --prompt forces headless mode
+	// gemini --output-format json --prompt="<prompt>": --prompt forces headless mode
 	// (google-gemini/gemini-cli docs/cli/headless.md, docs/cli/cli-reference.md). --output-format
 	// arrived in v0.6.0; older builds fail in strict yargs with "Unknown arguments: output-format, outputFormat".
 	"google": {
-		args: []string{"--output-format", "json", "--prompt", ""}, parse: parseGeminiJSON,
+		args: []string{"--output-format", "json", "--prompt="}, parse: parseGeminiJSON,
 		rejected:  []string{"Unknown argument", "output-format"},
-		plainArgs: []string{""},
+		plainArgs: []string{"--", ""},
 	},
-	"antigravity": {args: []string{"--print", ""}}, // agy --print "<prompt>", bare agy launches its interactive TUI and, unlike codex, still exits 0 (#492)
+	// agy --print="<prompt>": bare agy launches its TUI and still exits 0 (#492).
+	// agy parses flags after "--", so the prompt goes in the flag's value.
+	"antigravity": {args: []string{"--print="}},
 	"cursor":      {args: []string{"--stdio"}, stdinPrompt: true},
-	"amazon":      {args: []string{""}},                       // kiro "<prompt>"
-	"codeium":     {args: []string{""}},                       // windsurf "<prompt>"
-	"github":      {args: []string{"copilot", "suggest", ""}}, // gh-copilot
-	"sourcegraph": {args: []string{"ask", ""}},                // cody ask "<prompt>"
+	"amazon":      {args: []string{"--", ""}},                       // kiro -- "<prompt>"
+	"codeium":     {args: []string{"--", ""}},                       // windsurf -- "<prompt>"
+	"github":      {args: []string{"copilot", "suggest", "--", ""}}, // gh-copilot
+	"sourcegraph": {args: []string{"ask", "--", ""}},                // cody ask -- "<prompt>"
 	"continue":    {stdinPrompt: true},
-	"amp":         {args: []string{""}},
+	"amp":         {args: []string{"--", ""}},
 }
