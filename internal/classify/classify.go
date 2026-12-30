@@ -50,6 +50,8 @@ type Vectored struct {
 	Vec    []float32
 	Enum   string
 	Passed bool
+	// Domain is the example's <kind>.<area> key, what KindNear votes on.
+	Domain string
 }
 
 // EnumEvidence is one enum's record among the neighbours.
@@ -101,7 +103,7 @@ func Load(examples []evalset.Example) (*Corpus, error) {
 			continue
 		}
 		byModel[e.EmbedModel] = append(byModel[e.EmbedModel],
-			Vectored{Vec: v, Enum: e.Enum, Passed: e.Passed})
+			Vectored{Vec: v, Enum: e.Enum, Passed: e.Passed, Domain: e.Domain})
 	}
 	if len(byModel) == 0 {
 		return nil, ErrNoVectors
