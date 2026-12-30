@@ -1423,6 +1423,10 @@ config.toml to allow it out</pre>
         <p>The rules live in <span class="fx">registry/sensitivity.yaml</span>, built into the binary and overridable at <span class="fx">$HYDRA_HOME/registry/sensitivity.yaml</span>. They cover env files, private keys, cloud and cluster credentials, tfstate, SSH and package-manager config, and <span class="fx">~/.hydra</span> itself, with an <span class="fx">allow</span> list so a committed <span class="fx">.env.example</span> is not treated as a secret. Turn the floor off with:</p>
         <pre translate="no">[egress]
   strict = false   <span class="c"># default true; a config with no [egress] section is strict</span></pre>
+        <p>A subprocess model declared local-only, such as the <span class="fx">ollama</span> CLI, runs behind a local proxy that lets it reach loopback and nothing else. If its server runs on another machine, list that address or range:</p>
+        <pre translate="no">[egress]
+  local_hosts = ["192.168.1.20", "10.8.0.0/24"]   <span class="c"># IP literals or CIDR, no names</span></pre>
+        <p>Names are refused because the proxy never sends one to DNS. Cloud metadata addresses (169.254.169.254, 169.254.170.2, fd00:ec2::254) stay refused even when a listed range covers them.</p>
       </div>
       <div class="sub"><div class="lbl">What it guarantees</div>
         <p>No file matching a rule reaches a model that leaves the machine, errors deny rather than allow, and a payload that declares no origin is refused, so a new code path that forgets the gate breaks loudly instead of leaking quietly. Every decision is recorded in the ledger with the rule that made it.</p>

@@ -27,6 +27,10 @@ type Egress struct {
 	// than sending it to one that reaches the network. Absent means on: a
 	// config file written before the gate existed must not read as an opt-out.
 	Strict *bool `toml:"strict,omitempty"`
+	// LocalHosts are the addresses or CIDR ranges, beyond loopback, that a
+	// local-only head may reach, e.g. a model server on another LAN machine.
+	// Names are not accepted: the gate never resolves one.
+	LocalHosts []string `toml:"local_hosts,omitempty"`
 }
 
 // OpenRouter admits individual models from OpenRouter's catalogue as routable
