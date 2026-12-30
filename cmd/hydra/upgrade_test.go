@@ -18,21 +18,27 @@ import (
 	"github.com/ankit373/hydra/internal/update"
 )
 
-func TestIsHomebrewInstall(t *testing.T) {
-	tests := []struct {
-		path string
-		want bool
-	}{
-		{"/usr/local/Cellar/hydra/1.2.0/bin/hyctl", true},
-		{"/opt/homebrew/Cellar/hydra/1.2.0/bin/hyctl", true},
-		{"/home/linuxbrew/.linuxbrew/Cellar/hydra/1.2.0/bin/hyctl", true},
-		{"/usr/local/bin/hyctl", false},
-		{"/home/user/.local/bin/hyctl", false},
-		{"/Applications/hyctl", false},
+func TestPackageManager(t *testing.T) {
+	tests := []struct{ path, want string }{
+		{"/usr/local/Cellar/hydra/1.2.0/bin/hyctl", "Homebrew"},
+		{"/opt/homebrew/Cellar/hydra/1.2.0/bin/hyctl", "Homebrew"},
+		{"/home/linuxbrew/.linuxbrew/Cellar/hydra/1.2.0/bin/hyctl", "Homebrew"},
+		{"/usr/local/lib/node_modules/hyctl/bin/hyctl", "npm"},
+		{`C:\Users\a\AppData\Roaming\npm\node_modules\hyctl\bin\hyctl.exe`, "npm"},
+		{"/home/user/.cache/hyctl/1.10.0/hyctl", "pip"},
+		{`C:\Users\a\.cache\hyctl\1.10.0-rc.1\hyctl.exe`, "pip"},
+		{"/usr/local/bin/hyctl", ""},
+		{"/home/user/.local/bin/hyctl", ""},
+		{"/home/user/.cache/hyctl/hyctl", ""},
+		{"/Applications/hyctl", ""},
 	}
 	for _, tt := range tests {
-		if got := isHomebrewInstall(tt.path); got != tt.want {
-			t.Errorf("isHomebrewInstall(%q) = %v, want %v", tt.path, got, tt.want)
+		path := tt.path
+		if strings.Contains(path, `\`) && runtime.GOOS != "windows" {
+			path = strings.ReplaceAll(path, `\`, "/")
+		}
+		if got, _ := packageManager(path); got != tt.want {
+			t.Errorf("packageManager(%q) = %q, want %q", tt.path, got, tt.want)
 		}
 	}
 }
@@ -74,23 +80,29 @@ func oldHyctl(t *testing.T) string {
 	return exe
 }
 
-// A Homebrew install must not be touched: `brew upgrade hyctl` is printed
-// instead, and nothing is fetched.
-func TestRunUpgrade_HomebrewInstallFetchesNothing(t *testing.T) {
+// An install a package manager owns must not be touched: its own upgrade
+// command is printed instead, and nothing is fetched (#1069).
+func TestRunUpgrade_ManagedInstallFetchesNothing(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		t.Error("a Homebrew install reached the network")
+		t.Error("a managed install reached the network")
 	}))
 	t.Cleanup(srv.Close)
 	orig := update.ReleaseURL
 	update.ReleaseURL = srv.URL
 	t.Cleanup(func() { update.ReleaseURL = orig })
 
-	out, err := upgradeAt(t, "/opt/homebrew/Cellar/hydra/1.2.0/bin/hyctl")
-	if err != nil {
-		t.Fatalf("runUpgrade() = %v, want nil (the brew path is a no-op success)", err)
-	}
-	if !strings.Contains(out, "brew upgrade hyctl") {
-		t.Errorf("output = %q, want it to point at `brew upgrade hyctl`", out)
+	for _, c := range []struct{ exe, want string }{
+		{"/opt/homebrew/Cellar/hydra/1.2.0/bin/hyctl", "brew upgrade hyctl"},
+		{"/usr/local/lib/node_modules/hyctl/bin/hyctl", "npm install -g hyctl@latest"},
+		{"/home/user/.cache/hyctl/1.10.0/hyctl", "pip install -U hyctl"},
+	} {
+		out, err := upgradeAt(t, c.exe)
+		if err != nil {
+			t.Errorf("%s: runUpgrade() = %v, want nil (pointing at the manager is a success)", c.exe, err)
+		}
+		if !strings.Contains(out, c.want) {
+			t.Errorf("%s: output = %q, want it to point at %q", c.exe, out, c.want)
+		}
 	}
 }
 
