@@ -90,25 +90,6 @@ hyctl dispatch --local --kind classification --check match:labels=labels.txt "la
 hyctl edit --file "$PWD/slug.go" --enum MODERATE --prompt "drop punctuation and collapse repeated dashes so slug_test.go passes"
 ```
 
-## How it checks
-
-| Kind of work | Example | How Hydra checks it | What exists today |
-|---|---|---|---|
-| Write | draft a reply, rewrite a paragraph | several models agree; a judge picks the best; you confirm the outcome | agreement (`--confidence`) and a judge (`--swarm-mode best`); outcomes via `hyctl trust outcome`; a yes/no rubric from the request via `--check gen` |
-| Summarise | a report, a call transcript | every claim appears in the source | `--check ground` or `hyctl oracle ground`, numbers, dates, names, paths, identifiers and quoted phrases only; sentence by sentence via `--check gen` |
-| Extract | invoice fields, contract terms to JSON | the output fits a schema, required fields are present | any command via `--check cmd:...` or `hyctl oracle verify --candidate`; fields and source values via `--check gen`, a second model's extraction via `--check gen:roundtrip` |
-| Classify | label tickets, route emails | the label is one of the allowed set; models agree | `--check match:labels=<file>` and `match` verifiers in `hyctl serve`; the label set the request names via `--check gen`; agreement via `--confidence` |
-| Translate | release notes into German | models agree | agreement only; no dedicated check yet |
-| Answer from documents | questions over files you give it | the answer is grounded in the given text | `--check ground` or `hyctl oracle ground` |
-| Analyse | compare numbers, explain a trend | a script recomputes the figures | any command via `--check cmd:...` or `hyctl oracle verify` |
-| Code | edit, generate, review | tests, build, lint; a file many others depend on needs more confidence | `hyctl edit`, `hyctl vet`, `hyctl graph blast`, `hyverify`; Go tests another model writes for the change, run with the network off, via `--check gen:tests=<file>` |
-
-A check is not equally good on every model's answers. Strong models make subtler mistakes, so their wrong answers get past tests more often: in a public pilot, HumanEval+ base tests passed 0.7% of vicuna-7b's wrong answers and 40.6% of gpt-4's. `hyctl trust certify-table` keeps each check's false-pass rate per model and kind of work, with an upper bound, and never pools models. A model with few labelled wrong answers gets a wide bound, which is valid and simply counts for little.
-
-`hyctl dispatch --certify 0.05 --check ...` uses these bounds for high-stakes work: it prints "certified" only when the checks' evidence clears a bar set by alpha, and otherwise asks the next model, up to `--certify-candidates` (default 3), with alpha split over them before the first call. If none is certified it prints "not verified" with the reason, such as how many labelled wrong answers it still needs. The outcome is written on the request's span. Alpha is the chance of accepting a wrong answer, per task. It is never the chance that an accepted answer is wrong: that is not bounded. Grounded answers and writing will mostly print "not verified" until their checks get much stronger, and that is the correct answer.
-
-`--check` judges one answer, and a real fail reruns once on a stronger model: [how checks work](https://hydra.uvansa.com/docs.html#check). Each kind of work also has a menu of [recipes](https://hydra.uvansa.com/docs.html#recipe).
-
 ---
 
 ## Install
@@ -169,15 +150,38 @@ Every command: [command reference](https://hydra.uvansa.com/docs.html#commands).
 
 ---
 
-## The main ideas
+## How it picks
 
 **Routing.** Hydra finds your models in about two seconds and sends each request to the lowest-cost one measured good enough at that kind of work, with stronger models behind it as the fallback chain. `--enum` or `--tier` pins a level, and `--dry-run` shows the chain. [Discovery](https://hydra.uvansa.com/docs.html#probe) · [routing levels](https://hydra.uvansa.com/docs.html#tiers) · [dispatch](https://hydra.uvansa.com/docs.html#dispatch) · [swarm](https://hydra.uvansa.com/docs.html#swarm)
 
+## How it checks
+
+| Kind of work | Example | How Hydra checks it | What exists today |
+|---|---|---|---|
+| Write | draft a reply, rewrite a paragraph | several models agree; a judge picks the best; you confirm the outcome | agreement (`--confidence`) and a judge (`--swarm-mode best`); outcomes via `hyctl trust outcome`; a yes/no rubric from the request via `--check gen` |
+| Summarise | a report, a call transcript | every claim appears in the source | `--check ground` or `hyctl oracle ground`, numbers, dates, names, paths, identifiers and quoted phrases only; sentence by sentence via `--check gen` |
+| Extract | invoice fields, contract terms to JSON | the output fits a schema, required fields are present | any command via `--check cmd:...` or `hyctl oracle verify --candidate`; fields and source values via `--check gen`, a second model's extraction via `--check gen:roundtrip` |
+| Classify | label tickets, route emails | the label is one of the allowed set; models agree | `--check match:labels=<file>` and `match` verifiers in `hyctl serve`; the label set the request names via `--check gen`; agreement via `--confidence` |
+| Translate | release notes into German | models agree | agreement only; no dedicated check yet |
+| Answer from documents | questions over files you give it | the answer is grounded in the given text | `--check ground` or `hyctl oracle ground` |
+| Analyse | compare numbers, explain a trend | a script recomputes the figures | any command via `--check cmd:...` or `hyctl oracle verify` |
+| Code | edit, generate, review | tests, build, lint; a file many others depend on needs more confidence | `hyctl edit`, `hyctl vet`, `hyctl graph blast`, `hyverify`; Go tests another model writes for the change, run with the network off, via `--check gen:tests=<file>` |
+
+A check is not equally good on every model's answers. Strong models make subtler mistakes, so their wrong answers get past tests more often: in a public pilot, HumanEval+ base tests passed 0.7% of vicuna-7b's wrong answers and 40.6% of gpt-4's. `hyctl trust certify-table` keeps each check's false-pass rate per model and kind of work, with an upper bound, and never pools models. A model with few labelled wrong answers gets a wide bound, which is valid and simply counts for little.
+
+`hyctl dispatch --certify 0.05 --check ...` uses these bounds for high-stakes work: it prints "certified" only when the checks' evidence clears a bar set by alpha, and otherwise asks the next model, up to `--certify-candidates` (default 3), with alpha split over them before the first call. If none is certified it prints "not verified" with the reason, such as how many labelled wrong answers it still needs. The outcome is written on the request's span. Alpha is the chance of accepting a wrong answer, per task. It is never the chance that an accepted answer is wrong: that is not bounded. Grounded answers and writing will mostly print "not verified" until their checks get much stronger, and that is the correct answer.
+
+`--check` judges one answer, and a real fail reruns once on a stronger model: [how checks work](https://hydra.uvansa.com/docs.html#check). Each kind of work also has a menu of [recipes](https://hydra.uvansa.com/docs.html#recipe).
+
 **Checking and trust.** `--check` judges one answer. `--confidence 0.95` asks models one at a time and stops once the answer is that likely to be right, using a record of how often each model and check has been right before. [Confidence](https://hydra.uvansa.com/docs.html#confidence) · [calibration](https://hydra.uvansa.com/docs.html#trust) · [the math](https://hydra.uvansa.com/first-principles.html)
 
-**Cost and budget.** Every request is logged with its tokens and an estimated cost, clearly labelled as an estimate. `hyctl cost` and `hyctl stats` show where the money went. Once 30 answers have been checked, the usage view in `hyctl tui` shows what each passed answer cost, with its pass rate and a 95% interval, beside the best single model on your own record for the same kind of work. A budget governor steps down to lower-cost models as usage climbs. [Cost](https://hydra.uvansa.com/docs.html#cost) · [budget governor](https://hydra.uvansa.com/docs.html#governor)
+---
+
+## The main ideas
 
 **Privacy and local-only.** Files like `.env` or `~/.aws/credentials` never reach a model that leaves your machine, and with local-only on, a prompt holding personal data goes to a local model. Each agent gets only its own key. `hyctl security` reads the audit log and says what the agents did. [Egress gate](https://hydra.uvansa.com/docs.html#egress) · [PII](https://hydra.uvansa.com/docs.html#policy) · [least privilege](https://hydra.uvansa.com/docs.html#least-privilege) · [security](https://hydra.uvansa.com/docs.html#security)
+
+**Cost and budget.** Every request is logged with its tokens and an estimated cost, clearly labelled as an estimate. `hyctl cost` and `hyctl stats` show where the money went. Once 30 answers have been checked, the usage view in `hyctl tui` shows what each passed answer cost, with its pass rate and a 95% interval, beside the best single model on your own record for the same kind of work. A budget governor steps down to lower-cost models as usage climbs. [Cost](https://hydra.uvansa.com/docs.html#cost) · [budget governor](https://hydra.uvansa.com/docs.html#governor)
 
 **Serve.** `hyctl serve` puts the router behind an OpenAI-compatible endpoint on loopback, so any tool that speaks OpenAI routes through Hydra. [hyctl serve](https://hydra.uvansa.com/docs.html#serve) · [routing objective](https://hydra.uvansa.com/docs.html#serve-objective)
 
@@ -189,9 +193,15 @@ Every command: [command reference](https://hydra.uvansa.com/docs.html#commands).
 
 **The TUI and the desktop app.** `hyctl tui` is a terminal cockpit where you type a task and it runs, with several tasks at once in their own threads. The desktop app does the same in a window and needs no terminal. [TUI](https://hydra.uvansa.com/docs.html#tui) · [desktop app](https://hydra.uvansa.com/docs.html#app)
 
+Settings live in `~/.hydra/config.toml`: [configuration](https://hydra.uvansa.com/docs.html#config). To add a model: [adding a model](https://hydra.uvansa.com/docs.html#add-model).
+
+---
+
+## For code
+
 **Code.** `hyctl edit` makes a change, runs your tests and rolls back on failure. `hyctl vet` reviews a diff, and a file many others depend on needs more confidence before a change to it is accepted. [edit](https://hydra.uvansa.com/docs.html#edit) · [blast radius](https://hydra.uvansa.com/docs.html#blast-radius) · [verifiers](https://hydra.uvansa.com/docs.html#oracle)
 
-Settings live in `~/.hydra/config.toml`: [configuration](https://hydra.uvansa.com/docs.html#config). To add a model: [adding a model](https://hydra.uvansa.com/docs.html#add-model).
+`hyctl review` shows the diff of each file Hydra edited, can send it to another model for review (`review qa`), and approves it or rolls it back. `hyctl graph blast <file>` shows how much of the repo depends on a file, and `hyctl graph parallel <file>...` says how many agents can edit a set of files at once. `hyverify` is a second binary that runs a repo's own verifier against a candidate file and records the verdict as a labelled example, with no router and no Hydra config. In `hyctl tui`, Auto mode plans, edits, runs your tests and feeds failures back for up to two fixes. [review](https://hydra.uvansa.com/docs.html#review) · [graph blast](https://hydra.uvansa.com/docs.html#graph-blast) · [graph parallel](https://hydra.uvansa.com/docs.html#graph-parallel) · [TUI modes](https://hydra.uvansa.com/docs.html#tui-modes)
 
 ---
 
