@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -165,6 +166,9 @@ func TestAgyExecute_PassesModelViaFlagAndNeverTouchesSettings(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("agy invoked with args %v, want --model claude-sonnet-4.5 among them", args)
+	}
+	if !slices.Contains(args, "--print=hello") {
+		t.Errorf("agy invoked with args %v, want the prompt as --print=hello (#1566)", args)
 	}
 
 	// settings.json must be byte-identical, no swap, no restore, nothing.
