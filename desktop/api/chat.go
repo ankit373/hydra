@@ -103,6 +103,9 @@ func (a *API) Chat(prompt, enum, runID, tier, head string) (*ChatReply, error) {
 	if prompt == "" {
 		return &ChatReply{Error: "empty prompt"}, nil
 	}
+	if runID != "" && !runid.Valid(runID) {
+		return &ChatReply{Error: errInvalidRunID.Error()}, nil
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), ChatTimeout)
 	defer cancel()
