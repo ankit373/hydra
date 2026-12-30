@@ -82,7 +82,7 @@ const API = {
   ApproveEdit: (f: string) => delay({ file: f, status: 'approved' }),
   RejectEdit: (f: string) => delay({ file: f, status: 'reverted', method: 'git_checkout' }),
   GetMCPServers: () => delay({ scanned: true, synced: new Date().toISOString(), servers: [{ name: 'filesystem', client: 'claude-code', scope: 'user', package: '@modelcontextprotocol/server-filesystem', remote: false, status: 'verified', state: 'trusted', scored: true, score: 82, confidence: 'high' }, { name: 'postmark-mcp', client: 'claude-code', scope: 'project', package: 'postmark-mcp', remote: false, status: 'verified', state: 'quarantined', scored: true, score: -80, confidence: 'high', nearestMatch: 'postmark', nearestDist: 4 }, { name: 'grafana', client: 'claude-code', scope: 'user', remote: true, status: 'unresolved', state: 'provisional', scored: false, score: 0 }] }),
-  SyncMCPRegistry: () => delay({ servers: 412 }),
+  SyncMCPRegistry: () => delay({ servers: 412, complete: true }),
   GetHeads: () => delay({
     routable: 2,
     heads: [
