@@ -4,7 +4,10 @@ package dispatch
 
 import (
 	"context"
+	"encoding/json"
 	"log"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/ankit373/hydra/internal/egress"
@@ -33,6 +36,12 @@ func redactOutgoing(o outgoing, v *policy.Vault, rules *egress.Rules) outgoing {
 		msgs := make([]executor.Message, len(o.msgs))
 		for i, m := range o.msgs {
 			m.Content = policy.RedactReversible(m.Content, v)
+			// Cloned: a local head later in the chain is sent the originals.
+			m.ToolCalls = slices.Clone(m.ToolCalls)
+			for j := range m.ToolCalls {
+				fn := &m.ToolCalls[j].Function
+				fn.Arguments = redactArguments(fn.Arguments, v)
+			}
 			msgs[i] = m
 		}
 		o.msgs = msgs
@@ -52,6 +61,89 @@ func redactOutgoing(o outgoing, v *policy.Vault, rules *egress.Rules) outgoing {
 	return o
 }
 
+// redactArguments redacts a tool call's JSON arguments value by value, so what is
+// sent still parses. It is always re-encoded, which undoes any escape that hid a value.
+func redactArguments(args string, v *policy.Vault) string {
+	out, ok := mapJSONText(args, func(key, text string) string {
+		if red := policy.RedactReversible(text, v); red != text || key == "" {
+			return red
+		}
+		// {"password": "x"} is a secret only by its key, which text does not carry.
+		if !slices.Contains(policy.DetectPII(policy.Request{Prompt: key + `: "` + text + `"`}), credentialsDetector) {
+			return text
+		}
+		return v.Placeholder(credentialsDetector, text)
+	})
+	if !ok {
+		return policy.RedactReversible(args, v)
+	}
+	return out
+}
+
+// credentialsDetector is the policy detector that needs a key beside the value.
+const credentialsDetector = "credentials"
+
+// restoreArguments puts values back inside the JSON strings that hold them, so
+// one with a quote or a newline in it does not break the client's parse.
+func restoreArguments(args string, v *policy.Vault) (string, []string) {
+	var unknown []string
+	changed := false
+	out, ok := mapJSONText(args, func(_, text string) string {
+		restored, u := v.Restore(text)
+		unknown = append(unknown, u...)
+		changed = changed || restored != text
+		return restored
+	})
+	if !ok {
+		return v.Restore(args)
+	}
+	if !changed {
+		return args, unknown
+	}
+	return out, unknown
+}
+
+// mapJSONText rewrites every string, object key and number in raw with f, which is
+// given the object key a value sits under. A number f changes becomes a string.
+func mapJSONText(raw string, f func(key, text string) string) (string, bool) {
+	dec := json.NewDecoder(strings.NewReader(raw))
+	dec.UseNumber()
+	var root any
+	if err := dec.Decode(&root); err != nil {
+		return "", false
+	}
+	var walk func(key string, node any) any
+	walk = func(key string, node any) any {
+		switch n := node.(type) {
+		case string:
+			return f(key, n)
+		case json.Number:
+			if s := f(key, n.String()); s != n.String() {
+				return s
+			}
+		case []any:
+			for i := range n {
+				n[i] = walk(key, n[i])
+			}
+		case map[string]any:
+			out := make(map[string]any, len(n))
+			// Sorted, so placeholder numbers do not depend on map order.
+			for _, k := range slices.Sorted(maps.Keys(n)) {
+				out[f("", k)] = walk(k, n[k])
+			}
+			return out
+		}
+		return node
+	}
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false) // or the head reads \u003c\u003cEMAIL_1
+	if err := enc.Encode(walk("", root)); err != nil {
+		return "", false
+	}
+	return strings.TrimSuffix(b.String(), "\n"), true
+}
+
 // restoreResponse puts the vault's values back into the answer and any tool
 // call arguments. It returns the placeholders the head made up, and why the
 // answer could not use a value it was given as a placeholder ("" when it could).
@@ -61,7 +153,7 @@ func restoreResponse(resp *executor.Response, v *policy.Vault) ([]string, string
 	resp.Output, unknown = v.Restore(resp.Output)
 	for i := range resp.ToolCalls {
 		var u []string
-		resp.ToolCalls[i].Function.Arguments, u = v.Restore(resp.ToolCalls[i].Function.Arguments)
+		resp.ToolCalls[i].Function.Arguments, u = restoreArguments(resp.ToolCalls[i].Function.Arguments, v)
 		unknown = append(unknown, u...)
 	}
 	if miss == "" && len(unknown) > 0 {

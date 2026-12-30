@@ -89,6 +89,13 @@ func RedactReversible(text string, v *Vault) string {
 	return b.String()
 }
 
+// Placeholder replaces one whole value the caller already knows is a kind.
+func (v *Vault) Placeholder(kind, value string) string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return "<<" + v.keyFor(value, kind, strings.ToUpper(value)) + ">>"
+}
+
 // AddValues makes every later RedactReversible replace these values too, as
 // kind. A value overlapping a pattern hit is left to the pattern (#1881).
 func (v *Vault) AddValues(kind string, values []string) {

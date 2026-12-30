@@ -302,6 +302,7 @@ internal/policy/        ← PII detection + local-only enforcement. `Redact` lab
                           `Restore` puts values back and reports placeholders it never issued.
                           `hyctl dispatch --redact` or `[policies.pii] action = "redact"` sends remote heads
                           that form and restores the answer before checks; local heads get the original.
+                          Tool-call arguments go both ways too, value by value inside their JSON (#2349).
                           The ledger's provenance counts kinds sent as placeholders; `hyctl egress receipt`.
                           `--redact=names`: a local head with an eligible saved `policy ner` report marks names
                           (`entity.Spans`) into the vault first; a failed pass sends nothing (#1881).
