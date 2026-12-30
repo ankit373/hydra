@@ -172,7 +172,7 @@ func TestCkScorecardFor_FromRealCalibrator(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("got %d rows, want the model's 2 domains: %+v", len(got), got)
 	}
-	if got[0].Domain != "ts" {
+	if got[0].Domain != "code.ts" {
 		t.Errorf("rows not most-observed first: %+v", got)
 	}
 	for _, s := range got {
