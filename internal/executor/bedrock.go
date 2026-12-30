@@ -5,6 +5,7 @@ package executor
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -119,6 +120,39 @@ func bedrockTools(defs []ToolDef) []bedrockTool {
 		}})
 	}
 	return out
+}
+
+// bedrockCachePoint is Converse's cache breakpoint, its form of cache_control.
+var bedrockCachePoint = map[string]any{"cachePoint": map[string]string{"type": "default"}}
+
+// bedrockCacheFields says where a model takes a cache point, per the Bedrock
+// prompt-caching table: Claude in system and tools, Nova in system only.
+func bedrockCacheFields(model string) (system, tools bool) {
+	id := model
+	for _, geo := range []string{"us.", "eu.", "apac.", "jp.", "au.", "us-gov.", "global."} {
+		id = strings.TrimPrefix(id, geo)
+	}
+	switch {
+	case strings.HasPrefix(id, "anthropic.claude-3"), strings.HasPrefix(id, "anthropic.claude-v"),
+		strings.HasPrefix(id, "anthropic.claude-instant"):
+		return false, false
+	case strings.HasPrefix(id, "anthropic.claude-"):
+		return true, true
+	case strings.HasPrefix(id, "amazon.nova-"):
+		return true, false
+	}
+	return false, false
+}
+
+// cachedBedrockTools sorts tools by name, so caller order cannot split the
+// cached prefix, and ends the list with a cache point.
+func cachedBedrockTools(tools []bedrockTool) []any {
+	slices.SortStableFunc(tools, func(a, b bedrockTool) int { return strings.Compare(a.ToolSpec.Name, b.ToolSpec.Name) })
+	out := make([]any, 0, len(tools)+1)
+	for _, t := range tools {
+		out = append(out, t)
+	}
+	return append(out, bedrockCachePoint)
 }
 
 // bedrockToolChoice translates OpenAI's tool_choice onto Converse's union. The
