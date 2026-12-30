@@ -289,6 +289,10 @@ pip install hyctl
 <span class="c"># Standalone installer, macOS and Linux</span>
 curl -fsSL https://raw.githubusercontent.com/ankit373/hydra/main/install.sh | sh
 
+<span class="c"># Debian or Ubuntu, and Fedora or RHEL: the .deb or .rpm from the releases page</span>
+sudo apt install ./hydra_&lt;version&gt;_linux_amd64.deb
+sudo dnf install ./hydra_&lt;version&gt;_linux_amd64.rpm
+
 <span class="c"># Standalone installer, Windows (PowerShell)</span>
 irm https://raw.githubusercontent.com/ankit373/hydra/main/install.ps1 | iex
 
@@ -300,7 +304,7 @@ go build -o hyctl ./cmd/hydra</pre>
         <p>Both installers, and the npm and pip packages, check the download against the release's <span class="fx">checksums.txt</span>. They refuse to install if that file cannot be fetched, does not list the archive, or does not match, or if no sha256 tool is found. The file comes from the same release as the archive, so a match proves the download is intact, not that the release is genuine; <span class="fx">gh attestation verify</span> checks the build provenance. <span class="fx">HYDRA_INSECURE=1</span> skips the check. Pin a version with <span class="fx">HYDRA_VERSION</span> and change the directory with <span class="fx">HYDRA_BIN</span> (<span class="fx">$env:</span> on PowerShell). On Windows the script installs per user to <span class="fx">%LOCALAPPDATA%\Programs\hyctl</span> and adds it to your user <span class="fx">PATH</span>, with no administrator rights. Prebuilt archives are on the <a href="https://github.com/ankit373/hydra/releases">releases page</a>.</p>
       </div>
       <div class="sub"><div class="lbl">Platforms</div>
-        <p>Every release builds <span class="fx">hyctl</span> for macOS, Linux and Windows, each on x86-64 and ARM64. The <a href="https://github.com/ankit373/hydra#platform-support">README's platform table</a> is checked against the build matrix by a test. Windows has no Homebrew, so use npm, pip, <span class="fx">install.ps1</span> or the archive.</p>
+        <p>Every release builds <span class="fx">hyctl</span> for macOS, Linux and Windows, each on x86-64 and ARM64. The <a href="https://github.com/ankit373/hydra#platform-support">README's platform table</a> is checked against the build matrix by a test. Windows has no Homebrew, so use npm, pip, <span class="fx">install.ps1</span> or the archive. Linux also gets a <span class="fx">.deb</span> and an <span class="fx">.rpm</span> for each architecture, which put <span class="fx">hyctl</span> and <span class="fx">hyverify</span> in <span class="fx">/usr/bin</span>; both are listed in <span class="fx">checksums.txt</span>.</p>
         <p>Not to be confused with the unrelated <span class="fx">hydra</span> and <span class="fx">hydra-cli</span> npm packages, or homebrew-core's <span class="fx">hydra</span> (a password cracker). This project's CLI is <span class="fx">hyctl</span>.</p>
       </div>
     </section>
@@ -330,7 +334,7 @@ hyctl probe                             <span class="c"># scan and display all a
 hyctl status                            <span class="c"># live state: models that can run, budget bars, burn-rate risk</span>
 hyctl tui                               <span class="c"># interactive cockpit, six views, ? for shortcuts</span>
 hyctl version                           <span class="c"># version, commit, build info</span>
-hyctl upgrade                           <span class="c"># self-update, checksum-verified (curl installs only; brew, npm and pip installs print their own command)</span>
+hyctl upgrade                           <span class="c"># self-update, checksum-verified (curl installs only; brew, npm, pip, .deb and .rpm installs print their own command)</span>
 
 <span class="c"># Model registry (add a new model at runtime: no rebuild)</span>
 hyctl models list                       <span class="c"># known models, marked with what can actually route now</span>

@@ -61,6 +61,7 @@ jobs:
           - { channel: archive, os: ubuntu-latest }
           - { channel: archive, os: macos-latest }
           - { channel: archive, os: windows-latest }
+          - { channel: deb, os: ubuntu-latest }
     defaults:
       run:
         shell: bash
