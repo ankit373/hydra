@@ -320,6 +320,18 @@ func TestOpenDir_SkipsCorruptLines(t *testing.T) {
 	}
 }
 
+// A read that fails partway is not the end of the file. Opening empty would
+// let the next Put rewrite the file from nothing and lose every answer in it.
+func TestOpenDir_ReturnsAReadError(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "answers.jsonl"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenDir(dir); err == nil {
+		t.Fatal("an unreadable answers file opened as an empty cache")
+	}
+}
+
 // Two `hyctl` processes is the documented setup, `hyctl serve` beside `hyctl
 // dispatch`. Each rewrites the whole file from what it has in memory, so the
 // one that opened first used to erase the other's answers and tallies (#1167).
