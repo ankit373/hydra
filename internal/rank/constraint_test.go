@@ -155,6 +155,27 @@ func TestCheapest_ClearingHeadsSortOnPrice(t *testing.T) {
 	}
 }
 
+// Cheapest orders on whatever price it is handed. Two heads at the same list
+// price, one reading 80% of its input from cache at a tenth of the input rate:
+// the warm one is cheaper, and with no hits the tie falls back to the id.
+func TestCheapest_CacheAwarePriceChangesOrder(t *testing.T) {
+	heads := []provider.Head{{ID: "a-cold", CapScore: 90}, {ID: "b-warm", CapScore: 90}}
+	both := func(string) Measurement {
+		return Measurement{Correct: 200, Total: 200, InDomainCorrect: 200, InDomainTotal: 200}
+	}
+	// $3 in, $0.30 cache read, $15 out, on 1000 in and 500 out.
+	nominal := func(share float64) float64 { return (1000*(1-share)*3 + 1000*share*0.3 + 500*15) / 1e6 }
+	cached := fixedPrice(map[string]float64{"a-cold": nominal(0), "b-warm": nominal(0.8)})
+	list := fixedPrice(map[string]float64{"a-cold": nominal(0), "b-warm": nominal(0)})
+
+	if got, _ := Cheapest(heads, Scores(heads, both), cached, 0.90); got[0].ID != "b-warm" {
+		t.Errorf("ran %s first, want the head with measured cache hits", got[0].ID)
+	}
+	if got, _ := Cheapest(heads, Scores(heads, both), list, 0.90); got[0].ID != "a-cold" {
+		t.Errorf("ran %s first with no cache history, want today's id order", got[0].ID)
+	}
+}
+
 // Which head runs must not depend on the order the candidates arrived in.
 // Probe order is not stable across machines or runs, so a comparator that
 // leaves ties to the input silently routes two identical machines differently.

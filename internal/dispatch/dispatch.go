@@ -712,7 +712,7 @@ func New(ctx context.Context) (*Dispatcher, error) {
 		heads:   result.Heads,
 		policy:  policy.New(policy.DefaultRules(cfg.Policies["pii"].Action)),
 		pricing: prices,
-		price:   headPrice(prices),
+		price:   headPrice(prices, cacheShares(cost.DefaultLogPath())),
 		budget:  budgetReg,
 		health:  health.Open(health.DefaultPath()),
 		cal:     cal,
@@ -1956,11 +1956,10 @@ func (d *Dispatcher) Constrained(domain string) (provider.Head, bool) {
 // the prompt.
 const nominalTokens = 1000
 
-// headPrice is what a nominal call to each head costs, and whether that is
-// known at all. Nothing is assumed free: pricing.EstimateCost answers 0 both
-// for a local head and for a broken pricing file, and reading the second as
-// the first would make an unpriceable head the cheapest thing on the machine.
-func headPrice(db *pricing.DB) rank.Price {
+// headPrice is a nominal call's cost per head, with its measured cache-read
+// share priced through CallCost. Unknown is not free: a broken pricing file
+// must not make an unpriceable head the cheapest thing on the machine.
+func headPrice(db *pricing.DB, cacheShare func(provider.Head) float64) rank.Price {
 	if db == nil {
 		return nil
 	}
@@ -1972,8 +1971,46 @@ func headPrice(db *pricing.DB) rank.Price {
 		if !modelKnown && !tierKnown {
 			return 0, false
 		}
-		return CallCost(db, h, pricing.Usage{In: nominalTokens, Out: nominalTokens / 2}), true
+		u := pricing.Usage{In: nominalTokens, Out: nominalTokens / 2}
+		if cacheShare != nil {
+			u.CacheRead = int(cacheShare(h) * nominalTokens)
+		}
+		return CallCost(db, h, u), true
 	}
+}
+
+// cacheShareDays is the window a head's cache-hit share is measured over: the
+// same two weeks the drift line reads, short enough to follow a prompt change.
+const cacheShareDays = 14
+
+// cacheShares reads each head's cache-read share of input from the cost log on
+// first use. Keyed by head, since caches are per model: a warm sibling does not
+// make a cold head cheaper.
+func cacheShares(path string) func(provider.Head) float64 {
+	var once sync.Once
+	var shares map[string]float64
+	return func(h provider.Head) float64 {
+		once.Do(func() {
+			rows, err := cost.LoadRows(path)
+			if err != nil && !errors.Is(err, cost.ErrNoLog) {
+				log.Printf("warning: cost log unreadable (%v), pricing heads without cache hits", err)
+				return
+			}
+			shares = cacheShareByHead(cost.FilterDays(rows, cacheShareDays))
+		})
+		return shares[h.ID]
+	}
+}
+
+// cacheShareByHead is cache reads over input per head; a head with none is absent.
+func cacheShareByHead(rows []cost.Row) map[string]float64 {
+	out := map[string]float64{}
+	for _, g := range cost.ByModel(rows) {
+		if g.CacheReadTokens > 0 && g.PromptTokens > 0 {
+			out[g.Key] = float64(g.CacheReadTokens) / float64(g.PromptTokens)
+		}
+	}
+	return out
 }
 
 // requirementFor is how sure this dispatch has to be, from the same defect
