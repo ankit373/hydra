@@ -8,9 +8,9 @@
   },
   "devDependencies": {
     "@adobe/leonardo-contrast-colors": "1.1.0",
-    "@terrazzo/cli": "2.10.0",
-    "@terrazzo/plugin-css": "2.10.0",
-    "colorjs.io": "0.5.2"
+    "@terrazzo/cli": "2.11.0",
+    "@terrazzo/plugin-css": "2.11.0",
+    "colorjs.io": "0.7.1"
   },
   "overrides": {
     "mout": "^1.2.4"
