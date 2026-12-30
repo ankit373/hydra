@@ -3,10 +3,12 @@
 package runlog
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -138,11 +140,15 @@ func TestSealSkipsAnAlreadyIndexedRun(t *testing.T) {
 	t.Setenv("HYDRA_HOME", t.TempDir())
 	id := runID("202601", 4)
 	writeRun(t, id, 5, 30*24*time.Hour)
+	raw, err := os.ReadFile(Path(id))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := Seal(7 * 24 * time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	// Simulate the crash: the loose file is back, the index still has it.
-	writeRun(t, id, 5, 30*24*time.Hour)
+	restoreLog(t, id, raw, 30*24*time.Hour)
 	res, err := Seal(7 * 24 * time.Hour)
 	if err != nil {
 		t.Fatal(err)
@@ -463,5 +469,69 @@ func TestOnDiskSizeOfAMissingFileIsZero(t *testing.T) {
 	tempHome(t)
 	if got := onDiskSize(filepath.Join(t.TempDir(), "absent")); got != 0 {
 		t.Errorf("onDiskSize = %d, want 0", got)
+	}
+}
+
+// The loose log is the last good copy when the sealed one is damaged, so an
+// index entry alone must not get it deleted (#2344).
+func TestSealKeepsALogItsSealedCopyDoesNotHold(t *testing.T) {
+	tempHome(t)
+	damaged, fine := runID("202601", 1), runID("202601", 2)
+	writeRun(t, damaged, 4, 48*time.Hour)
+	raw, err := os.ReadFile(Path(damaged))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Seal(24 * time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(filepath.Join(SegDir(), "2026-01.zst"), 5); err != nil {
+		t.Fatal(err)
+	}
+	restoreLog(t, damaged, raw, 48*time.Hour)
+	writeRun(t, fine, 2, 48*time.Hour)
+
+	res, err := Seal(24 * time.Hour)
+	if err == nil || !strings.Contains(err.Error(), damaged) {
+		t.Errorf("err = %v, want one naming %s", err, damaged)
+	}
+	if kept, _ := os.ReadFile(Path(damaged)); !bytes.Equal(kept, raw) {
+		t.Error("the only good copy of the run was deleted")
+	}
+	// One damaged run must not stop the others being sealed.
+	if ev, err := Load(fine); res.Runs != 1 || err != nil || len(ev) != 2 {
+		t.Errorf("res = %+v, second run has %d events, err=%v", res, len(ev), err)
+	}
+}
+
+// restoreLog puts a run's loose log back, as a crash before its removal would.
+func restoreLog(t *testing.T, runID string, raw []byte, age time.Duration) {
+	t.Helper()
+	if err := os.WriteFile(Path(runID), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-age)
+	if err := os.Chtimes(Path(runID), old, old); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A crash can leave half an index line. The next entry must not be glued to it,
+// or a run whose log is then deleted has no index entry at all.
+func TestSealAfterATornIndexLineStillIndexesTheNextRun(t *testing.T) {
+	tempHome(t)
+	if err := os.MkdirAll(SegDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(SegDir(), "2026-01.idx"), []byte(`{"run_id":"2026`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	id := runID("202601", 1)
+	writeRun(t, id, 3, 48*time.Hour)
+	if _, err := Seal(24 * time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if ev, err := Load(id); err != nil || len(ev) != 3 {
+		t.Errorf("got %d events, want 3, err=%v", len(ev), err)
 	}
 }
