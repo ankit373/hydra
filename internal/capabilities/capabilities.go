@@ -28,6 +28,33 @@ type Entry struct {
 	Provider string `json:"provider"`
 	CapScore int    `json:"capScore"`
 	Source   string `json:"source,omitempty"`
+
+	// What the model can be asked to do, nil or 0 when no public source says.
+	// Unknown never blocks a head; EffectiveContext is tokens it reliably uses.
+	EffectiveContext int   `json:"effectiveContext,omitempty"`
+	StrictJSON       *bool `json:"strictJSON,omitempty"`
+	Tools            *bool `json:"tools,omitempty"`
+}
+
+// Flags is the known capability flags as one short line, empty when none are.
+func (e Entry) Flags() string {
+	var parts []string
+	if e.EffectiveContext > 0 {
+		parts = append(parts, fmt.Sprintf("context %d", e.EffectiveContext))
+	}
+	for _, f := range []struct {
+		name string
+		v    *bool
+	}{{"strict json", e.StrictJSON}, {"tools", e.Tools}} {
+		switch {
+		case f.v == nil:
+		case *f.v:
+			parts = append(parts, f.name)
+		default:
+			parts = append(parts, "no "+f.name)
+		}
+	}
+	return strings.Join(parts, ", ")
 }
 
 type ollamaFamily struct {

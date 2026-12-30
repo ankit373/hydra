@@ -221,6 +221,7 @@ func (r serveRouter) options(req serve.Request) (dispatch.Options, *serve.Eviden
 		Messages:     msgs,
 		Tools:        req.Tools,
 		ToolChoice:   req.ToolChoice,
+		NeedsJSON:    req.NeedsJSON,
 		OnStream:     streamEvents(req.OnEvent),
 		RunID:        req.RequestID,
 		Conversation: conv,
