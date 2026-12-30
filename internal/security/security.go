@@ -244,7 +244,7 @@ func BuildWith(heads []provider.Head, servers []LocalServer) (*Report, error) {
 	r.RiskHistory = ledger.ByDayRisk(events)
 
 	r.Coverage = computeCoverage(pol, r.SupplyChain, runs, costCeilingDenials)
-	r.Agentic = computeAgentic(pol, r.SupplyChain, r.IntegrityIntact)
+	r.Agentic = computeAgentic(pol, r.SupplyChain, chainRes)
 
 	historyPath := DefaultScoreHistoryPath()
 	prior := loadScoreHistory(historyPath)

@@ -3741,7 +3741,7 @@ func printAgenticCoverage(r *security.Report) {
 		switch c.Status {
 		case security.Enforced, security.Configured:
 			label = okStyle.Render(label)
-		case security.Partial:
+		case security.Partial, security.NotEvaluated:
 			label = dimStyle.Render(label)
 		case security.Gap:
 			label = warnStyle.Render(label)
