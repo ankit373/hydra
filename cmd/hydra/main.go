@@ -162,14 +162,33 @@ func rootCmd() *cobra.Command {
 		},
 	}
 	root.SetVersionTemplate(versionText())
-	root.AddCommand(
-		cmdInit(), cmdProbe(), cmdStatus(), cmdTui(), cmdDispatch(),
-		cmdEdit(), cmdReview(), cmdVet(), cmdParallel(), cmdCost(), cmdStats(),
-		cmdPricing(), cmdTrust(), cmdGraph(), cmdContext(), cmdMCP(), cmdOracle(), cmdEval(), cmdTrace(), cmdModels(),
-		cmdWorkflow(), cmdRecipe(), cmdCompare(), cmdServe(), cmdRun(), cmdBench(),
-		cmdSecurity(), cmdPolicy(), cmdEgress(), cmdAsk(), cmdIdle(), cmdVersion(), cmdUpgrade(),
-		cmdRlimitExec(),
-	)
+	// Help lists commands by group, so code reads as one capability among several.
+	groups := []struct {
+		id, title string
+		cmds      []*cobra.Command
+	}{
+		{"route", "Route and check:", []*cobra.Command{
+			cmdDispatch(), cmdServe(), cmdRun(), cmdParallel(), cmdWorkflow(), cmdRecipe(),
+			cmdOracle(), cmdTrust(), cmdCompare(), cmdEval(), cmdAsk(),
+		}},
+		{"code", "For code:", []*cobra.Command{cmdEdit(), cmdReview(), cmdVet(), cmdGraph()}},
+		{"cost", "Cost and logs:", []*cobra.Command{cmdCost(), cmdStats(), cmdPricing(), cmdTrace(), cmdBench()}},
+		{"security", "Security:", []*cobra.Command{cmdSecurity(), cmdPolicy(), cmdEgress(), cmdMCP()}},
+		{"setup", "Setup:", []*cobra.Command{
+			cmdInit(), cmdProbe(), cmdStatus(), cmdModels(), cmdTui(), cmdContext(), cmdIdle(),
+			cmdVersion(), cmdUpgrade(),
+		}},
+	}
+	for _, g := range groups {
+		root.AddGroup(&cobra.Group{ID: g.id, Title: g.title})
+		for _, c := range g.cmds {
+			c.GroupID = g.id
+			root.AddCommand(c)
+		}
+	}
+	root.SetHelpCommandGroupID("setup")
+	root.SetCompletionCommandGroupID("setup")
+	root.AddCommand(cmdRlimitExec())
 	return root
 }
 
@@ -4104,7 +4123,7 @@ func cmdContext() *cobra.Command {
 func cmdGraph() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "graph",
-		Short: "Inspect the code dependency graph used for blast-radius routing",
+		Short: "Inspect the dependency graph used for blast-radius routing",
 	}
 	var graphPath string
 	var jsonOut bool

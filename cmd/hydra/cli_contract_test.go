@@ -524,3 +524,25 @@ func TestCLI_OracleHelpNamesChecksForTextAnswers(t *testing.T) {
 		}
 	}
 }
+
+// A visible command with no group lands in "Additional Commands", the one place
+// `hyctl --help` stops reading as a set of capabilities.
+func TestRootHelp_EveryVisibleCommandHasAGroup(t *testing.T) {
+	cliSandbox(t)
+
+	root := rootCmd()
+	root.InitDefaultHelpCmd()
+	root.InitDefaultCompletionCmd()
+	for _, c := range root.Commands() {
+		if c.IsAvailableCommand() && c.GroupID == "" {
+			t.Errorf("%q has no GroupID, so help lists it under Additional Commands", c.Name())
+		}
+	}
+	_, out, err := run(t, "--help")
+	if err != nil {
+		t.Fatalf("hyctl --help: %v", err)
+	}
+	if strings.Contains(out, "Additional Commands") {
+		t.Errorf("hyctl --help has an Additional Commands block:\n%s", out)
+	}
+}
