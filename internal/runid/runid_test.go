@@ -138,3 +138,16 @@ func TestResolve_NeverEmpty(t *testing.T) {
 		t.Error("ResolveTask with no explicit value and no env returned empty")
 	}
 }
+
+func TestValid(t *testing.T) {
+	for _, id := range []string{New(), "idle-20261230", "serve_1", "run.2"} {
+		if !Valid(id) {
+			t.Errorf("Valid(%q) = false, want true", id)
+		}
+	}
+	for _, id := range []string{"", "..", ".", "../x", "a/b", `a\b`, "/abs", "C:x", ".hidden", "a\x00b", strings.Repeat("a", 129)} {
+		if Valid(id) {
+			t.Errorf("Valid(%q) = true, want false", id)
+		}
+	}
+}
