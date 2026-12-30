@@ -10,7 +10,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -24,18 +26,22 @@ func TestAllowed(t *testing.T) {
 		allowed bool
 	}{
 		{"ipv4 loopback", "127.0.0.1", true},
-		{"ipv4 private 10/8", "10.1.2.3", true},
-		{"ipv4 private 172.16/12", "172.16.0.1", true},
-		{"ipv4 private 192.168/16", "192.168.1.1", true},
-		{"ipv4 link-local", "169.254.1.1", true},
+		{"ipv4 loopback range", "127.0.0.2", true},
+		{"ipv4 private 10/8", "10.1.2.3", false},
+		{"ipv4 private 172.16/12", "172.16.0.1", false},
+		{"ipv4 private 192.168/16", "192.168.1.1", false},
+		{"ipv4 link-local", "169.254.1.1", false},
+		{"ipv4 metadata", "169.254.169.254:80", false},
 		{"ipv4 public", "8.8.8.8", false},
 		{"ipv4 unspecified", "0.0.0.0", false},
 		{"ipv6 loopback", "::1", true},
 		{"ipv6 loopback bracketed", "[::1]", true},
-		{"ipv6 unique-local", "fc00::1", true},
-		{"ipv6 link-local with zone", "fe80::1%en0", true},
+		{"ipv6 unique-local", "fc00::1", false},
+		{"ipv6 link-local with zone", "fe80::1%en0", false},
+		{"ipv6 metadata", "[fd00:ec2::254]:80", false},
 		{"ipv6 public", "2001:4860:4860::8888", false},
 		{"ipv4-mapped public", "::ffff:8.8.8.8", false},
+		{"ipv4-mapped loopback", "::ffff:127.0.0.1", true},
 		{"ipv4 loopback with port", "127.0.0.1:9999", true},
 		{"ipv4 public with port", "8.8.8.8:443", false},
 		{"localhost", "localhost", true},
@@ -49,10 +55,46 @@ func TestAllowed(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := Allowed(tc.host); got != tc.allowed {
+			if got := Allowed(tc.host, nil); got != tc.allowed {
 				t.Errorf("Allowed(%q) = %v, want %v", tc.host, got, tc.allowed)
 			}
 		})
+	}
+}
+
+// A configured range opens only itself, and never the metadata addresses,
+// even when the range covers them.
+func TestAllowed_ConfiguredHosts(t *testing.T) {
+	allow := []netip.Prefix{
+		netip.MustParsePrefix("192.168.1.0/24"),
+		netip.MustParsePrefix("169.254.0.0/16"),
+		netip.MustParsePrefix("fd00::/8"),
+		netip.MustParsePrefix("fe80::/10"),
+		netip.MustParsePrefix("10.0.0.7/32"),
+	}
+	tests := []struct {
+		host    string
+		allowed bool
+	}{
+		{"192.168.1.20:11434", true},
+		{"192.168.2.20:11434", false},
+		{"10.0.0.7", true},
+		{"10.0.0.8", false},
+		{"169.254.1.1", true},
+		{"fe80::1%en0", true},
+		{"169.254.169.254", false},
+		{"169.254.169.254:80", false},
+		{"::ffff:169.254.169.254", false},
+		{"169.254.170.2", false},
+		{"[fd00:ec2::254]:80", false},
+		{"fd00:ec2::254", false},
+		{"fd00::1", true},
+		{"8.8.8.8", false},
+	}
+	for _, tc := range tests {
+		if got := Allowed(tc.host, allow); got != tc.allowed {
+			t.Errorf("Allowed(%q) = %v, want %v", tc.host, got, tc.allowed)
+		}
 	}
 }
 
@@ -66,7 +108,7 @@ func proxyClient(t *testing.T, addr string) *http.Client {
 }
 
 func TestGateway_AllowsLoopback(t *testing.T) {
-	g, err := Start(context.Background())
+	g, err := Start(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +131,7 @@ func TestGateway_AllowsLoopback(t *testing.T) {
 }
 
 func TestGateway_TunnelsLoopbackTLS(t *testing.T) {
-	g, err := Start(context.Background())
+	g, err := Start(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +155,7 @@ func TestGateway_TunnelsLoopbackTLS(t *testing.T) {
 }
 
 func TestGateway_RejectsPublicHTTP(t *testing.T) {
-	g, err := Start(context.Background())
+	g, err := Start(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +175,7 @@ func TestGateway_RejectsPublicHTTP(t *testing.T) {
 }
 
 func TestGateway_RejectsPublicConnect(t *testing.T) {
-	g, err := Start(context.Background())
+	g, err := Start(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +208,7 @@ func TestGateway_CloseClosesAHungTunnel(t *testing.T) {
 		hung.Accept()
 	}()
 
-	g, err := Start(context.Background())
+	g, err := Start(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +243,7 @@ func TestGateway_CloseClosesAHungTunnel(t *testing.T) {
 // rather than an explicit Close call must still see the listener come down.
 func TestGateway_ClosesOnContextCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	g, err := Start(ctx)
+	g, err := Start(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +283,7 @@ func recordDNS(t *testing.T) *atomic.Int32 {
 // so "<data>.attacker.example" would leak data even though the gate says 403.
 func TestGateway_RefusedNameNeverReachesDNS(t *testing.T) {
 	lookups := recordDNS(t)
-	g, err := Start(context.Background())
+	g, err := Start(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +311,7 @@ func TestGateway_RefusedNameNeverReachesDNS(t *testing.T) {
 // loopback literals at both check and dial, so DNS is never asked at all.
 func TestGateway_LocalhostDialsLiteralWithoutDNS(t *testing.T) {
 	lookups := recordDNS(t)
-	g, err := Start(context.Background())
+	g, err := Start(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +338,7 @@ func TestGateway_LocalhostDialsLiteralWithoutDNS(t *testing.T) {
 
 // A local server bound only to ::1 is still reachable as localhost.
 func TestDialTargets_LocalhostTriesIPv4ThenIPv6(t *testing.T) {
-	got, err := dialTargets("localhost:8080")
+	got, err := dialTargets("localhost:8080", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -329,5 +371,31 @@ func TestDialFirst_FallsBackToNextTarget(t *testing.T) {
 	defer c.Close()
 	if got := c.RemoteAddr().String(); got != live.Addr().String() {
 		t.Errorf("dialed %s, want %s", got, live.Addr())
+	}
+}
+
+func TestParseAllow(t *testing.T) {
+	got, err := ParseAllow([]string{"192.168.1.20", " 10.0.0.0/8", "fd12::5", "::ffff:10.1.1.1", "10.1.2.3/16"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []netip.Prefix{
+		netip.MustParsePrefix("192.168.1.20/32"),
+		netip.MustParsePrefix("10.0.0.0/8"),
+		netip.MustParsePrefix("fd12::5/128"),
+		netip.MustParsePrefix("10.1.1.1/32"),
+		netip.MustParsePrefix("10.1.0.0/16"),
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("ParseAllow = %v, want %v", got, want)
+	}
+}
+
+// A name would need DNS, which the gate never uses, so it is refused loudly.
+func TestParseAllow_RefusesNamesAndJunk(t *testing.T) {
+	for _, h := range []string{"gpu-box.lan", "localhost", "10.0.0.1:11434", "fe80::1%en0", ""} {
+		if _, err := ParseAllow([]string{h}); err == nil {
+			t.Errorf("ParseAllow(%q) gave no error", h)
+		}
 	}
 }
