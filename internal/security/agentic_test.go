@@ -12,6 +12,12 @@ import (
 	"github.com/ankit373/hydra/internal/testutil"
 )
 
+// intact is a chain with events that verifies; broken is one that does not.
+var (
+	intact = ledger.ChainResult{Chained: 1, Intact: true}
+	broken = ledger.ChainResult{Chained: 1}
+)
+
 func agenticByID(cov AgenticCoverage) map[string]Category {
 	out := make(map[string]Category, len(cov.Categories))
 	for _, c := range cov.Categories {
@@ -26,7 +32,7 @@ func agenticByID(cov AgenticCoverage) map[string]Category {
 func TestComputeAgentic_AssessesAllTenWithEvidence(t *testing.T) {
 	testutil.NewSandbox(t)
 
-	cov := computeAgentic(ledger.Policy{}, SupplyChain{}, true)
+	cov := computeAgentic(ledger.Policy{}, SupplyChain{}, intact)
 	if len(cov.Categories) != 10 {
 		t.Fatalf("assessed %d categories, want 10", len(cov.Categories))
 	}
@@ -41,14 +47,21 @@ func TestComputeAgentic_AssessesAllTenWithEvidence(t *testing.T) {
 	}
 }
 
-// ASI03 is the one Phase 2 actually closed: a head subprocess used to inherit
-// every provider's credential and now receives only its own.
-func TestComputeAgentic_IdentityAbuseIsEnforced(t *testing.T) {
+// Subprocesses keep HOME, so credential files under it stay readable and
+// ASI03 is Partial. Only with no home directory passed on is it Enforced.
+func TestComputeAgentic_IdentityAbuseIsPartialWhileHomeCrosses(t *testing.T) {
 	testutil.NewSandbox(t)
 
-	got := agenticByID(computeAgentic(ledger.Policy{}, SupplyChain{}, true))["ASI03"]
+	got := agenticByID(computeAgentic(ledger.Policy{}, SupplyChain{}, intact))["ASI03"]
+	if got.Status != Partial || !strings.Contains(got.Detail, "keeps HOME") {
+		t.Errorf("with HOME set: ASI03 = %q %q, want Partial naming HOME", got.Status, got.Detail)
+	}
+
+	t.Setenv("HOME", "")
+	t.Setenv("USERPROFILE", "")
+	got = agenticByID(computeAgentic(ledger.Policy{}, SupplyChain{}, intact))["ASI03"]
 	if got.Status != Enforced {
-		t.Errorf("ASI03 = %q, want %q (%s)", got.Status, Enforced, got.Detail)
+		t.Errorf("with no home: ASI03 = %q %q, want %q", got.Status, got.Detail, Enforced)
 	}
 }
 
@@ -65,7 +78,7 @@ func TestComputeAgentic_IdentityAbuseReportsWhatCrosses(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			testutil.NewSandbox(t)
 			t.Setenv(tc.key, tc.val)
-			got := agenticByID(computeAgentic(ledger.Policy{}, SupplyChain{}, true))["ASI03"]
+			got := agenticByID(computeAgentic(ledger.Policy{}, SupplyChain{}, intact))["ASI03"]
 			if got.Status != Partial || !strings.Contains(got.Detail, tc.want) {
 				t.Errorf("ASI03 = %q %q, want Partial naming %q", got.Status, got.Detail, tc.want)
 			}
@@ -87,9 +100,9 @@ func TestComputeAgentic_IdentityAbuseNamesRefusedValidatorEnv(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "workspace.yaml"), []byte(yml), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got := agenticByID(computeAgentic(ledger.Policy{}, SupplyChain{}, true))["ASI03"]
-	if got.Status != Enforced || !strings.Contains(got.Detail, "AWS_PROFILE and was refused") {
-		t.Errorf("ASI03 = %q %q, want Enforced naming the refused AWS_PROFILE", got.Status, got.Detail)
+	got := agenticByID(computeAgentic(ledger.Policy{}, SupplyChain{}, intact))["ASI03"]
+	if !strings.Contains(got.Detail, "AWS_PROFILE and was refused") {
+		t.Errorf("ASI03 = %q %q, want it to name the refused AWS_PROFILE", got.Status, got.Detail)
 	}
 }
 
@@ -98,18 +111,18 @@ func TestComputeAgentic_IdentityAbuseNamesRefusedValidatorEnv(t *testing.T) {
 func TestComputeAgentic_ToolMisuseTracksThePolicyDefault(t *testing.T) {
 	testutil.NewSandbox(t)
 
-	noPolicy := agenticByID(computeAgentic(ledger.Policy{}, SupplyChain{}, true))["ASI02"]
+	noPolicy := agenticByID(computeAgentic(ledger.Policy{}, SupplyChain{}, intact))["ASI02"]
 	if noPolicy.Status != Gap {
 		t.Errorf("with no rules and default allow: ASI02 = %q, want %q", noPolicy.Status, Gap)
 	}
 
 	failOpen := ledger.Policy{Default: ledger.Allow, Rules: []ledger.Rule{{Decision: ledger.Deny, Classification: "x"}}}
-	if got := agenticByID(computeAgentic(failOpen, SupplyChain{}, true))["ASI02"]; got.Status != Partial {
+	if got := agenticByID(computeAgentic(failOpen, SupplyChain{}, intact))["ASI02"]; got.Status != Partial {
 		t.Errorf("with rules over default allow: ASI02 = %q, want %q", got.Status, Partial)
 	}
 
 	closed := ledger.Policy{Default: ledger.Deny, Rules: []ledger.Rule{{Decision: ledger.Allow, Tool: "ollama"}}}
-	if got := agenticByID(computeAgentic(closed, SupplyChain{}, true))["ASI02"]; got.Status != Configured {
+	if got := agenticByID(computeAgentic(closed, SupplyChain{}, intact))["ASI02"]; got.Status != Configured {
 		t.Errorf("with a default-deny policy: ASI02 = %q, want %q", got.Status, Configured)
 	}
 }
@@ -120,11 +133,28 @@ func TestComputeAgentic_RogueAgentsFallsToGapOnABrokenChain(t *testing.T) {
 	testutil.NewSandbox(t)
 
 	sc := SupplyChain{Binaries: []HeadBinary{{HeadID: "claude", SHA256: "abc"}}}
-	if got := agenticByID(computeAgentic(ledger.Policy{}, sc, true))["ASI10"]; got.Status != Configured {
+	if got := agenticByID(computeAgentic(ledger.Policy{}, sc, intact))["ASI10"]; got.Status != Configured {
 		t.Errorf("with an intact chain: ASI10 = %q, want %q", got.Status, Configured)
 	}
-	if got := agenticByID(computeAgentic(ledger.Policy{}, sc, false))["ASI10"]; got.Status != Gap {
+	if got := agenticByID(computeAgentic(ledger.Policy{}, sc, broken))["ASI10"]; got.Status != Gap {
 		t.Errorf("with a broken chain: ASI10 = %q, want %q", got.Status, Gap)
+	}
+}
+
+// An empty ledger is vacuously intact. That proves nothing, so ASI10 says it
+// was not evaluated, and it does not count as covered.
+func TestComputeAgentic_RogueAgentsNotEvaluatedOnAnEmptyLedger(t *testing.T) {
+	testutil.NewSandbox(t)
+
+	sc := SupplyChain{Binaries: []HeadBinary{{HeadID: "claude", SHA256: "abc"}}}
+	cov := computeAgentic(ledger.Policy{}, sc, ledger.ChainResult{Intact: true})
+	if got := agenticByID(cov)["ASI10"]; got.Status != NotEvaluated {
+		t.Errorf("with an empty ledger: ASI10 = %q, want %q", got.Status, NotEvaluated)
+	}
+	withEvents := computeAgentic(ledger.Policy{}, sc, intact)
+	if cov.Covered != withEvents.Covered-1 || cov.Applicable != withEvents.Applicable {
+		t.Errorf("not evaluated counted as covered: %d/%d vs %d/%d",
+			cov.Covered, cov.Applicable, withEvents.Covered, withEvents.Applicable)
 	}
 }
 
@@ -134,7 +164,7 @@ func TestComputeAgentic_AChangedArtifactDowngradesRogueAgents(t *testing.T) {
 	testutil.NewSandbox(t)
 
 	sc := SupplyChain{Binaries: []HeadBinary{{HeadID: "claude", SHA256: "abc", Changed: true}}, Changed: 1}
-	got := agenticByID(computeAgentic(ledger.Policy{}, sc, true))["ASI10"]
+	got := agenticByID(computeAgentic(ledger.Policy{}, sc, intact))["ASI10"]
 	if got.Status != Partial {
 		t.Errorf("ASI10 = %q with a changed artifact, want %q", got.Status, Partial)
 	}
@@ -148,7 +178,7 @@ func TestComputeAgentic_AChangedArtifactDowngradesRogueAgents(t *testing.T) {
 func TestComputeAgentic_PartialIsNotCounted(t *testing.T) {
 	testutil.NewSandbox(t)
 
-	cov := computeAgentic(ledger.Policy{}, SupplyChain{}, true)
+	cov := computeAgentic(ledger.Policy{}, SupplyChain{}, intact)
 	if cov.Partial == 0 {
 		t.Fatal("expected at least one partial category to exercise the arithmetic")
 	}
