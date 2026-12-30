@@ -19,7 +19,7 @@ updates:
         patterns: ["*"]
         update-types: ["minor", "patch"]
 
-  # The hyctl module at the root. Majors stay ungrouped so each one is reviewed alone.
+  # The hyctl module at the root. A Go major is a new import path, so Dependabot never proposes one.
   - package-ecosystem: "gomod"
     directory: "/"
     schedule:
