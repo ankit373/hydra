@@ -23,6 +23,7 @@ type RunLog struct {
 	Domain     string       `json:"domain"`
 	TargetConf float64      `json:"target_conf"`
 	FinalConf  float64      `json:"final_conf"`
+	RawConf    float64      `json:"raw_conf,omitempty"` // FinalConf before past runs corrected it
 	Samples    int          `json:"samples"`
 	Models     []string     `json:"models"`
 	CostUSD    float64      `json:"cost_usd"`

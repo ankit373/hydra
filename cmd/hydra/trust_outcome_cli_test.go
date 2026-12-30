@@ -25,6 +25,7 @@ func seedTrustRunOnSpan(t *testing.T, hash, span string, withHypotheses bool) {
 		Domain:     "go",
 		TargetConf: 0.95,
 		FinalConf:  0.65,
+		RawConf:    0.65,
 		Samples:    3,
 		Models:     []string{"ollama/qwen3:4b", "claude", "ollama/phi4:14b"},
 		Decision:   "stopped_on_budget",
@@ -213,5 +214,12 @@ func TestTrustOutcome_WritesTruth(t *testing.T) {
 	}
 	if len(a.Checks) != 3 {
 		t.Errorf("checks = %+v, want the three model votes", a.Checks)
+	}
+	past, err := trust.PastRuns(trust.DefaultLogPath(), trust.AppliedPath(), "go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(past) != 1 || past[0].Predicted != 0.65 || past[0].Correct {
+		t.Errorf("past runs = %+v, want this one, stated 0.65 and wrong", past)
 	}
 }

@@ -99,6 +99,9 @@ type Config struct {
 	// top-ranked one, so the logs carry the counterfactual evidence off-policy
 	// evaluation needs. 0 (the default) is pure argmax and changes nothing.
 	ExploreRate float64 `toml:"explore_rate,omitempty"`
+	// ConfidenceIgnoresHistory makes --confidence start every answer at even odds and
+	// takes a decision source's stated probability as it is, whatever past verdicts say.
+	ConfidenceIgnoresHistory bool `toml:"confidence_ignores_history,omitempty"`
 	// ExploreSeed makes exploration draws repeatable across sequential
 	// requests; 0 (the default) is the unseeded source.
 	ExploreSeed uint64 `toml:"explore_seed,omitempty"`
@@ -465,4 +468,10 @@ func declared(t reflect.Type, key string) (string, reflect.Type) {
 		}
 	}
 	return "", nil
+}
+
+// ConfidenceUsesHistory is false only when config.toml says confidence_ignores_history.
+func ConfidenceUsesHistory() bool {
+	cfg, err := Load()
+	return err != nil || !cfg.ConfidenceIgnoresHistory
 }
