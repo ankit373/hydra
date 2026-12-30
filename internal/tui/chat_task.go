@@ -108,6 +108,7 @@ func (m Cockpit) beginTask(th *ckThread, task, modeName string) (Cockpit, tea.Cm
 
 	t := ckTask{
 		prompt: task, mode: md, file: file, rel: rel,
+		kind:     ckStarterKind(task),
 		threadID: th.id,
 		runID:    runid.New(), taskID: runid.New(),
 		answerTier: strconv.Itoa(wantTier),
