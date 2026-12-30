@@ -66,7 +66,7 @@
     "featureList": [
       "Routing by kind of work: writing, summaries, extraction, classification, translation, answers from documents, analysis, agents and code each keep their own record per model, and a request goes to a model measured competent at that kind (hyctl dispatch --kind summary)",
       "Checks per kind of work: hyctl dispatch --check ground checks a summary against its source, --check match:labels=<file> checks a label against the allowed set, --check cmd:<command> runs a schema validator or any command on the answer, and tests, build and lint check code",
-      "Local-only policy: PII detection and a local-only rule keep sensitive work on your own hardware, and an egress gate refuses files like .env or ~/.aws/credentials to any model that leaves your machine",
+      "Local-only policy: PII detection and a local-only rule keep sensitive work on this machine or your private network, and an egress gate refuses files like .env or ~/.aws/credentials to any model that leaves your machine",
       "Cost on every request: each one is logged with the model that answered, its token counts and its cost, and hyctl cost and hyctl stats roll it up by model, routing level and day",
       "Checked answers: hyctl dispatch --confidence asks models one at a time and stops once a sequential probability ratio test (SPRT) says the answer is correct with the probability you set",
       "Per-source calibration (hyctl trust calibration), measures each model's diagnostic power from real outcomes, and flags a source whose specificity has never been measured instead of reporting a number for it",
@@ -215,7 +215,7 @@
       "name": "What data leaves my machine when I use Hydra?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Only the prompt you send, and only to the model that answers it. There is no account, no server and no telemetry. Spend logs, run logs, the calibration record and the verified example corpus all stay in ~/.hydra on your own disk. An egress gate refuses to send a file classified as secret, such as .env or ~/.aws/credentials, to any model outside your machine, and a local-only policy pins sensitive work to models running on your hardware. With --redact, a hosted model sees numbered placeholders for detected emails, keys, card numbers and the like, and the real values are put back into the answer on your machine. Traces go to an OpenTelemetry collector only when you pass --otlp with an endpoint."
+        "text": "The prompt you send goes to the model that answers it. A fallback chain, a swarm or --confidence can send it to more than one model, and a CLI agent that Hydra hands work to reads and sends files on its own. At startup hyctl asks api.github.com whether a newer release exists; HYDRA_NO_UPDATE_CHECK=1 turns that off. There is no account, no server and no telemetry. Spend logs, run logs, the calibration record and the verified example corpus all stay in ~/.hydra on your own disk. An egress gate refuses to send a file classified as secret, such as .env or ~/.aws/credentials, to any model outside your machine, and a local-only policy pins sensitive work to models on this machine or your private network. With --redact, a hosted model sees numbered placeholders for detected emails, keys, card numbers and the like, and the real values are put back into the answer on your machine. Traces go to an OpenTelemetry collector only when you pass --otlp with an endpoint."
       }
     },
     {
@@ -782,7 +782,7 @@ table.cmp.checks code{font-family:var(--hy-font-family-mono);font-size:.94em;}
 <section class="blk wrap reveal" id="security">
   <div class="klabel"><span>Accountability</span><b>counts hide the sequence</b></div>
   <h2 class="big">You gave an agent access. <span class="grad">What did it do?</span></h2>
-  <p class="lede">Every access an agent makes is recorded in a local, hash-chained ledger. <b>hyctl security</b> reads that log and answers the one question you actually have, not a wall of metrics.</p>
+  <p class="lede">Every request Hydra routes and every MCP access check is recorded in a local, hash-chained ledger. A CLI agent's own tool calls are not. <b>hyctl security</b> reads that log and answers the one question you actually have, not a wall of metrics.</p>
 
   <div class="term" style="margin-top:var(--hy-space-6);max-width:760px">
     <div class="copyline"><code translate="no"><span class="p">$</span> hyctl security</code><button type="button" class="copy-btn" data-copy="hyctl security">copy</button></div>
@@ -853,7 +853,7 @@ table.cmp.checks code{font-family:var(--hy-font-family-mono);font-size:.94em;}
       <div class="num tnum" data-to="0">0</div>
       <div>
         <div class="cap">accounts, servers or telemetry</div>
-        <div class="mech">Hydra runs on your machine. Spend logs, run logs and calibration stay in <code translate="no">~/.hydra</code>, and only the prompt goes to the model that answers it.</div>
+        <div class="mech">Hydra runs on your machine. Spend logs, run logs and calibration stay in <code translate="no">~/.hydra</code>, and a prompt goes only to the models a request is sent to.</div>
       </div>
     </div>
     <div class="tile med" style="--gl:color-mix(in srgb,var(--hy-color-accent-default) 12%,transparent)">
@@ -1097,7 +1097,7 @@ table.cmp.checks code{font-family:var(--hy-font-family-mono);font-size:.94em;}
     </div>
     <div class="faq-item">
       <h3>What data leaves my machine when I use Hydra?</h3>
-      <p>Only the prompt you send, and only to the model that answers it. There is no account, no server and no telemetry. Spend logs, run logs, the calibration record and the verified example corpus all stay in ~/.hydra on your own disk. An egress gate refuses to send a file classified as secret, such as .env or ~/.aws/credentials, to any model outside your machine, and a local-only policy pins sensitive work to models running on your hardware. With --redact, a hosted model sees numbered placeholders for detected emails, keys, card numbers and the like, and the real values are put back into the answer on your machine. Traces go to an OpenTelemetry collector only when you pass --otlp with an endpoint.</p>
+      <p>The prompt you send goes to the model that answers it. A fallback chain, a swarm or --confidence can send it to more than one model, and a CLI agent that Hydra hands work to reads and sends files on its own. At startup hyctl asks api.github.com whether a newer release exists; HYDRA_NO_UPDATE_CHECK=1 turns that off. There is no account, no server and no telemetry. Spend logs, run logs, the calibration record and the verified example corpus all stay in ~/.hydra on your own disk. An egress gate refuses to send a file classified as secret, such as .env or ~/.aws/credentials, to any model outside your machine, and a local-only policy pins sensitive work to models on this machine or your private network. With --redact, a hosted model sees numbered placeholders for detected emails, keys, card numbers and the like, and the real values are put back into the answer on your machine. Traces go to an OpenTelemetry collector only when you pass --otlp with an endpoint.</p>
     </div>
     <div class="faq-item">
       <h3>Can Hydra route between local models like Ollama and llama.cpp?</h3>

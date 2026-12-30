@@ -297,7 +297,7 @@ git clone https://github.com/ankit373/hydra.git &amp;&amp; cd hydra
 go build -o hyctl ./cmd/hydra</pre>
       </div>
       <div class="sub"><div class="lbl">Checksums</div>
-        <p>Both installers, and the npm and pip packages, check the download against the release's <span class="fx">checksums.txt</span>. They refuse to install if that file cannot be fetched, does not list the archive, or does not match, or if no sha256 tool is found. <span class="fx">HYDRA_INSECURE=1</span> skips the check. Pin a version with <span class="fx">HYDRA_VERSION</span> and change the directory with <span class="fx">HYDRA_BIN</span> (<span class="fx">$env:</span> on PowerShell). On Windows the script installs per user to <span class="fx">%LOCALAPPDATA%\Programs\hyctl</span> and adds it to your user <span class="fx">PATH</span>, with no administrator rights. Prebuilt archives are on the <a href="https://github.com/ankit373/hydra/releases">releases page</a>.</p>
+        <p>Both installers, and the npm and pip packages, check the download against the release's <span class="fx">checksums.txt</span>. They refuse to install if that file cannot be fetched, does not list the archive, or does not match, or if no sha256 tool is found. The file comes from the same release as the archive, so a match proves the download is intact, not that the release is genuine; <span class="fx">gh attestation verify</span> checks the build provenance. <span class="fx">HYDRA_INSECURE=1</span> skips the check. Pin a version with <span class="fx">HYDRA_VERSION</span> and change the directory with <span class="fx">HYDRA_BIN</span> (<span class="fx">$env:</span> on PowerShell). On Windows the script installs per user to <span class="fx">%LOCALAPPDATA%\Programs\hyctl</span> and adds it to your user <span class="fx">PATH</span>, with no administrator rights. Prebuilt archives are on the <a href="https://github.com/ankit373/hydra/releases">releases page</a>.</p>
       </div>
       <div class="sub"><div class="lbl">Platforms</div>
         <p>Every release builds <span class="fx">hyctl</span> for macOS, Linux and Windows, each on x86-64 and ARM64. The <a href="https://github.com/ankit373/hydra#platform-support">README's platform table</a> is checked against the build matrix by a test. Windows has no Homebrew, so use npm, pip, <span class="fx">install.ps1</span> or the archive.</p>
@@ -1167,7 +1167,7 @@ hyctl oracle ground <span class="fl">--by-sentence</span> <span class="fl">--pro
 
     <section class="doc" id="security">
       <h2><span class="cmd">hyctl security</span> <span class="tagline">what the agents did, and can the record be trusted</span></h2>
-      <p class="sum">Every access an agent makes is already recorded in the local MCP ledger, hash-chained and anchored. <span class="fx">hyctl security</span> reads that log and answers the question you actually have.</p>
+      <p class="sum">Every request Hydra routes and every <span class="fx">hyctl mcp check</span> is recorded in the local MCP ledger, hash-chained, with the newest hash kept in a file beside it. A CLI agent's own tool calls are not recorded. The chain shows an entry edited or removed after the fact; a process running as you can still rewrite the log and that file together. <span class="fx">hyctl security</span> reads that log and answers the question you actually have.</p>
       <div class="sub"><div class="lbl">Usage</div>
         <pre translate="no">hyctl security                <span class="c"># the verdict</span>
 hyctl security <span class="fl">--why</span>          <span class="c"># the full programme: register, coverage, policy, exposure</span>
@@ -1212,10 +1212,10 @@ Local server advisories    9 unfixed upstream
       <div class="sub"><div class="lbl">OWASP, two lists</div>
         <p>Scored against the <b>2026</b> edition of the OWASP LLM Top 10 (<span class="fx">OWASP-GenAI-LLM-Top-10-2026-v1.0</span>, published 4 August 2026). Seven of the ten moved: Excessive Agency rose from 06 to 03, Improper Output Handling fell from 05 to 10, and System Prompt Leakage was replaced by the broader LLM08 Hidden Context Exposure. Category IDs carry their edition in <span class="fx">--json</span>, <span class="fx">--csv</span> and every saved score, and gap age is never computed across two editions, so a build that changes edition resets every gap age to zero once, by design.</p>
         <p>The LLM Top 10 covers what a model <i>says</i>. The <a href="https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/">OWASP Top 10 for Agentic Applications</a> (ASI01-ASI10) covers what a system <i>does</i>, and a router with fallback chains, fan-out, tool access and memory across runs is squarely the second. Both are scored side by side:</p>
-        <pre translate="no">  OWASP Agentic Top-10 coverage  50%  (5/10, 4 partial)
+        <pre translate="no">  OWASP Agentic Top-10 coverage  40%  (4/10, 5 partial)
     ASI01  Agent Goal Hijack                partial
     ASI02  Tool Misuse and Exploitation     configured
-    ASI03  Identity and Privilege Abuse     enforced
+    ASI03  Identity and Privilege Abuse     partial
     ASI04  Agentic Supply Chain             configured
     ASI05  Unexpected Code Execution        partial
     ASI06  Memory and Context Poisoning     partial
@@ -1223,7 +1223,7 @@ Local server advisories    9 unfixed upstream
     ASI08  Cascading Failures               gap
     ASI09  Human-Agent Trust Exploitation   configured
     ASI10  Rogue Agents                     configured</pre>
-        <p>Every status is read from live state. <span class="fx">ASI02</span> follows the policy default, so a fail-open policy reports <span class="fx">partial</span> and an absent one <span class="fx">gap</span>. <span class="fx">ASI08</span> reports <span class="fx">gap</span> without a <span class="fx">graph.json</span>, because blast radius you cannot compute is not blast radius you have bounded. <span class="fx">ASI10</span> drops to <span class="fx">gap</span> the moment the ledger chain breaks. And <span class="fx">partial</span> never counts toward the percentage.</p>
+        <p>Every status is read from live state. <span class="fx">ASI02</span> follows the policy default, so a fail-open policy reports <span class="fx">partial</span> and an absent one <span class="fx">gap</span>. <span class="fx">ASI08</span> reports <span class="fx">gap</span> without a <span class="fx">graph.json</span>, because blast radius you cannot compute is not blast radius you have bounded. <span class="fx">ASI03</span> stays <span class="fx">partial</span> while subprocesses keep <span class="fx">HOME</span>, since credential files under it are still readable. <span class="fx">ASI10</span> drops to <span class="fx">gap</span> the moment the ledger chain breaks, and reads <span class="fx">not evaluated</span> while the ledger has no events, since an empty chain proves nothing. And <span class="fx">partial</span> never counts toward the percentage.</p>
       </div>
     </section>
 
@@ -1375,7 +1375,7 @@ hyctl dispatch <span class="fl">--dry-run</span> <span class="fl">--swarm</span>
 
     <section class="doc" id="policy">
       <h2>PII / local-only <span class="tagline">enforced, not conventional</span></h2>
-      <p class="sum">With local-only policy on, any prompt containing sensitive data is <b>blocked from leaving your machine</b> at the dispatch layer, before any network call.</p>
+      <p class="sum">With local-only policy on, any prompt containing sensitive data is <b>blocked from any model outside this machine and your private network</b> at the dispatch layer, before any network call.</p>
       <div class="sub"><div class="lbl">Detected</div><p>Social Security numbers, credit cards, phone numbers, IBANs, email addresses, IP addresses and private-key material. Secrets: <span class="fx">key = value</span> pairs whose name says password, secret, token or API key, in JSON (<span class="fx">"api_key": "…"</span>) and env files (<span class="fx">OPENAI_API_KEY=…</span>) too, plus AWS, GitHub (classic and fine-grained), GitLab, Slack (tokens and webhooks), Stripe, npm, Hugging Face, Groq, OpenAI and Google keys, a bare 40-character AWS secret key, JWTs and authorization headers. Turn it on in <span class="fx">hyctl init</span>, and a matching prompt goes to a local model:</p>
         <pre translate="no">$ hyctl dispatch <span class="s">"process payment for card 4111-1111-1111-1111"</span>
 
@@ -1389,7 +1389,7 @@ hyctl dispatch <span class="fl">--dry-run</span> <span class="fl">--swarm</span>
         <p><span class="fx">hyctl policy ner --head &lt;id&gt;</span> measures whether a model can read the half no pattern reaches. It asks 470 labelled texts and reports recall and false positives apart, because each alone is easy to pass. On one machine a 7B scored 0.87 recall at 0.00 false positives, while a 0.5B scored 0.86 recall and said yes to <b>94%</b> of the negatives. Both are judged on the 95% interval, so a model is eligible only when the sample is large enough to say so. Decoding is pinned greedy, and an answer that is neither yes nor no is counted apart, never read as a no. The report is saved per model, and it is the only thing that lets <span class="fx">--redact=names</span> ask a local model to mark names: one that has not passed here is never asked.</p>
       </div>
       <div class="sub"><div class="lbl">Redact instead</div>
-        <p>Local-only keeps the whole request on your machine, so a stronger hosted model never works on it. <span class="fx">--redact</span> sends the hosted model numbered placeholders instead, and puts the real values back into the answer on your machine:</p>
+        <p>Local-only keeps the whole request on this machine or your private network, so a stronger hosted model never works on it. <span class="fx">--redact</span> sends the hosted model numbered placeholders instead, and puts the real values back into the answer on your machine:</p>
         <pre translate="no">$ hyctl dispatch <span class="fl">--redact</span> <span class="s">"draft a reply to sam.lee@example.com about the late refund"</span>
 
   <span class="c"># the hosted model sees: draft a reply to &lt;&lt;EMAIL_1&gt;&gt; about the late refund</span>
