@@ -2,8 +2,8 @@
 # to LF keeps a Windows checkout from rewriting them to CRLF underneath the tests.
 *.golden text eol=lf
 *.golden.md text eol=lf
-**/testdata/** text eol=lf
-bench/** text eol=lf
+**/testdata/** text=auto eol=lf
+bench/** text=auto eol=lf
 
 # The demo fixtures carry a digest of their bytes, and the demo test reads them as files.
 docs/demo/*.txt text eol=lf
