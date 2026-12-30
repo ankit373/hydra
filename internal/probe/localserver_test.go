@@ -119,6 +119,16 @@ func TestScanOne_LlamaCppVersionComesFromBuildInfo(t *testing.T) {
 	}
 }
 
+// vLLM answers /version, which is also how the port provider identifies it.
+func TestScanOne_VLLMVersionComesFromVersionEndpoint(t *testing.T) {
+	srv := serveJSON(t, "/version", `{"version":"0.11.0"}`)
+
+	got := scanOne(context.Background(), srv.URL, "vllm", nil)
+	if got.Version != "0.11.0" {
+		t.Errorf("Version = %q, want 0.11.0", got.Version)
+	}
+}
+
 // A server publishing no version is still identifiable, and must read as
 // version-unknown rather than as some other field pressed into service.
 func TestScanOne_AServerWithNoVersionStillMatchesOnItsBody(t *testing.T) {
@@ -151,7 +161,7 @@ func TestScanLocalServers_SkipsHeadsItCannotProbe(t *testing.T) {
 		{ID: "ollama/qwen3:0.6b", Source: "port", Endpoint: srv.URL},
 		{ID: "ollama/qwen2.5:7b", Source: "port", Endpoint: srv.URL}, // same server, one entry
 		{ID: "claude", Source: "cli"},                                // not a local server
-		{ID: "vllm/mistral", Source: "port", Endpoint: srv.URL},      // kind with no identity probe
+		{ID: "sglang/mistral", Source: "port", Endpoint: srv.URL},    // kind with no identity probe
 		{ID: "ollama/no-endpoint", Source: "port"},                   // nothing to dial
 	}
 

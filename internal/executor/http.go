@@ -1046,6 +1046,7 @@ var apiKeyEnvs = func() map[string][]string {
 		"litellm": {"LITELLM_PROXY_API_KEY"},
 		// llama-server's own --api-key variable, for a server started with one.
 		"llamacpp": {"LLAMA_API_KEY"},
+		"vllm":     {"VLLM_API_KEY"},
 	}
 	return envs
 }()
