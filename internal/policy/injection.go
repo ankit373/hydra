@@ -2,7 +2,11 @@
 
 package policy
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/ankit373/hydra/internal/util"
+)
 
 // injectionMarkers are classic phrases used to try to override a model's
 // instructions with content it was only supposed to treat as data. This is a
@@ -37,6 +41,10 @@ func InjectionMarker(req Request) (string, bool) {
 		if strings.Contains(lower, phrase) {
 			return phrase, true
 		}
+	}
+	// Invisible characters, raw or already stripped by util.WrapUntrusted.
+	if strings.Contains(req.Prompt, util.HiddenRemovedNote+") ---") || strings.IndexFunc(req.Prompt, util.IsInvisible) >= 0 {
+		return util.HiddenRemovedNote, true
 	}
 	return "", false
 }
