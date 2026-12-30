@@ -271,8 +271,8 @@ func TestCLI_TrustReliabilitySourceReportsPerDomain(t *testing.T) {
 
 	got := sourcesJSON(t, "--source", "a")
 	want := []reliability.Key{
-		{Source: "a", Domain: "go"},
-		{Source: "a", Domain: "py"},
+		{Source: "a", Domain: "code.go"},
+		{Source: "a", Domain: "code.py"},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %d rows, want %d: %+v", len(got), len(want), got)

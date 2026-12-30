@@ -30,6 +30,7 @@ import (
 	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/policy"
 	"github.com/ankit373/hydra/internal/stats"
+	"github.com/ankit373/hydra/internal/trust"
 	"github.com/ankit373/hydra/internal/util"
 )
 
@@ -331,6 +332,7 @@ func Add(path string, e Example) (bool, error) {
 		e.TS = time.Now().UTC().Format(time.RFC3339)
 	}
 	e.CandidateHash = Hash(e.Candidate)
+	e.Domain = domainOf(e.Domain)
 	if strings.TrimSpace(e.Task) == "" {
 		e.Task = ""
 	}
@@ -338,7 +340,7 @@ func Add(path string, e Example) (bool, error) {
 		e.TaskHash = TaskHashFor(e.Task)
 	}
 	if e.TaskHash == "" {
-		e.TaskHash = taskHashFallback(e.Domain, e.Source)
+		e.TaskHash = taskHashFallback(hashedDomain(e.Domain), e.Source)
 	}
 	if !e.PII {
 		e.PII = policy.Classify(e.Candidate).PII || policy.Classify(e.Task).PII
@@ -417,9 +419,28 @@ func Load(path string) ([]Example, error) {
 		if e.Harness == "" {
 			e.Harness = HarnessDirect
 		}
+		e.Domain = domainOf(e.Domain)
 		out = append(out, e)
 	}
 	return out, sc.Err()
+}
+
+// domainOf reads an old bare-extension row as its code.<ext> key (#1512); an
+// empty domain stays empty, since nobody named one.
+func domainOf(d string) string {
+	if strings.TrimSpace(d) == "" {
+		return ""
+	}
+	return trust.Domain(d)
+}
+
+// hashedDomain is the key a fallback task hash was built on before #1512, so
+// code.go hashes as go and a row re-added after the upgrade still dedups.
+func hashedDomain(d string) string {
+	if rest, ok := strings.CutPrefix(d, "code."); ok && trust.Domain(rest) == d {
+		return rest
+	}
+	return d
 }
 
 // DomainStat summarises one domain's examples.

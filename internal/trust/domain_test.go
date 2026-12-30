@@ -16,8 +16,8 @@ func TestDomain_EmptyBecomesTheDefault(t *testing.T) {
 		"":       DefaultDomain,
 		"   ":    DefaultDomain,
 		"\t\n":   DefaultDomain,
-		"go":     "go",
-		"  go  ": "go",
+		"go":     "code.go",
+		"  go  ": "code.go",
 	} {
 		if got := Domain(in); got != want {
 			t.Errorf("Domain(%q) = %q, want %q", in, got, want)
@@ -57,20 +57,24 @@ func TestTaskClass_Grammar(t *testing.T) {
 }
 
 // G6. A served class sharing a key with a coding cell would mix two kinds of
-// work in one calibration history, #888's split in reverse.
-func TestTaskClass_CannotCollideWithAFileDomain(t *testing.T) {
-	refused := func(path string) bool {
+// work in one history (#888). Since #1512 every file cell is under the code
+// kind, so only a class that names code shares one, and on purpose.
+func TestFileDomain_IsAlwaysTheCodeKind(t *testing.T) {
+	underCode := func(path string) bool {
 		d := DomainForFile(path)
-		if _, err := TaskClass(d); err == nil {
-			t.Errorf("TaskClass accepted %q, which DomainForFile also produces", d)
+		if strings.TrimSpace(path) == "" {
+			return d == DefaultDomain
+		}
+		if !strings.HasPrefix(d, "code.") {
+			t.Errorf("DomainForFile(%q) = %q, outside the code kind", path, d)
 			return false
 		}
 		return true
 	}
-	for _, p := range []string{"x.go", "x.GO", "Makefile", "a.tar.gz", "dir.v2/file.py", ".env", "x."} {
-		refused(p)
+	for _, p := range []string{"x.go", "x.GO", "Makefile", "a.tar.gz", "dir.v2/file.py", ".env", "x.", ""} {
+		underCode(p)
 	}
-	if err := quick.Check(refused, &quick.Config{MaxCount: 2000}); err != nil {
+	if err := quick.Check(underCode, &quick.Config{MaxCount: 2000}); err != nil {
 		t.Error(err)
 	}
 }

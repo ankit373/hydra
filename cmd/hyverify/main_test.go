@@ -99,7 +99,7 @@ func TestRun_RecordsAPassWithNoHydraPresent(t *testing.T) {
 		t.Fatalf("recorded %d examples, want 1", len(all))
 	}
 	e := all[0]
-	if !e.Passed || e.Enum != "SIMPLE" || e.Head != "ollama/qwen3:4b" || e.Domain != "go" {
+	if !e.Passed || e.Enum != "SIMPLE" || e.Head != "ollama/qwen3:4b" || e.Domain != "code.go" {
 		t.Errorf("record is wrong: %+v", e)
 	}
 	if !strings.Contains(e.Candidate, "GOOD") {

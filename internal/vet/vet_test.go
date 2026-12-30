@@ -152,8 +152,8 @@ func TestRun_ReportsEveryFileAndKeepsOrderStable(t *testing.T) {
 	}
 	// The file picks the calibration domain, or the head measured best at Go
 	// never gets preferred for a .go file.
-	if r.seen["a.go"] != "go" {
-		t.Errorf("domain for a.go = %q, want go", r.seen["a.go"])
+	if r.seen["a.go"] != "code.go" {
+		t.Errorf("domain for a.go = %q, want code.go", r.seen["a.go"])
 	}
 	if !strings.Contains(r.prompts["a.go"], "be careful") {
 		t.Error("the rule pack never reached the prompt")

@@ -3,6 +3,10 @@
 package dispatch
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ankit373/hydra/internal/budget"
@@ -158,9 +162,9 @@ func TestRoutingDomain(t *testing.T) {
 		opts Options
 		want string
 	}{
-		{"explicit wins", Options{Domain: "sql", Resource: "main.go"}, "sql"},
-		{"derived from the file", Options{Resource: "internal/auth/token.go"}, "go"},
-		{"file with no extension", Options{Resource: "Makefile"}, trust.DefaultDomain},
+		{"explicit wins", Options{Domain: "sql", Resource: "main.go"}, "code.sql"},
+		{"derived from the file", Options{Resource: "internal/auth/token.go"}, "code.go"},
+		{"file with no extension", Options{Resource: "Makefile"}, "code.general"},
 		{"nothing to go on", Options{}, ""},
 		{"blank is nothing, not default", Options{Domain: "   "}, ""},
 	}
@@ -173,22 +177,54 @@ func TestRoutingDomain(t *testing.T) {
 	}
 }
 
-// G5. E1 adds task classes on the serve path only; a CLI dispatch that lands
-// in a different cell orphans every history recorded under the old one (#888).
+// G5. A CLI dispatch that lands in a different cell orphans every history
+// recorded under the old one (#888). Since #1512 a file routes for code.<ext>,
+// and the cell it was filed under before reads as that same key.
 func TestRoutingDomain_CodingPathUnchanged(t *testing.T) {
 	for _, tc := range []struct {
-		opts Options
-		was  string
+		opts     Options
+		was, now string
 	}{
-		{Options{Resource: "x.go"}, "go"},
-		{Options{Resource: "x.GO"}, "go"},
-		{Options{Resource: "Makefile"}, trust.DefaultDomain},
-		{Options{Domain: "go"}, "go"},
-		{Options{}, ""},
+		{Options{Resource: "x.go"}, "go", "code.go"},
+		{Options{Resource: "x.GO"}, "go", "code.go"},
+		{Options{Domain: "go"}, "go", "code.go"},
+		{Options{}, "", ""},
 	} {
-		if got := routingDomain(tc.opts); got != tc.was {
-			t.Errorf("routingDomain(%+v) = %q, was %q before E1: history under the old cell is orphaned", tc.opts, got, tc.was)
+		got := routingDomain(tc.opts)
+		if got != tc.now {
+			t.Errorf("routingDomain(%+v) = %q, want %q", tc.opts, got, tc.now)
 		}
+		if tc.was != "" && trust.Domain(tc.was) != got {
+			t.Errorf("history under %q reads as %q, not %q: it is orphaned", tc.was, trust.Domain(tc.was), got)
+		}
+	}
+}
+
+// A store holding only rows filed under the bare "go" routes a .go edit on them.
+func TestSelectHeads_OldExtensionHistoryRoutesTheNewKey(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "calibration.jsonl")
+	var rows strings.Builder
+	for i := 0; i < 40; i++ {
+		weak, strong := trust.OutcomeCorrect, trust.OutcomeIncorrect
+		if i%10 == 0 {
+			weak, strong = strong, weak
+		}
+		fmt.Fprintf(&rows, `{"ts":"2026-11-01T00:00:00Z","source":"paper-weak","domain":"go","said_correct":true,"outcome":%d}`+"\n", int(weak))
+		fmt.Fprintf(&rows, `{"ts":"2026-11-01T00:00:00Z","source":"paper-strong","domain":"go","said_correct":true,"outcome":%d}`+"\n", int(strong))
+	}
+	if err := os.WriteFile(path, []byte(rows.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cal, err := trust.New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := domainDispatcher(t, twoHeads())
+	d.cal = cal
+	domain := routingDomain(Options{Resource: "internal/x.go"})
+	if got := d.selectHeads("", false, domain)[0].ID; got != "paper-weak" {
+		t.Errorf("got %s first for %s, want paper-weak, measured better under the old go cell", got, domain)
 	}
 }
 

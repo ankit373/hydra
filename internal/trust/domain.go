@@ -23,15 +23,38 @@ const DefaultDomain = "default"
 //
 // Space is trimmed because a domain is a map key: " go" and "go" would be two
 // calibration histories that look identical in every report.
+//
+// A bare file extension is the code cell it was filed as before kinds of
+// work, so go reads as code.go and old rows count wherever this is called.
+// Any other bare key (billing, bench) is left as it is (#1512).
 func Domain(s string) string {
-	if s = strings.TrimSpace(s); s != "" {
-		return s
+	s = strings.TrimSpace(s)
+	switch {
+	case s == "":
+		return DefaultDomain
+	case codeExtensions[s]:
+		return "code." + s
 	}
-	return DefaultDomain
+	return s
 }
 
-// DomainForFile derives the calibration domain for work on a file: its
-// extension, lowercased, or DefaultDomain when it has none.
+// codeExtensions is every extension read as an old code cell. An extension
+// missing here still gets code.<ext> from DomainForFile; only its bare
+// history before #1512 stays in its own cell.
+var codeExtensions = func() map[string]bool {
+	m := map[string]bool{}
+	for _, e := range strings.Fields(`go py pyi ts tsx js jsx mjs cjs rs java kt kts c h cc cpp
+		cxx hpp hh cs rb php swift scala sh bash zsh fish ps1 sql lua r m mm dart ex exs erl hs
+		ml mli clj cljs vue svelte html htm css scss sass less json jsonc yaml yml toml xml md
+		mdx rst proto tf hcl gradle groovy pl pm zig nim jl f90 vb fs fsx sol wasm cmake mk`) {
+		m[e] = true
+	}
+	return m
+}()
+
+// DomainForFile derives the calibration domain for work on a file:
+// code.<extension>, lowercased, code.general when it has none, and
+// DefaultDomain when there is no file.
 //
 // This has to be one function. editor and review each derived it inline from
 // filepath.Ext while `hyctl dispatch --confidence` looked up whatever --domain
@@ -44,15 +67,21 @@ func Domain(s string) string {
 // what both writers already recorded, and changing the shape would orphan the
 // history that exists.
 func DomainForFile(path string) string {
+	if strings.TrimSpace(path) == "" {
+		return DefaultDomain
+	}
 	ext := strings.TrimPrefix(filepath.Ext(strings.TrimSpace(path)), ".")
-	return Domain(strings.ToLower(ext))
+	if ext == "" {
+		ext = DefaultArea
+	}
+	return "code." + strings.ToLower(ext)
 }
 
 // ErrTaskClass refuses a class outside the key grammar.
 var ErrTaskClass = errors.New("task class must be dotted lowercase, e.g. classification.banking77")
 
-// taskClassGrammar requires a dot, which DomainForFile can never produce, so a
-// served class and a coding cell cannot share a calibration key (#888).
+// taskClassGrammar requires a dot. A coding cell is code.<ext>, so a served
+// class can share its key only by naming code.<ext> on purpose (#888, #1512).
 var taskClassGrammar = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*(\.[a-z0-9][a-z0-9_-]*)+$`)
 
 // maxTaskClass bounds a client-supplied key before it reaches every log row.
