@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ankit373/hydra/internal/util"
 )
 
 // A run's liveness is a heartbeat file the running process touches, not the
@@ -79,32 +81,20 @@ func heartbeat(id string) (func(), error) {
 	}, nil
 }
 
-// takeBeat creates the beat file exclusively, taking over one whose writer has
-// stopped beating. A beat still fresh belongs to a runner that is alive, and a
-// second runner over it would dispatch every remaining step again (#1162).
+// takeBeat claims the beat file, or takes over a stale one; a fresh one is a
+// live runner's, whose steps a second would run again (#1162). The lock covers
+// look and claim, or two contenders both take over a stale beat (#2359).
 func takeBeat(path string) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err == nil {
-		return f.Close()
-	}
-	if !os.IsExist(err) {
-		// A beat that cannot be written makes a live run read as interrupted,
-		// the safe direction; it must not stop work, as in touch below.
-		return nil
+	if lock, err := util.Lock(util.LockPath(filepath.Dir(path))); err == nil {
+		defer lock.Unlock()
 	}
 	if freshBeat(path) {
 		return ErrAlreadyRunning
 	}
-	// Stale: that writer is gone. Take it over, and concede if another runner
-	// won the same race.
-	_ = os.Remove(path)
-	if f, err = os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600); err != nil {
-		if os.IsExist(err) {
-			return ErrAlreadyRunning
-		}
-		return nil
-	}
-	return f.Close()
+	// A store that cannot be written makes a live run read as interrupted, the
+	// safe direction; it must not stop work.
+	touch(path)
+	return nil
 }
 
 // touch updates the mtime, creating the file the first time. Both failures are
