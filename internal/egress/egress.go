@@ -10,6 +10,7 @@ package egress
 
 import (
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -148,7 +149,8 @@ func (r *Rules) ClassifyPath(path string) (Sensitivity, []string) {
 	if path == "" {
 		return Public, nil
 	}
-	p := strings.TrimSpace(path)
+	// Patterns are "/"-separated, and a Windows path is not.
+	p := filepath.ToSlash(strings.TrimSpace(path))
 	for _, pat := range r.Allow {
 		if glob.Match(pat, p) {
 			return Public, nil
