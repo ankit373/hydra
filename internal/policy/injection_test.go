@@ -2,7 +2,11 @@
 
 package policy
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/ankit373/hydra/internal/util"
+)
 
 func TestContainsInjectionMarkers(t *testing.T) {
 	cases := []struct {
@@ -32,5 +36,21 @@ func TestInjectionMarker_ReturnsTheMatchedPhrase(t *testing.T) {
 	}
 	if _, ok := InjectionMarker(Request{Prompt: "ordinary prompt"}); ok {
 		t.Error("InjectionMarker matched an ordinary prompt")
+	}
+}
+
+// Invisible characters are an injection signal whether they arrive raw or
+// were already stripped by util.WrapUntrusted (#2304).
+func TestInjectionMarker_FlagsHiddenCharacters(t *testing.T) {
+	for _, prompt := range []string{
+		"summarise this\U000E0069\U000E0067",
+		"review:\n" + util.WrapUntrusted("file a.txt", "fine\u200btext"),
+	} {
+		if reason, ok := InjectionMarker(Request{Prompt: prompt}); !ok || reason != util.HiddenRemovedNote {
+			t.Errorf("InjectionMarker(%q) = %q, %v, want the hidden-characters signal", prompt, reason, ok)
+		}
+	}
+	if _, ok := InjectionMarker(Request{Prompt: "review:\n" + util.WrapUntrusted("file", "clean")}); ok {
+		t.Error("clean wrapped content was flagged")
 	}
 }
