@@ -65,6 +65,10 @@ internal/executor/      ← Native executors: agy, HTTP (API providers and local
                           Plus decision heads (`DecisionHeads`, `DecisionExecutor`): typed questions
                           answered with a probability per outcome, over System One, OpenAI's
                           Decisions API, or a local SGLang server found by `/get_model_info` (#1297).
+internal/acp/           ← Agent Client Protocol v1 client: JSON-RPC over an agent's stdin/stdout, one line per
+                          message. initialize, session/new, session/prompt with streamed updates, session/cancel
+                          then a group kill, permission requests answered by a callback (none = reject). Imports
+                          only sandbox and util. `acp/acptest` is a scripted fake agent for tests (#1903).
 internal/decision/      ← What a decision source is asked and answers, both wire codecs, and `Check`,
                           the one test that refuses a distribution off 1 by more than 1e-6.
 internal/provider/      ← Discovery: cli / env (API keys, plus the OpenRouter model allowlist) / port / agy.
