@@ -92,6 +92,8 @@ func ExportDirectory(outDir string) (int, error) {
 		return 0, err
 	}
 
+	// World-readable on purpose: the export is a public site built from public
+	// registry data and this machine's scores, meant to be served as is.
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return 0, err
 	}
