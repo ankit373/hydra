@@ -104,6 +104,7 @@ func TestDispatch_GateCodesStableAcrossMessageChanges(t *testing.T) {
 		GateTier: "tier", GateTools: "tools", GateTemperature: "temperature",
 		GateEgress: "egress", GateLedgerDeny: "ledger_deny", GateLedgerAsk: "ledger_ask",
 		GateLedgerError: "ledger_error", GateCostCeiling: "cost_ceiling",
+		GateContext: "context", GateJSON: "json",
 	}
 	for code, want := range pinned {
 		if string(code) != want {
