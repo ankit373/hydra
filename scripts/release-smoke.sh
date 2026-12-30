@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install one published release from one channel and check that it runs.
 #
-#   scripts/release-smoke.sh <brew|npm|pip|install.sh|archive> v1.7.0
+#   scripts/release-smoke.sh <brew|npm|pip|install.sh|archive|deb> v1.7.0
 #
 # Passes when `hyctl --version` reports the tag and `hyctl --help` works with
 # no network. Registries take a few minutes to serve a new version, so each
@@ -143,11 +143,9 @@ smoke_install_sh() {
   fi
 }
 
-smoke_archive() {
-  local ext=tar.gz bin=hyctl name want got
-  if is_windows; then ext=zip bin=hyctl.exe; fi
-  name="hydra_${VER}_$(goos)_$(goarch).$ext"
-
+# Downloads one release asset and checks it against checksums.txt and its provenance.
+fetch_verified() {
+  local name="$1" want got
   gh release download "$TAG" --repo "$REPO" --dir "$work" -p "$name" -p checksums.txt
   want="$(awk -v f="$name" '$2 == f {print $1}' "$work/checksums.txt")"
   got="$(sha256 "$work/$name")"
@@ -163,6 +161,13 @@ smoke_archive() {
   # Provenance: signed by this repo's publish workflow, not just a matching hash.
   gh attestation verify "$work/$name" --repo "$REPO" \
     --signer-workflow "$REPO/.github/workflows/publish.yml"
+}
+
+smoke_archive() {
+  local ext=tar.gz bin=hyctl name
+  if is_windows; then ext=zip bin=hyctl.exe; fi
+  name="hydra_${VER}_$(goos)_$(goarch).$ext"
+  fetch_verified "$name"
 
   mkdir -p "$work/x"
   if [ "$ext" = zip ]; then
@@ -177,12 +182,21 @@ smoke_archive() {
   check "$work/x/$bin"
 }
 
+smoke_deb() {
+  local name
+  name="hydra_${VER}_linux_$(goarch).deb"
+  fetch_verified "$name"
+  sudo apt-get install -y "$work/$name"
+  check /usr/bin/hyctl
+}
+
 case "$CHANNEL" in
   brew) smoke_brew ;;
   npm) smoke_npm ;;
   pip) smoke_pip ;;
   install.sh) smoke_install_sh ;;
   archive) smoke_archive ;;
+  deb) smoke_deb ;;
   *)
     echo "unknown channel: $CHANNEL" >&2
     exit 2

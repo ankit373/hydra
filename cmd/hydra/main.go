@@ -221,7 +221,7 @@ func cmdUpgrade() *cobra.Command {
 			"the old one. Nothing is installed if a check cannot run. This " +
 			"process keeps running on the old code; the next invocation uses " +
 			"the new one.\n\n" +
-			"Skipped for a Homebrew, npm or pip install: overwriting the binary " +
+			"Skipped for a Homebrew, npm, pip, .deb or .rpm install: overwriting the binary " +
 			"there would desync it from the package manager's own bookkeeping. " +
 			"It prints that manager's upgrade command instead.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -274,6 +274,10 @@ func packageManager(exePath string) (manager, command string) {
 		return "npm", "npm install -g hyctl@latest"
 	case pipBinary.MatchString(p):
 		return "pip", "pip install -U hyctl"
+	case p == "/usr/bin/hyctl":
+		pkg := "./hydra_<version>_linux_" + runtime.GOARCH
+		return "a .deb or .rpm package", "sudo apt install " + pkg + ".deb or sudo dnf install " + pkg +
+			".rpm, with the file from https://github.com/ankit373/hydra/releases/latest"
 	}
 	return "", ""
 }
