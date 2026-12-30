@@ -164,6 +164,13 @@ func (s *deltaSink) finished() bool {
 	return s.done
 }
 
+// answering reports whether the first token has arrived.
+func (s *deltaSink) answering() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ttftSet
+}
+
 // empty reports that nothing arrived at all, text or otherwise.
 func (s *deltaSink) empty() bool {
 	s.mu.Lock()

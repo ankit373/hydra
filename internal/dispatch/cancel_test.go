@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/health"
 	"github.com/ankit373/hydra/internal/provider"
 	"github.com/ankit373/hydra/internal/testutil"
@@ -100,5 +101,30 @@ func TestDispatch_RequestFaultDoesNotParkTheHead(t *testing.T) {
 	long.Store(false)
 	if _, err := d.Dispatch(context.Background(), "short", Options{}); err != nil {
 		t.Errorf("the next request found no model: %v", err)
+	}
+}
+
+// A provider that accepts the connection and never answers costs one wait, then
+// the next model is asked.
+func TestDispatch_AHangingHeadFallsBack(t *testing.T) {
+	testutil.NewSandbox(t)
+	if err := config.Save(&config.Config{Timeouts: config.Timeouts{FirstTokenSeconds: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	stuck := serverHead(t, "stuck", func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		<-r.Context().Done()
+	})
+	next := serverHead(t, "next", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}`)
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	res, err := healthyDispatcher(t, stuck, next).Dispatch(ctx, "hi", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Head.ID != "next" || len(res.Attempts) != 1 {
+		t.Errorf("answered by %q after %d failed attempts, want next after 1", res.Head.ID, len(res.Attempts))
 	}
 }

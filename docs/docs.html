@@ -1337,6 +1337,13 @@ skills = ["code-gen", "review", "benchmark"]
 [policies.pii]
 action  = "local-only"</pre>
       </div>
+      <div class="sub"><div class="lbl">When a model goes quiet</div>
+        <p>A model reached over HTTP that stops responding is given up on, and the request moves to the next one. An answer that is still arriving is never cut, however long it takes. These are the defaults, in seconds; a negative value lifts the limit:</p>
+        <pre translate="no">[timeouts]
+connect_seconds = 10          <span class="c"># reaching the server</span>
+first_token_seconds = 600     <span class="c"># before the answer starts, or for all of one that is not streamed; 1800 for a local model</span>
+stream_silence_seconds = 300  <span class="c"># a gap inside a stream</span></pre>
+      </div>
       <div class="sub"><div class="lbl">Where each setting is explained</div>
         <p>Routing level names: <a href="#tier-names">Routing levels</a>. Routing between individual OpenRouter models (<span class="fx">[openrouter]</span>): <a href="#providers">API providers</a>. The default objective and checks for <span class="fx">hyctl serve</span> (<span class="fx">[[serve.verifiers]]</span>): <a href="#serve-objective">hyctl serve</a>. Turning the secret-file floor off (<span class="fx">[egress]</span>): <a href="#egress">Egress gate</a>. The rule files under <span class="fx">registry/</span> are built into the binary, and a copy at <span class="fx">$HYDRA_HOME/registry/&lt;file&gt;</span> overrides one without a rebuild.</p>
       </div>

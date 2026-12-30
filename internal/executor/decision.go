@@ -96,7 +96,7 @@ func (DecisionExecutor) Execute(
 		req.Header.Set(dialect.imageHeader, "true")
 	}
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := clientFor(h).Do(req)
 	if err != nil {
 		return fail(err)
 	}
