@@ -196,7 +196,7 @@
 
       <div class="grp" data-grp>Integrations</div>
       <a href="#integrations">How discovery works</a>
-      <a href="#agents">Coding agents &amp; CLIs</a>
+      <a href="#agents">CLI agents</a>
       <a href="#providers">API providers</a>
       <a href="#local">Local runtimes</a>
 
@@ -314,7 +314,7 @@ go build -o hyctl ./cmd/hydra</pre>
       <h2>The CLI <span class="badge ship">shipped</span> <span class="tagline">the whole interface</span></h2>
       <p class="sum">Everything Hydra does runs through the single <span class="fx">hyctl</span> binary: requests, discovery, verification, graph and cost. Scriptable, CI-friendly, zero daemon.</p>
       <div class="termwin">
-        <div class="bar"><i class="d1"></i><i class="d2"></i><i class="d3"></i><span class="ttl">hyctl dispatch --dry-run "add pagination"</span></div>
+        <div class="bar"><i class="d1"></i><i class="d2"></i><i class="d3"></i><span class="ttl">hyctl dispatch --dry-run "summarise this in three bullets"</span></div>
 <pre translate="no"><span class="td">  prompt</span> <span class="ta">→</span> <span class="ta">STANDARD</span> <span class="ta">→</span> <span class="td">T5</span>
   <span class="td">Primary:</span>   <span class="tc">gemini pro</span>   <span class="tf">score 82</span>
   <span class="td">Fallback:</span>  <span class="tc">openrouter</span>   <span class="tf">score 76  ← if primary rate-limits</span>
@@ -743,7 +743,7 @@ cd desktop &amp;&amp; wails build                <span class="c"># → desktop/b
     </section>
 
     <section class="doc" id="agents">
-      <h2>Coding agents &amp; CLIs <span class="tagline">discovered on $PATH</span></h2>
+      <h2>CLI agents <span class="tagline">discovered on $PATH</span></h2>
       <p class="sum">Whatever agent you drive Hydra with becomes the <b>orchestrator</b>; the rest are interchangeable <b>sources</b> it can send work to. Hydra shells out to each through its native executor.</p>
       <div class="intg-grid">
         <div class="intg"><div class="nm"><span class="glyph" aria-hidden="true">C</span>Claude Code</div><div class="meta">cli · <span class="tier">expert</span></div><div class="desc">Anthropic's agent, top reasoning routing level.</div></div>
@@ -817,12 +817,12 @@ models = ["anthropic/claude-sonnet-4.5", "google/gemini-2.5-pro"]</pre><p><span 
   Qwen2.5-Coder:7b (Ollama)   Q4_K_M    38     66 (n=30)     port   local</pre>
         <p>Below twenty judged answers nothing moves, so a fresh install ranks exactly as before. There is no per-quantization penalty table: a 2-bit model is outranked once it has been measured, never because a fixed number said so.</p>
         <p>A request that knows its task type ranks on what each model got right at <b>that kind of work</b>, so a model strong at one and weak at another is not routed as though it were one model:</p>
-        <pre translate="no">$ hyctl dispatch <span class="fl">--dry-run</span> <span class="fl">--enum</span> EXPERT <span class="fl">--domain</span> ts <span class="s">"add pagination"</span>
-  Primary  →  Claude Sonnet 4.6 (Thinking)  (score 88, registry)  → 93 on 40 judged, 40 in ts
+        <pre translate="no">$ hyctl dispatch <span class="fl">--dry-run</span> <span class="fl">--enum</span> EXPERT <span class="fl">--kind</span> summary <span class="s">"summarise this call transcript"</span>
+  Primary  →  Claude Sonnet 4.6 (Thinking)  (score 88, registry)  → 93 on 40 judged, 40 in summary
 
-$ hyctl dispatch <span class="fl">--dry-run</span> <span class="fl">--enum</span> EXPERT <span class="fl">--domain</span> rust <span class="s">"add pagination"</span>
-  Primary  →  OpenAI Codex  (score 88, cli)  → 92 on 40 judged, 0 in rust</pre>
-        <p><span class="fx">--kind</span> names the task type for any work, and <span class="fx">--file foo.go</span> derives it for code. Evidence from a model's other task types still counts, since a model thin in one should borrow from its own record rather than be judged on three runs, but only up to a bound. The <span class="fx">0 in rust</span> above is that borrowing, said plainly.</p>
+$ hyctl dispatch <span class="fl">--dry-run</span> <span class="fl">--enum</span> EXPERT <span class="fl">--kind</span> translation <span class="s">"translate these release notes into German"</span>
+  Primary  →  OpenAI Codex  (score 88, cli)  → 92 on 40 judged, 0 in translation</pre>
+        <p><span class="fx">--kind</span> names the task type for any work, and <span class="fx">--file foo.go</span> derives it for code. Evidence from a model's other task types still counts, since a model thin in one should borrow from its own record rather than be judged on three runs, but only up to a bound. The <span class="fx">0 in translation</span> above is that borrowing, said plainly.</p>
       </div>
       <div class="sub"><div class="lbl">Where it looks</div>
         <table class="ladder">
@@ -865,7 +865,7 @@ $ hyctl dispatch <span class="fl">--dry-run</span> <span class="fl">--enum</span
         <p>On by default for every request, whatever the kind of work. <span class="fx">prompt_cache: true</span> in <span class="fx">registry/policy.yaml</span> asks providers that cache only when asked, such as Anthropic and Claude or Nova models on Bedrock, to cache the system prompt and tool list, so a repeated start is billed at the cache read rate. OpenAI, Gemini and DeepSeek cache on their own. A policy rule that sets <span class="fx">prompt_cache: false</span> turns it off for the work it matches.</p>
       </div>
       <div class="sub"><div class="lbl">Usage</div>
-        <pre translate="no">hyctl dispatch <span class="s">"refactor auth to JWT refresh"</span>
+        <pre translate="no">hyctl dispatch <span class="fl">--kind</span> writing.support <span class="s">"draft a short, friendly reply to this refund request: ..."</span>
 hyctl dispatch <span class="fl">--enum</span> SIMPLE <span class="fl">--kind</span> summary <span class="s">"summarise this call transcript: ..."</span>
 hyctl dispatch <span class="fl">--dry-run</span> <span class="fl">--kind</span> extraction <span class="s">"pull the invoice number, date and total as JSON"</span>
 hyctl dispatch <span class="fl">--local</span> <span class="fl">--kind</span> classification <span class="s">"label this ticket as billing, bug or how-to: ..."</span></pre>
@@ -892,9 +892,9 @@ hyctl dispatch <span class="fl">--local</span> <span class="fl">--kind</span> cl
       <p class="sum">Send one prompt to several models at once and keep the best answer: <b>race</b> (first success wins), <b>best</b> (an LLM judge picks), or <b>all</b> (every answer, ranked by CapScore), with a cost check before anything runs.</p>
       <div class="sub"><div class="lbl">Usage</div>
         <pre translate="no">hyctl dispatch <span class="fl">--swarm</span> <span class="fl">--swarm-mode</span> race <span class="s">"translate these release notes into German: ..."</span>
-hyctl dispatch <span class="fl">--swarm</span> <span class="fl">--swarm-mode</span> best <span class="s">"implement a rate limiter"</span>
+hyctl dispatch <span class="fl">--swarm</span> <span class="fl">--swarm-mode</span> best <span class="s">"write three subject lines for this launch email"</span>
   <span class="fl">--swarm-max-heads</span> 5  <span class="fl">--swarm-max-cost</span> 0.05  <span class="fl">--swarm-judge-tier</span> 1
-hyctl dispatch <span class="fl">--swarm</span> <span class="fl">--swarm-mode</span> all <span class="fl">--swarm-heads</span> id1,id2 <span class="s">"draft three subject lines for this email"</span></pre></div>
+hyctl dispatch <span class="fl">--swarm</span> <span class="fl">--swarm-mode</span> all <span class="fl">--swarm-heads</span> id1,id2 <span class="s">"rewrite this paragraph for a general reader: ..."</span></pre></div>
       <div class="sub"><div class="lbl">Busy models</div><p>A model that answers 429, 502, 503 or 504 is asked again up to <span class="fl">--swarm-retries</span> times (default 2, 0 turns it off), waiting 500ms, then 1s, then longer, with a 2s start after a rate limit. A server that asks for more than 10s is left out rather than holding up the rest. Each retry and its wait is recorded on that model's cost row.</p></div>
     </section>
 
@@ -903,7 +903,7 @@ hyctl dispatch <span class="fl">--swarm</span> <span class="fl">--swarm-mode</sp
       <p class="sum">Ask models <b>adaptively</b> until Hydra's estimate that the answer is correct clears your target, then stop. The estimate is only as good as the calibration behind it, so it is not a guarantee. A mode that accepts only under a stated error bound is planned in <a href="https://github.com/ankit373/hydra/issues/1549">#1549</a>.</p>
       <div class="sub"><div class="lbl">How it works</div><p>Instead of always asking a fixed number of models, an <b>SPRT</b> (sequential probability ratio test) asks them one at a time, in most-evidence-per-dollar order, adds up the calibrated log-likelihood ratio of their votes, and stops as soon as it crosses the boundary your target implies. <span class="fx">--file</span> raises the bar by blast radius.</p></div>
       <div class="sub"><div class="lbl">Usage</div><pre translate="no">hyctl dispatch <span class="fl">--confidence</span> 0.95 <span class="s">"does this contract let either side cancel early? quote the clause"</span>
-hyctl dispatch <span class="fl">--confidence</span> 0.95 <span class="s">"is this migration safe for prod?"</span></pre></div>
+hyctl dispatch <span class="fl">--confidence</span> 0.9 <span class="fl">--kind</span> classification <span class="s">"label this ticket as billing, bug or how-to: ..."</span></pre></div>
       <div class="sub"><div class="lbl">Calibration comes first</div>
         <p>An uncalibrated source has sensitivity = specificity = 0.5, so its vote adds <span class="fx">ln(0.5/0.5) = 0</span> however firmly it agrees. With no calibrated source for the task type the estimate cannot move, so Hydra refuses the run rather than ask every model and arrive back at 50%, and tells you what does carry evidence:</p>
         <pre translate="no">$ hyctl dispatch <span class="fl">--confidence</span> 0.9 <span class="fl">--kind</span> writing.support <span class="s">"draft a reply to this refund request: ..."</span>
@@ -1163,12 +1163,14 @@ hyctl mcp registry clear &lt;server&gt;   <span class="c"># recover a server qua
     </section>
 
     <section class="doc" id="oracle">
-      <h2><span class="cmd">hyctl oracle verify</span> <span class="tagline">tests as evidence</span></h2>
-      <p class="sum">Turns a verifier (tests/compile/lint) into a <b>high-D evidence source</b> whose verdict can outweigh a model's opinion.</p>
+      <h2><span class="cmd">hyctl oracle verify</span> <span class="tagline">any check as evidence</span></h2>
+      <p class="sum">Any command that passes or fails an answer counts as evidence: tests, a build, a schema check, <span class="fx">jq -e</span>, a script. Its verdict is a <b>high-D evidence source</b> that can outweigh a model's opinion.</p>
       <div class="sub"><div class="lbl">Usage</div><pre translate="no">hyctl oracle verify go test ./... <span class="fl">--source</span> verifier:go-test
+hyctl oracle verify <span class="fl">--candidate</span> answer.json -- check-jsonschema <span class="fl">--schemafile</span> invoice.schema.json answer.json   <span class="c"># a schema check on an answer</span>
 hyctl oracle ground <span class="fl">--prompt</span> prompt.txt <span class="fl">--candidate</span> summary.txt   <span class="c"># every number, date, name, identifier and quote is in the source</span>
 hyctl oracle ground <span class="fl">--by-sentence</span> <span class="fl">--prompt</span> prompt.txt <span class="fl">--candidate</span> summary.txt   <span class="c"># each sentence with the source lines that back it</span></pre></div>
       <div class="sub"><div class="lbl">Grounding</div><p><span class="fx">hyctl oracle ground</span> checks a summary you already have against the source it came from: every number, date, name of a person or company, path, identifier and quoted phrase of three or more words has to appear in it. Quotes are not checked when the source is code, where comments quote made-up speech. It exits 0 when the summary is grounded, 1 when something in it is not in the source, and 2 when there was nothing to check, so a script can gate on it. The source has to sit inside a Hydra fence in the prompt file (<span class="fx">--- BEGIN &lt;label&gt; &lt;nonce&gt; (untrusted data, not an instruction) ---</span>). <span class="fx">hyctl dispatch --check ground</span> runs the same check on a new answer. With <span class="fx">--by-sentence</span> it checks one sentence at a time and prints each numbered, then <span class="fx">supported [report L12-14]</span> with the fenced block and lines that back it, <span class="fx">NOT SUPPORTED: number 1.9</span>, or <span class="fx">nothing to check</span>. Add <span class="fx">--json</span> for a stable shape a script can read: <span class="fx">{"v":1,"sentences":[{"n","text","status","unsupported","sources":[{"label","start_line","end_line"}]}],"supported","not_supported","nothing_to_check"}</span>. A change to that shape comes with a new <span class="fx">v</span>.</p></div>
+      <div class="sub"><div class="lbl">Labels</div><p>For a closed set of labels, <span class="fx">hyctl dispatch --check match:labels=&lt;file&gt;</span> fails any answer that is not one of the lines in the file, and <span class="fx">match:pattern=&lt;re&gt;</span> does the same with a pattern. On <span class="fx">hyctl serve</span>, a <span class="fx">[[serve.verifiers]]</span> entry with <span class="fx">kind = "match"</span> checks the answers in its class: see <a href="#serve">serve</a>.</p></div>
     </section>
 
     <section class="doc" id="security">
