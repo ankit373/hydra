@@ -17,7 +17,8 @@ import (
 
 // anthropicReply makes the Anthropic API head answer every edit with text and
 // stop reason stop, and returns where the last request's max_tokens is kept.
-func anthropicReply(t *testing.T, text, stop string) *int {
+// Each during runs while the request is being answered.
+func anthropicReply(t *testing.T, text, stop string, during ...func()) *int {
 	t.Helper()
 	body, err := json.Marshal(map[string]any{
 		"model": "m", "stop_reason": stop,
@@ -31,6 +32,9 @@ func anthropicReply(t *testing.T, text, stop string) *int {
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewDecoder(r.Body).Decode(&sent)
+		for _, f := range during {
+			f()
+		}
 		_, _ = w.Write(body)
 	}))
 	t.Cleanup(srv.Close)

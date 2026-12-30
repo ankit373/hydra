@@ -655,8 +655,8 @@ func TestReadFileAndFileExists(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "a.txt")
 
-	if content, existed := readFile(path); existed || content != "" {
-		t.Errorf("readFile of a missing file = (%q, %v)", content, existed)
+	if content, existed, _ := editor.ReadFile(path); existed || content != "" {
+		t.Errorf("ReadFile of a missing file = (%q, %v)", content, existed)
 	}
 	if fileExists(path) {
 		t.Error("fileExists = true for a missing file")
@@ -665,8 +665,8 @@ func TestReadFileAndFileExists(t *testing.T) {
 	if err := os.WriteFile(path, []byte("hello"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if content, existed := readFile(path); !existed || content != "hello" {
-		t.Errorf("readFile = (%q, %v), want (hello, true)", content, existed)
+	if content, existed, _ := editor.ReadFile(path); !existed || content != "hello" {
+		t.Errorf("ReadFile = (%q, %v), want (hello, true)", content, existed)
 	}
 	if !fileExists(path) {
 		t.Error("fileExists = false for a file that exists")
@@ -677,8 +677,8 @@ func TestReadFileAndFileExists(t *testing.T) {
 	if err := os.WriteFile(empty, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if content, existed := readFile(empty); !existed || content != "" {
-		t.Errorf("readFile of an empty file = (%q, %v), want (\"\", true)", content, existed)
+	if content, existed, _ := editor.ReadFile(empty); !existed || content != "" {
+		t.Errorf("ReadFile of an empty file = (%q, %v), want (\"\", true)", content, existed)
 	}
 }
 
