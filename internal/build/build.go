@@ -13,8 +13,8 @@ var (
 	BuiltBy = "source"
 )
 
-// UserAgent is the one User-Agent hydra sends. It must not contain "hydra":
-// Cloudflare's managed WAF 403s it as the THC-Hydra cracker, OpenRouter included.
+// UserAgent is what the OpenRouter and MCP registry fetches send. It must not
+// contain "hydra": Cloudflare's managed WAF 403s it as the THC-Hydra cracker.
 func UserAgent() string {
 	return "hyctl/" + Version
 }
