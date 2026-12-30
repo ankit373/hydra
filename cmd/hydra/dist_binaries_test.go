@@ -144,6 +144,57 @@ func TestDist_ArchiveCarriesEveryBuild(t *testing.T) {
 	}
 }
 
+// The .deb and .rpm carry every binary into /usr/bin, where `hyctl upgrade`
+// looks for a package install, and are named hydra_* so publish.yml's asset
+// check counts them. checksums.txt lists them, so rc and edge must upload them.
+func TestDist_LinuxPackagesCarryEveryBuild(t *testing.T) {
+	var doc struct {
+		ProjectName string `yaml:"project_name"`
+		Builds      []struct {
+			ID string `yaml:"id"`
+		} `yaml:"builds"`
+		Nfpms []struct {
+			ID       string   `yaml:"id"`
+			IDs      []string `yaml:"ids"`
+			Formats  []string `yaml:"formats"`
+			Bindir   string   `yaml:"bindir"`
+			FileName string   `yaml:"file_name_template"`
+		} `yaml:"nfpms"`
+	}
+	if err := yaml.Unmarshal([]byte(repoFile(t, ".goreleaser.yaml")), &doc); err != nil {
+		t.Fatalf("parsing .goreleaser.yaml: %v", err)
+	}
+	if len(doc.Nfpms) == 0 {
+		t.Fatal("no nfpms in .goreleaser.yaml, so no release ships a .deb or .rpm")
+	}
+	for _, n := range doc.Nfpms {
+		for _, f := range []string{"deb", "rpm"} {
+			if !slices.Contains(n.Formats, f) {
+				t.Errorf("nfpm %q does not build %s", n.ID, f)
+			}
+		}
+		if n.Bindir != "/usr/bin" {
+			t.Errorf("nfpm %q installs to %q; hyctl upgrade detects a package at /usr/bin", n.ID, n.Bindir)
+		}
+		for _, b := range doc.Builds {
+			if len(n.IDs) > 0 && !slices.Contains(n.IDs, b.ID) {
+				t.Errorf("nfpm %q leaves build %q out of the package", n.ID, b.ID)
+			}
+		}
+		if doc.ProjectName != "hydra" || !strings.HasPrefix(n.FileName, "{{ .ProjectName }}_") {
+			t.Errorf("nfpm %q is not named hydra_*, so publish.yml's asset check misses it", n.ID)
+		}
+	}
+	for _, wf := range []string{"rc.yml", "edge.yml"} {
+		src := repoFile(t, ".github", "workflows", wf)
+		for _, glob := range []string{"dist/*.deb", "dist/*.rpm"} {
+			if !strings.Contains(src, glob) {
+				t.Errorf("%s does not upload %s, which checksums.txt lists", wf, glob)
+			}
+		}
+	}
+}
+
 // The Homebrew formula installs binaries by name, so a new build that the
 // script never names is on the releases page and not on anyone's PATH.
 func TestDist_TapFormulaInstallsEveryBinary(t *testing.T) {

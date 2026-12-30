@@ -120,6 +120,8 @@ brew trust ankit373/hydra && brew install ankit373/hydra/hyctl              # Ho
 npm install -g hyctl                                                        # or run once with npx hyctl
 pip install hyctl                                                           # Python 3.8+
 curl -fsSL https://raw.githubusercontent.com/ankit373/hydra/main/install.sh | sh   # macOS and Linux
+sudo apt install ./hydra_<version>_linux_amd64.deb                          # Debian, Ubuntu (file from the releases page)
+sudo dnf install ./hydra_<version>_linux_amd64.rpm                          # Fedora, RHEL (arm64 files too)
 ```
 
 ```powershell
@@ -133,11 +135,11 @@ Checksums, version pins, building from source: [install docs](https://hydra.uvan
 Every release builds `hyctl` for all six targets below. This table is kept in step with
 `.goreleaser.yaml`'s build matrix by a test: if a row is here, an artifact exists for it.
 
-| OS | x86-64 | ARM64 | Homebrew | npm / npx | pip | script |
-|---|:--:|:--:|:--:|:--:|:--:|:--:|
-| macOS | ✅ | ✅ (Apple Silicon) | ✅ | ✅ | ✅ | `install.sh` |
-| Linux | ✅ | ✅ | ✅ | ✅ | ✅ | `install.sh` |
-| Windows | ✅ | ✅ | no | ✅ | ✅ | `install.ps1` |
+| OS | x86-64 | ARM64 | Homebrew | npm / npx | pip | script | package |
+|---|:--:|:--:|:--:|:--:|:--:|:--:|:--:|
+| macOS | ✅ | ✅ (Apple Silicon) | ✅ | ✅ | ✅ | `install.sh` | no |
+| Linux | ✅ | ✅ | ✅ | ✅ | ✅ | `install.sh` | `.deb`, `.rpm` |
+| Windows | ✅ | ✅ | no | ✅ | ✅ | `install.ps1` | no |
 
 **Desktop app**, macOS and Linux (Windows: download it from the [releases page](https://github.com/ankit373/hydra/releases/latest)):
 

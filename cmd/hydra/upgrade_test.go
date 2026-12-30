@@ -27,6 +27,7 @@ func TestPackageManager(t *testing.T) {
 		{`C:\Users\a\AppData\Roaming\npm\node_modules\hyctl\bin\hyctl.exe`, "npm"},
 		{"/home/user/.cache/hyctl/1.10.0/hyctl", "pip"},
 		{`C:\Users\a\.cache\hyctl\1.10.0-rc.1\hyctl.exe`, "pip"},
+		{"/usr/bin/hyctl", "a .deb or .rpm package"},
 		{"/usr/local/bin/hyctl", ""},
 		{"/home/user/.local/bin/hyctl", ""},
 		{"/home/user/.cache/hyctl/hyctl", ""},
@@ -95,6 +96,7 @@ func TestRunUpgrade_ManagedInstallFetchesNothing(t *testing.T) {
 		{"/opt/homebrew/Cellar/hydra/1.2.0/bin/hyctl", "brew upgrade hyctl"},
 		{"/usr/local/lib/node_modules/hyctl/bin/hyctl", "npm install -g hyctl@latest"},
 		{"/home/user/.cache/hyctl/1.10.0/hyctl", "pip install -U hyctl"},
+		{"/usr/bin/hyctl", "sudo apt install ./hydra_<version>_linux_" + runtime.GOARCH + ".deb"},
 	} {
 		out, err := upgradeAt(t, c.exe)
 		if err != nil {

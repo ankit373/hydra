@@ -137,7 +137,7 @@ jobs:
 
       - name: Publish RC release
         run: |
-          gh release create "${{ steps.ver.outputs.tag }}" dist/*.tar.gz dist/*.zip dist/checksums.txt \
+          gh release create "${{ steps.ver.outputs.tag }}" dist/*.tar.gz dist/*.zip dist/*.deb dist/*.rpm dist/checksums.txt \
             --target "$COMMIT" \
             --title "RC, ${{ steps.ver.outputs.version }}" \
             --notes "$(cat <<EOF
