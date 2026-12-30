@@ -59,6 +59,8 @@ type Request struct {
 	ToolChoice json.RawMessage
 	MaxTokens  int
 	Route      Route
+	// NeedsJSON is a response_format asking for a JSON object or schema.
+	NeedsJSON bool
 
 	// TaskClass is the class the client named, already validated; empty when
 	// it named none, so the router can tell a choice from its own default.
@@ -193,6 +195,10 @@ type chatRequest struct {
 	// Raw until the class header opts in: serve ignored it before E1, so an
 	// unreadable value must not fail a request that never asked for it.
 	Temperature json.RawMessage `json:"temperature"`
+	// ResponseFormat is read only for whether it asks for JSON.
+	ResponseFormat *struct {
+		Type string `json:"type"`
+	} `json:"response_format"`
 }
 
 // readBody reads one request within maxBody, saying why when it cannot.
@@ -358,6 +364,9 @@ func request(in chatRequest, base Request, on func(Event)) Request {
 	base.Messages = in.Messages
 	base.Tools = in.Tools
 	base.ToolChoice = in.ToolChoice
+	if f := in.ResponseFormat; f != nil {
+		base.NeedsJSON = f.Type == "json_object" || f.Type == "json_schema"
+	}
 	base.MaxTokens = firstPositive(in.MaxCompletionTokens, in.MaxTokens)
 	base.OnEvent = on
 	return base

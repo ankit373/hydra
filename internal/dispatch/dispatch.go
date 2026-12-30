@@ -23,6 +23,7 @@ import (
 
 	"github.com/ankit373/hydra/internal/budget"
 	"github.com/ankit373/hydra/internal/cache"
+	"github.com/ankit373/hydra/internal/capabilities"
 	"github.com/ankit373/hydra/internal/classify"
 	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/cost"
@@ -120,6 +121,9 @@ type Options struct {
 	Messages   []executor.Message
 	Tools      []executor.ToolDef
 	ToolChoice json.RawMessage
+	// NeedsJSON is a request for strict JSON output, e.g. a served
+	// response_format; a head known not to produce it is dropped before ranking.
+	NeedsJSON bool
 
 	// Provenance carries parts of the payload whose origin only the caller
 	// knows, e.g. the file whose content hyctl edit embedded in the prompt.
@@ -318,6 +322,8 @@ const (
 	GateNotLocal    GateCode = "not_local"
 	GateTier        GateCode = "tier"
 	GateTools       GateCode = "tools"
+	GateContext     GateCode = "context"
+	GateJSON        GateCode = "json"
 	GateTemperature GateCode = "temperature"
 	GateEgress      GateCode = "egress"
 	GateLedgerDeny  GateCode = "ledger_deny"
@@ -454,6 +460,9 @@ type Dispatcher struct {
 	// domain. Nil when the store will not load, which leaves the pooled probe
 	// order: a ranking basis that degrades has to degrade to the previous one.
 	cal *trust.Calibrator
+	// caps holds each model's capability flags for the gate before ranking.
+	// Nil when the catalogue will not load, which leaves every flag unknown.
+	caps *capabilities.DB
 
 	// rng draws exploration; nil is the global source, which is today's.
 	rng *exploreRand
@@ -706,6 +715,11 @@ func New(ctx context.Context) (*Dispatcher, error) {
 		cal = nil
 	}
 
+	caps, err := capabilities.Load(capabilities.DefaultOverlayPath())
+	if err != nil {
+		log.Printf("warning: model capabilities unreadable (%v), no head is dropped on them", err)
+	}
+
 	prices := pricing.Load()
 	return &Dispatcher{
 		cfg:     cfg,
@@ -716,6 +730,7 @@ func New(ctx context.Context) (*Dispatcher, error) {
 		budget:  budgetReg,
 		health:  health.Open(health.DefaultPath()),
 		cal:     cal,
+		caps:    caps,
 		rng:     newExploreRand(cfg.ExploreSeed),
 		rules:   rules,
 	}, nil
@@ -866,7 +881,9 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 	}
 
 	domain := routingDomain(opts)
+	job := needOf(prompt, opts)
 	candidates, gates := d.gateHeads(tier, localOnly, domain)
+	candidates, gates = d.fit(candidates, gates, job)
 
 	// The reroute failed: the content is secret and nothing local can run it.
 	// Strict refuses; otherwise the payload leaves, and the user is told in
@@ -882,6 +899,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 			strings.Join(secretOrigins, ", "))
 		localOnly, rerouted = action.LocalOnly || opts.LocalOnly, false
 		candidates, gates = d.gateHeads(tier, localOnly, domain)
+		candidates, gates = d.fit(candidates, gates, job)
 	}
 	if rerouted && len(candidates) > 0 {
 		log.Printf("secret content (%s), routing to a local head only",
@@ -907,6 +925,10 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 		// matching heads were ones probe listed but no executor can drive:
 		// the user looks, sees the head, and learns nothing (#248). Name the
 		// blocked heads and why instead.
+		if unfit := unfitHeads(gates); unfit != "" {
+			return nil, fmt.Errorf("%w: no head can do this job (localOnly=%v).\n%s",
+				ErrNoHeads, localOnly, unfit)
+		}
 		if blocked := d.blockedHeads(localOnly); blocked != "" {
 			return nil, fmt.Errorf("%w: no routable heads for %s (localOnly=%v).\n%s",
 				ErrNoHeads, tierClause(tier), localOnly, blocked)
@@ -930,7 +952,8 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 			scores = d.explain(candidates, domain)
 		}
 	case tier != "":
-		climb = outside(d.selectHeads("", localOnly, domain), candidates)
+		climbing, _ := d.fit(d.selectHeads("", localOnly, domain), nil, job)
+		climb = outside(climbing, candidates)
 		scores = d.explain(slices.Concat(candidates, climb), domain)
 	case opts.Objective == rank.Quality:
 		candidates, scores = rank.Strongest(candidates, d.explain(candidates, domain), d.price)
@@ -1071,9 +1094,8 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 			})
 		}
 		// A head that cannot carry tool definitions is skipped rather than sent
-		// the request without them: a stripped tool array is not a degraded
-		// answer, it is an agent loop that never terminates, with every round
-		// looking like the model simply declining to act.
+		// the request without them: a stripped tool array is an agent loop that
+		// never ends. A backstop: fit drops such a head before ranking.
 		if len(opts.Tools) > 0 && !executor.CanUseTools(h) {
 			refuse(GateTools, "cannot carry tool definitions")
 			continue

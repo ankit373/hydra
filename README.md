@@ -37,7 +37,7 @@
 You probably have several models to hand: hosted APIs (OpenAI, Anthropic, Gemini, Bedrock, Mistral and others), local models through Ollama or llama.cpp, and CLI agents. Each is good at different work, and none of them tells you when its answer is wrong. Hydra sits in front of all of them.
 
 - **It finds your models.** API keys, local model servers and CLI agents, with no configuration.
-- **It picks by measured record.** Each model is ranked on how often its answers have passed for that kind of work on your machine, after allowing for luck.
+- **It picks by measured record.** Each model is ranked on how often its answers have passed for that kind of work on your machine, after allowing for luck. A model that cannot do the job is never ranked: a prompt longer than it reliably reads, strict JSON it cannot promise, or tools it cannot call.
 - **It can check the answer.** Each kind of work has its own check, and with `--confidence` Hydra keeps asking until the answer is likely enough to be right.
 - **It keeps data where you say.** Secret files and sensitive prompts stay on your machine.
 - **It records what happened.** Every request is logged with the model that answered, its tokens and its cost.
