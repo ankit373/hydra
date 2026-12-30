@@ -257,14 +257,19 @@ func fileAnswer(cal *trust.Calibrator, checks []answerCheck, vs []decide.Judged,
 // fileExample adds a verdict to the eval corpus. Reported, never fatal: losing
 // the example must not fail the verification that produced it.
 func fileExample(e evalset.Example) {
-	e.Config, _ = config.Breadcrumb()
-	added, err := evalset.Add(evalset.DefaultPath(), e)
+	added, err := addExample(e)
 	switch {
 	case err != nil:
 		fmt.Fprintf(stdout, "  %s\n", dimStyle.Render("eval set: "+err.Error()))
 	case added:
 		fmt.Fprintf(stdout, "  %s\n", dimStyle.Render("recorded to the eval set"))
 	}
+}
+
+// addExample is the one write of a verdict to the corpus, with the config breadcrumb.
+func addExample(e evalset.Example) (bool, error) {
+	e.Config, _ = config.Breadcrumb()
+	return evalset.Add(evalset.DefaultPath(), e)
 }
 
 // printCheck prints a pass or fail and its calibrated strength, or why none is stated.
