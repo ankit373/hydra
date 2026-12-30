@@ -255,5 +255,12 @@ func writeTokenSidecar(model, executorName, source string, prompt, response int)
 		PromptTokens:   prompt,
 		ResponseTokens: response,
 	})
-	_ = os.WriteFile(clean, data, 0o600)
+	// O_NOFOLLOW: a symlink planted at this path in a shared TMPDIR must not
+	// redirect the write onto another file.
+	f, err := os.OpenFile(clean, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|oNoFollow, 0o600)
+	if err != nil {
+		return
+	}
+	_, _ = f.Write(data)
+	_ = f.Close()
 }
