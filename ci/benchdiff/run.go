@@ -27,6 +27,7 @@ import (
 	"github.com/ankit373/hydra/internal/oracle"
 	"github.com/ankit373/hydra/internal/policy"
 	// The same discovery hyctl registers; env and port find nothing in the sandbox.
+	_ "github.com/ankit373/hydra/internal/provider/acp"
 	_ "github.com/ankit373/hydra/internal/provider/agy"
 	_ "github.com/ankit373/hydra/internal/provider/cli"
 	_ "github.com/ankit373/hydra/internal/provider/env"

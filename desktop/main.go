@@ -35,6 +35,7 @@ import (
 	// empty and every chat dispatch reports zero heads, no matter what is
 	// actually installed on the machine (#495), cmd/hydra/main.go imports
 	// the same four for the same reason.
+	_ "github.com/ankit373/hydra/internal/provider/acp"
 	_ "github.com/ankit373/hydra/internal/provider/agy"
 	_ "github.com/ankit373/hydra/internal/provider/cli"
 	"github.com/ankit373/hydra/internal/provider/env"

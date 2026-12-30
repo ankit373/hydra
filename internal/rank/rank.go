@@ -12,7 +12,7 @@ import (
 
 // sourceWeight determines priority when two heads from the same provider
 // have equal capability scores. CLI is preferred (no network, self-auth).
-var sourceWeight = map[string]int{"cli": 3, "env": 2, "port": 1}
+var sourceWeight = map[string]int{"cli": 3, "acp": 3, "env": 2, "port": 1}
 
 // ByCapScore deduplicates heads by provider and executor, keeping the
 // best-scoring entry of each, then sorts descending by score. Local heads

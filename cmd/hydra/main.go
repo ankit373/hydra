@@ -74,6 +74,7 @@ import (
 	"github.com/ankit373/hydra/internal/waterfall"
 	"github.com/ankit373/hydra/internal/workspace"
 
+	_ "github.com/ankit373/hydra/internal/provider/acp"
 	_ "github.com/ankit373/hydra/internal/provider/agy"
 	_ "github.com/ankit373/hydra/internal/provider/cli"
 	envprovider "github.com/ankit373/hydra/internal/provider/env"
