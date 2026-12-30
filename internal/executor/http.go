@@ -704,10 +704,17 @@ func bedrockBody(req Request) (map[string]interface{}, error) {
 		return nil, err
 	}
 	body := map[string]interface{}{"messages": msgs}
+	cacheSystem, cacheTools := false, false
+	if req.PromptCache {
+		cacheSystem, cacheTools = bedrockCacheFields(modelFor(req.Head))
+	}
 	if len(system) > 0 {
-		blocks := make([]map[string]string, 0, len(system))
+		blocks := make([]map[string]any, 0, len(system)+1)
 		for _, s := range system {
-			blocks = append(blocks, map[string]string{"text": s})
+			blocks = append(blocks, map[string]any{"text": s})
+		}
+		if cacheSystem {
+			blocks = append(blocks, bedrockCachePoint)
 		}
 		body["system"] = blocks
 	}
@@ -728,7 +735,11 @@ func bedrockBody(req Request) (map[string]interface{}, error) {
 			return nil, err
 		}
 		if send {
-			cfg := map[string]any{"tools": bedrockTools(req.Tools)}
+			tools := bedrockTools(req.Tools)
+			cfg := map[string]any{"tools": tools}
+			if cacheTools {
+				cfg["tools"] = cachedBedrockTools(tools)
+			}
 			if choice != nil {
 				cfg["toolChoice"] = choice
 			}
