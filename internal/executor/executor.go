@@ -56,7 +56,7 @@ type Response struct {
 	OutputTokens int
 	Duration     time.Duration
 	Model        string
-	Truncated    bool // true when output exceeded the accumulator cap
+	Truncated    bool // cut off: over the accumulator cap, or stopped on its length limit
 
 	// The prompt's cached part. Both are subsets of InputTokens, which stays the
 	// full prompt size so budgets and cost stay comparable across providers.
