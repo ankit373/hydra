@@ -663,7 +663,7 @@ func runValidate(ctx context.Context, vtmpl, file string, env []string) (int, st
 	if len(parts) == 0 {
 		return 0, "", nil
 	}
-	c := sandbox.Confine(exec.CommandContext(ctx, parts[0], parts[1:]...), env)
+	c := sandbox.FilterEnv(exec.CommandContext(ctx, parts[0], parts[1:]...), env)
 	out, err := c.CombinedOutput()
 	if err != nil {
 		if ctx.Err() != nil {

@@ -189,7 +189,7 @@ A check is not equally good on every model's answers. Strong models make subtler
 
 **Checks inside your harness.** `hyctl mcp serve` gives Claude Code, Codex, opencode or any MCP harness one tool, `hydra_check`, so the agent can check a summary against its source, or a label against the allowed set, before it says done. No model call. [add it to a harness](https://hydra.uvansa.com/docs.html#mcp-harness)
 
-**Agent loop.** `hyctl run --agent "<task>"` gives a model tools inside one directory, read, search, run a command or edit, and loops until it answers. It reaches the router only through `hyctl serve`, so it works with local models. Commands are asked of the MCP ledger first, edits roll back when the file's check fails, and summaries or extraction get read-only tools. [run --agent](https://hydra.uvansa.com/docs.html#run-agent)
+**Agent loop.** `hyctl run --agent "<task>"` gives a model tools inside one directory, read, search, run a command or edit, and loops until it answers. It reaches the router only through `hyctl serve`, so it works with local models. Commands are asked of the MCP ledger first and run without network unless you pass `--net`, edits roll back when the file's check fails, and summaries or extraction get read-only tools. [run --agent](https://hydra.uvansa.com/docs.html#run-agent)
 
 **Long conversations.** While a conversation is idle, Hydra can shrink it on a local model into the goal, the rules word for word, the decisions and pointers back to every original, check that against the originals, and use it only when the provider's cache has expired. Off by default, local models only, and `hyctl context restore` undoes it. [compacting while idle](https://hydra.uvansa.com/docs.html#idle)
 

@@ -18,9 +18,13 @@ import (
 
 type runTool struct{ env Env }
 
-// Run is a shell command in the task directory, asked of the ledger first,
-// confined and capped by the sandbox, and cut off at the env's timeout.
+// Run is a shell command in the task directory, asked of the ledger first, with
+// no credential variables, no network unless Env.Net, and cut off at the env's timeout.
 func Run(env Env) loop.Tool { return runTool{env} }
+
+// offlineNote ends the result of a command that failed offline, since a missing
+// network rarely says so itself.
+const offlineNote = "\n[commands run without network access; hyctl run --agent --net allows it]"
 
 func (runTool) Def() loop.ToolDef {
 	return def("run", "Run a shell command in the task directory. Returns the exit status and the output.",
@@ -42,10 +46,14 @@ func (t runTool) Call(ctx context.Context, args json.RawMessage) (string, error)
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	cmd := sandbox.Confine(exec.CommandContext(ctx, shell[0], append(shell[1:], a.Command)...), nil)
+	cmd := sandbox.FilterEnv(exec.CommandContext(ctx, shell[0], append(shell[1:], a.Command)...), nil)
 	cmd.Dir = t.env.Dir
 	if err := sandbox.WithLimits(cmd, t.env.MemMB, t.env.CPUSeconds); err != nil {
 		return "", err
+	}
+	note := ""
+	if !t.env.Net && sandbox.Offline(cmd) == nil {
+		note = offlineNote
 	}
 	out := newClip(t.env.cap())
 	cmd.Stdout, cmd.Stderr = out, out
@@ -53,9 +61,9 @@ func (t runTool) Call(ctx context.Context, args json.RawMessage) (string, error)
 	var exit *exec.ExitError
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return fmt.Sprintf("timed out after %s\n%s", timeout.Round(time.Second), out), nil
+		return fmt.Sprintf("timed out after %s\n%s", timeout.Round(time.Second), out) + note, nil
 	case errors.As(err, &exit):
-		return fmt.Sprintf("exit %d\n%s", exit.ExitCode(), out), nil
+		return fmt.Sprintf("exit %d\n%s", exit.ExitCode(), out) + note, nil
 	case err != nil:
 		return "", err
 	}
