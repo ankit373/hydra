@@ -31,6 +31,9 @@ const (
 	Partial CoverageStatus = "partial"
 	// Gap: nothing addresses this category today.
 	Gap CoverageStatus = "gap"
+	// NotEvaluated: there is no evidence yet to judge the mechanism by. It
+	// counts as applicable and not covered, like Gap.
+	NotEvaluated CoverageStatus = "not evaluated"
 	// NotApplicable: this category does not apply to an orchestrator that
 	// routes prompts rather than trains models, excluded from scoring.
 	NotApplicable CoverageStatus = "n/a"
@@ -119,7 +122,7 @@ func tally(cats []Category) (applicable, covered, partial int, pct float64) {
 			covered++
 		case Partial:
 			partial++
-		case Gap:
+		case Gap, NotEvaluated:
 		}
 		applicable++
 	}
