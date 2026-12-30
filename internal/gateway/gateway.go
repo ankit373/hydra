@@ -3,14 +3,16 @@
 // Package gateway is the enforcement internal/security's Boundary report says
 // is missing: a LocalOnly head today is "a claim about the program itself
 // rather than something Hydra verifies." This is that verification, a local
-// forward proxy that denies anything outside loopback/private ranges.
+// forward proxy that denies anything outside loopback and the addresses the
+// user names in config.
 //
-// Deliberately no user-configurable allowlist: a local-only head only ever
-// legitimately needs loopback or private destinations (Ollama, LM Studio,
-// llama.cpp), so "deny everything else" is the whole policy, not a subset of
-// one. It governs a head that honours HTTP_PROXY/HTTPS_PROXY, which every
-// mainstream CLI/SDK does; a process that opens raw sockets and ignores the
-// proxy environment is outside what this can see, same boundary
+// Loopback is the default because a private range is not the same as this
+// machine: 10/8 or 169.254/16 also reach other hosts on the LAN, a VPN, or a
+// cloud metadata service. A model server on another machine is allowed only
+// when config lists its address or range, and the metadata addresses are
+// refused even then. It governs a head that honours HTTP_PROXY/HTTPS_PROXY,
+// which every mainstream CLI/SDK does; a process that opens raw sockets and
+// ignores the proxy environment is outside what this can see, same boundary
 // internal/security already states for an opaque head in general.
 //
 // The gate never resolves a name. A DNS query carries the name to a server
@@ -31,13 +33,23 @@ import (
 )
 
 // errDenied is the one reason the gate refuses a destination.
-var errDenied = errors.New("destination is not loopback or private")
+var errDenied = errors.New("destination is not loopback or an allowed address")
+
+// metadata are cloud instance metadata addresses. They hand out credentials
+// to anything that asks, so no config entry can allow them.
+var metadata = []netip.Addr{
+	netip.MustParseAddr("169.254.169.254"), // AWS, GCP, Azure, OCI and others
+	netip.MustParseAddr("169.254.170.2"),   // AWS ECS task credentials
+	netip.MustParseAddr("fd00:ec2::254"),   // AWS over IPv6
+}
 
 // Gateway is a loopback-bound forward proxy: everything through it is
 // classified before a byte reaches the target.
 type Gateway struct {
-	l   net.Listener
-	srv *http.Server
+	l     net.Listener
+	srv   *http.Server
+	allow []netip.Prefix
+	tr    *http.Transport
 
 	mu      sync.Mutex
 	tunnels map[net.Conn]struct{}
@@ -47,13 +59,15 @@ type Gateway struct {
 // points a subprocess's HTTP_PROXY/HTTPS_PROXY at Addr() and calls Close when
 // the subprocess exits; Close also fires on ctx cancellation, so a caller
 // that forgets, or exits through a path that skips it, does not leak the
-// listener or a live tunnel past its own context's lifetime.
-func Start(ctx context.Context) (*Gateway, error) {
+// listener or a live tunnel past its own context's lifetime. allow lists the
+// non-loopback addresses the head may reach.
+func Start(ctx context.Context, allow []netip.Prefix) (*Gateway, error) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
 	}
-	g := &Gateway{l: l, tunnels: make(map[net.Conn]struct{})}
+	g := &Gateway{l: l, allow: allow, tunnels: make(map[net.Conn]struct{})}
+	g.tr = newTransport(allow)
 	g.srv = &http.Server{Handler: http.HandlerFunc(g.serve)}
 	go g.srv.Serve(l)
 	go func() {
@@ -79,6 +93,7 @@ func (g *Gateway) Close() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	err := g.srv.Shutdown(ctx)
+	g.tr.CloseIdleConnections()
 
 	g.mu.Lock()
 	for c := range g.tunnels {
@@ -98,9 +113,9 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 		hostport = r.URL.Host
 	}
 
-	targets, err := dialTargets(hostport)
+	targets, err := dialTargets(hostport, g.allow)
 	if err != nil {
-		http.Error(w, "forbidden: destination is not loopback or private", http.StatusForbidden)
+		http.Error(w, "forbidden: "+errDenied.Error(), http.StatusForbidden)
 		return
 	}
 
@@ -167,30 +182,32 @@ func halfClose(c net.Conn) {
 	c.Close()
 }
 
-// directTransport never consults the process's own HTTP_PROXY/HTTPS_PROXY:
+// newTransport never consults the process's own HTTP_PROXY/HTTPS_PROXY:
 // http.DefaultTransport does, and Hydra itself may be running behind a
 // corporate proxy, which would otherwise re-route a request this gateway
 // already classified as safe to dial directly. Its dialer goes through
 // dialTargets too, so the transport never resolves a name either.
-var directTransport = &http.Transport{
-	Proxy: nil,
-	DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
-		targets, err := dialTargets(addr)
-		if err != nil {
-			return nil, err
-		}
-		return dialFirst(ctx, targets)
-	},
+func newTransport(allow []netip.Prefix) *http.Transport {
+	return &http.Transport{
+		Proxy: nil,
+		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
+			targets, err := dialTargets(addr, allow)
+			if err != nil {
+				return nil, err
+			}
+			return dialFirst(ctx, targets)
+		},
+	}
 }
 
-// forward serves a plain (non-CONNECT) proxied request through
-// directTransport, which dials only the literal addresses dialTargets allows.
+// forward serves a plain (non-CONNECT) proxied request through g.tr, which
+// dials only the literal addresses dialTargets allows.
 func (g *Gateway) forward(w http.ResponseWriter, r *http.Request) {
 	outReq := r.Clone(r.Context())
 	outReq.RequestURI = "" // set on every server Request; RoundTrip rejects it on a client one
 	removeHopByHop(outReq.Header)
 
-	resp, err := directTransport.RoundTrip(outReq)
+	resp, err := g.tr.RoundTrip(outReq)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
@@ -219,17 +236,17 @@ func removeHopByHop(h http.Header) {
 }
 
 // Allowed reports whether hostport (host, or host:port) is a destination
-// the gate lets through: a loopback, private (RFC1918/RFC4193) or link-local
-// IP literal, or a localhost name. It never consults DNS.
-func Allowed(hostport string) bool {
-	_, err := dialTargets(hostport)
+// the gate lets through: a loopback IP literal, a localhost name, or an IP
+// literal inside allow that is not a metadata address. It never consults DNS.
+func Allowed(hostport string, allow []netip.Prefix) bool {
+	_, err := dialTargets(hostport, allow)
 	return err == nil
 }
 
 // dialTargets classifies hostport from its literal text and returns the
 // addresses to dial, in order. Any name other than localhost is refused
 // without a lookup, so the answer can never differ between check and dial.
-func dialTargets(hostport string) ([]string, error) {
+func dialTargets(hostport string, allow []netip.Prefix) ([]string, error) {
 	host, port, err := net.SplitHostPort(hostport)
 	if err != nil {
 		host, port = strings.TrimSuffix(strings.TrimPrefix(hostport, "["), "]"), ""
@@ -237,7 +254,7 @@ func dialTargets(hostport string) ([]string, error) {
 
 	if ip, err := netip.ParseAddr(host); err == nil {
 		ip = ip.Unmap()
-		if !ip.IsLoopback() && !ip.IsPrivate() && !ip.IsLinkLocalUnicast() {
+		if !ipAllowed(ip, allow) {
 			return nil, errDenied
 		}
 		return []string{joinHostPort(ip.String(), port)}, nil
@@ -249,6 +266,24 @@ func dialTargets(hostport string) ([]string, error) {
 		return []string{joinHostPort("127.0.0.1", port), joinHostPort("::1", port)}, nil
 	}
 	return nil, errDenied
+}
+
+func ipAllowed(ip netip.Addr, allow []netip.Prefix) bool {
+	bare := ip.WithZone("")
+	for _, m := range metadata {
+		if bare == m {
+			return false
+		}
+	}
+	if ip.IsLoopback() {
+		return true
+	}
+	for _, p := range allow {
+		if p.Contains(bare) {
+			return true
+		}
+	}
+	return false
 }
 
 // isLocalhost matches "localhost" and "*.localhost", with or without a
