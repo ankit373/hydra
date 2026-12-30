@@ -77,24 +77,22 @@ func (e *HTTPExecutor) streamOpenAILike(ctx context.Context, req Request, onDelt
 		return nil, err
 	}
 
+	body := openAIChatRequest{
+		Model:    model,
+		Messages: buildMessages(req),
+		Temp:     req.Temperature,
+		Stream:   true,
+		// A streamed request used to carry neither, so a head was asked
+		// its question with the tools removed and could only answer in
+		// prose, which an agent loop reads as the model declining for ever.
+		Tools:      req.Tools,
+		ToolChoice: req.ToolChoice,
+	}
+	body.capOutput(req)
 	raw, err := json.Marshal(struct {
 		openAIChatRequest
 		StreamOptions *streamOptions `json:"stream_options,omitempty"`
-	}{
-		openAIChatRequest: openAIChatRequest{
-			Model:     model,
-			Messages:  buildMessages(req),
-			MaxTokens: req.MaxTokens,
-			Temp:      req.Temperature,
-			Stream:    true,
-			// A streamed request used to carry neither, so a head was asked
-			// its question with the tools removed and could only answer in
-			// prose, which an agent loop reads as the model declining for ever.
-			Tools:      req.Tools,
-			ToolChoice: req.ToolChoice,
-		},
-		StreamOptions: &streamOptions{IncludeUsage: true},
-	})
+	}{body, &streamOptions{IncludeUsage: true}})
 	if err != nil {
 		return nil, err
 	}

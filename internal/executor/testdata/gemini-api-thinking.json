@@ -1,0 +1,16 @@
+{
+  "candidates": [
+    {
+      "content": {"parts": [{"text": "Net 30."}], "role": "model"},
+      "finishReason": "STOP",
+      "index": 0
+    }
+  ],
+  "usageMetadata": {
+    "promptTokenCount": 120,
+    "candidatesTokenCount": 40,
+    "thoughtsTokenCount": 900,
+    "totalTokenCount": 1060
+  },
+  "modelVersion": "gemini-test-002"
+}

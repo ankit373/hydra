@@ -212,22 +212,23 @@ func (r serveRouter) options(req serve.Request) (dispatch.Options, *serve.Eviden
 	conv := cmp.Or(req.Conversation, conversationKey(req.Messages))
 	msgs, swapped := r.compact.apply(req.Messages, conv, head)
 	opts := dispatch.Options{
-		TierHint:     tier,
-		Enum:         enum,
-		Head:         head,
-		LocalOnly:    r.localOnly,
-		MaxTokens:    req.MaxTokens,
-		Temperature:  req.Temperature,
-		Messages:     msgs,
-		Tools:        req.Tools,
-		ToolChoice:   req.ToolChoice,
+		TierHint:      tier,
+		Enum:          enum,
+		Head:          head,
+		LocalOnly:     r.localOnly,
+		MaxTokens:     req.MaxTokens,
+		MaxCompletion: req.MaxCompletion,
+		Temperature:   req.Temperature,
+		Messages:      msgs,
+		Tools:         req.Tools,
+		ToolChoice:    req.ToolChoice,
 		NeedsJSON:    req.NeedsJSON,
-		OnStream:     streamEvents(req.OnEvent),
-		RunID:        req.RequestID,
-		Conversation: conv,
-		Harness:      req.Harness,
-		Redact:       req.Redact,
-		Vault:        req.Vault,
+		OnStream:      streamEvents(req.OnEvent),
+		RunID:         req.RequestID,
+		Conversation:  conv,
+		Harness:       req.Harness,
+		Redact:        req.Redact,
+		Vault:         req.Vault,
 	}
 	fp := servePolicy()
 	opts.MaxCostUSD, opts.MaxCostSource = requestCeiling(fp, req.MaxCostUSD)

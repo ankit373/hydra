@@ -22,6 +22,9 @@ type Request struct {
 	MaxTokens int    // 0 = provider default
 	System    string // optional system prompt
 
+	// MaxCompletion says the client sent MaxTokens as max_completion_tokens.
+	MaxCompletion bool
+
 	// AnswerTokens is about how long the answer should be. It only raises a default
 	// the dialect must send (Anthropic's); it is never a cap, and MaxTokens wins.
 	AnswerTokens int
