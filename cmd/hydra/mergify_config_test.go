@@ -52,6 +52,7 @@ func conditionStrings(v any) []string {
 type workflowJob struct {
 	Name     string         `yaml:"name"`
 	Uses     string         `yaml:"uses"`
+	If       string         `yaml:"if"`
 	With     map[string]any `yaml:"with"`
 	Strategy struct {
 		Matrix map[string]any `yaml:"matrix"`

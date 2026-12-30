@@ -4,7 +4,8 @@
 # Mergify reads this file from main only: a change here is live once it merges.
 
 shared:
-  # main and release/v* require no checks in GitHub, so the queue requires them.
+  # GitHub requires these on main too, except the two macOS ones, which a PR does not
+  # run (scripts/ci-macos.sh). It requires none on release/v*. So the queue lists them all.
   ci: &ci
     - check-success=Go build & test (ubuntu-latest)
     - check-success=Go build & test (macos-latest)

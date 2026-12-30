@@ -980,6 +980,8 @@ Do not poll with `gh pr checks --watch`; a short background poll loop costs far 
 - A docs-only PR into `main` (only `docs/`, `*.md` or `registry/*.yaml`) runs Go on Linux and the
   cheap checks; the desktop, cross-compile and release jobs still report success but build
   nothing (`changes` job, `scripts/ci-scope.sh`). The merge queue and other base branches run everything
+- A PR into `main` has no macOS checks: they run in the merge queue, which requires them before it
+  merges (`scripts/ci-macos.sh`). A macOS-only failure shows up there, and Mergify takes the PR out of the queue
 - Mutation testing (`mutation.yml`) is report-only and not required: on a PR it mutates the changed
   lines and lists the survivors in the job summary. Before pushing a test, run
   `scripts/mutation.sh --diff origin/main` and kill what survives (CONTRIBUTING.md, "Mutation testing")
