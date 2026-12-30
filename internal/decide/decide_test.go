@@ -5,12 +5,14 @@ package decide
 import (
 	"context"
 	"errors"
+	"math/rand/v2"
 	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/ankit373/hydra/internal/decision"
 	"github.com/ankit373/hydra/internal/provider"
+	"github.com/ankit373/hydra/internal/reliability"
 	"github.com/ankit373/hydra/internal/runlog"
 	"github.com/ankit373/hydra/internal/testutil"
 	"github.com/ankit373/hydra/internal/trust"
@@ -407,5 +409,117 @@ func TestDecide_RecordsTheCallCostOnce(t *testing.T) {
 	}
 	if len(events) != 2 || events[0].CostUSD != 0.002 || events[1].CostUSD != 0 {
 		t.Fatalf("events = %+v, want the call's cost on the first span only", events)
+	}
+}
+
+// boaster is sure of everything. At a stated 0.96 it is right 80% of the time, at a
+// stated 0.99 it is right 99%.
+type boaster struct{ rng *rand.Rand }
+
+func (b boaster) answer() (stated float64, right bool) {
+	stated, rate := 0.96, 0.80
+	if b.rng.IntN(2) == 0 {
+		stated, rate = 0.99, 0.99
+	}
+	return stated, b.rng.Float64() < rate
+}
+
+func TestDecide_StatedConfidenceIsReadAgainstTheRecord(t *testing.T) {
+	testutil.NewSandbox(t)
+	const target, calls = 0.95, 2000
+	b := boaster{rng: rand.New(rand.NewPCG(2365, 1))}
+	record := &reliability.Tally{}
+	for range 2000 {
+		stated, right := b.answer()
+		record.Observations = append(record.Observations, reliability.Observation{Predicted: stated, Correct: right})
+	}
+	history := trust.FitCorrections(map[reliability.Key]*reliability.Tally{{Source: "a"}: record})
+
+	serve := func(h *trust.Corrections) (accepted, wrong, stated, rightAll float64) {
+		ask := &fakeAsker{answers: map[string]decision.Result{}}
+		r := router(ask, newCal(t), "a")
+		r.History = h
+		for range calls {
+			p, right := b.answer()
+			ask.answers["a"] = answered(1-p, p)
+			out, err := r.Decide(context.Background(), Call{Request: tone, RunID: "run-boast"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			stated += out.Confidence / calls
+			if right {
+				rightAll += 1.0 / calls
+			}
+			if out.Decision == Accepted {
+				accepted++
+				if !right {
+					wrong++
+				}
+			}
+		}
+		return accepted, wrong, stated, rightAll
+	}
+	acc, wrong, stated, right := serve(nil)
+	t.Logf("at its word: accepted %.0f of %d, %.1f%% wrong, stated %.3f, right %.3f", acc, calls, 100*wrong/acc, stated, right)
+	if acc != calls || wrong/acc < 0.08 {
+		t.Fatal("the simulation no longer shows the error it guards against")
+	}
+	acc, wrong, stated, right = serve(&history)
+	t.Logf("by its record: accepted %.0f of %d, %.1f%% wrong, stated %.3f, right %.3f", acc, calls, 100*wrong/acc, stated, right)
+	if acc < calls/3 || wrong/acc > 1-target {
+		t.Errorf("accepted %.0f with %.1f%% wrong at a target of %.0f%%", acc, 100*wrong/acc, 100*target)
+	}
+	if gap := stated - right; gap > 0.02 || gap < -0.02 {
+		t.Errorf("stated %.3f, right %.3f", stated, right)
+	}
+}
+
+// A predicate is recorded as P(true), so "false" at P(true) 0.02 is corrected through
+// what a stated 0.02 was worth, not a stated 0.98.
+func TestDecide_PredicateIsCorrectedAsRecorded(t *testing.T) {
+	testutil.NewSandbox(t)
+	record := &reliability.Tally{}
+	for i := range 98 { // said "almost surely false", and one time in five it was true
+		record.Observations = append(record.Observations, reliability.Observation{Predicted: 0.02, Correct: i < 19})
+	}
+	history := trust.FitCorrections(map[reliability.Key]*reliability.Tally{{Source: "a"}: record})
+	ask := &fakeAsker{answers: map[string]decision.Result{"a": answered(0.02, 0.98)}}
+	r := router(ask, newCal(t), "a")
+	r.History = &history
+	refund := decision.Request{Input: "x", Questions: []decision.Question{{Name: "refund_due", Kind: decision.Predicate}}}
+
+	out, err := r.Decide(context.Background(), Call{Request: refund, RunID: "run-predicate"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Decision == Accepted || out.Confidence != 1-20.0/100 {
+		t.Errorf("%q at %v, want 0.8 and not accepted", out.Decision, out.Confidence)
+	}
+}
+
+// The requests a source was unsure of are not the average request, so a good record
+// must not lift them past what the source itself said.
+func TestDecide_UnsureFirstAnswerCapsTheStart(t *testing.T) {
+	testutil.NewSandbox(t)
+	cal := newCal(t)
+	for _, id := range []string{"a", "b"} {
+		calibrate(t, cal, id, 3)
+		for range 300 {
+			_ = cal.Update(id, trust.DefaultDomain, true, trust.OutcomeCorrect)
+		}
+	}
+	ask := &fakeAsker{answers: map[string]decision.Result{"a": answered(0.49, 0.51), "b": answered(0.4, 0.6)}}
+	r := router(ask, cal, "a", "b")
+	plain, err := r.Decide(context.Background(), Call{Request: tone, RunID: "run-cap-plain"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.History = &trust.Corrections{}
+	capped, err := r.Decide(context.Background(), Call{Request: tone, RunID: "run-cap"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if capped.Confidence > plain.Confidence+0.01 {
+		t.Errorf("a coin-flip answer ended at %.3f with history, %.3f without", capped.Confidence, plain.Confidence)
 	}
 }

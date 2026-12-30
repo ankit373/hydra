@@ -50,8 +50,9 @@ internal/recipe/        ← What a request runs: head, samples, checks, stop rul
                           Validate refuses one that cannot work. Logged on every task span. Menus per
                           kind of work from registry/recipes.yaml; `hyctl recipe list`.
 internal/trust/         ← Answer checking: calibration (LLR/D) + defect-cost + SPRT ensemble,
-                          a monotone correction of each source's stated probability, and an
-                          accept threshold chosen on held-out runs. Both off below the floor.
+                          a monotone correction of stated confidence by past outcomes, off below 20.
+                          `WithHistory` starts an ensemble from the measured pass rate and only ever
+                          lowers a confidence that reached the target; `confidence_ignores_history` turns it off.
 internal/graph/         ← Code dependency graph (graph.json) → blast radius + coupling k + percolation κ (Molloy-Reed).
 internal/handoff/       ← Causal agent handoffs: vector clocks + concurrent-edit conflict detection, over
                           one resource key (file:, doc:<name>#<section>, record:<table>/<id>; a bare path is a file).

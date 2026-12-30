@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/dispatch"
 	"github.com/ankit373/hydra/internal/provider"
 	"github.com/ankit373/hydra/internal/rank"
@@ -112,10 +113,17 @@ func (s *Swarm) RunSPRT(ctx context.Context, prompt string, opts Options) (*SPRT
 		opts.progress.emit(Progress{Kind: ProgressEvidence, Evidence: e, Threshold: accept})
 	}
 
+	runOpts := []trust.RunOption{trust.WithEquivalence(equiv), trust.WithObserver(observe)}
+	if config.ConfidenceUsesHistory() {
+		// A log that cannot be read to its end corrects less; it must not stop the run.
+		past, _ := trust.PastRuns(trust.DefaultLogPath(), trust.AppliedPath(), domain)
+		runOpts = append(runOpts, trust.WithHistory(past))
+	}
+
 	res, err := trust.Run(ctx, trust.Task{Domain: domain}, sources, adapter, cal, trust.Target{
 		Confidence: opts.Confidence,
 		MaxCostUSD: opts.MaxEstCostUSD,
-	}, trust.WithEquivalence(equiv), trust.WithObserver(observe))
+	}, runOpts...)
 	if err != nil {
 		return nil, err
 	}
