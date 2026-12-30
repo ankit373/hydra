@@ -189,6 +189,8 @@ internal/mcpregistry/   ← MCP server trust registry: sync official registry, s
 internal/mcpserve/      ← hydra's own MCP server over stdio: one tool, `hydra_check`, which runs a named
                           check through `internal/checks` with `cmd:` off and logs a `check` span. Spec
                           2026-07-28 per request, or legacy `initialize` (2025-11-25 and earlier). `hyctl mcp serve` (#1908).
+                          With `model` and `kind`, a verdict that ran is filed as an eval set example
+                          with harness = the client's `initialize` name (`X-Hydra-Harness` on /v1/check) (#1910).
 internal/oracle/        ← Checks as calibrated evidence: any command (tests, a schema check), label match, predicates. `hyctl oracle`.
 internal/sandbox/       ← What a subprocess Hydra starts may see and do. `Confine` strips credentials, `Harden` bounds
                           the process tree, `WithLimits` caps CPU and memory. `Offline` cuts the network, loopback

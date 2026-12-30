@@ -30,5 +30,6 @@ func cmdMCPServe() *cobra.Command {
 }
 
 func mcpCheck(ctx context.Context, c mcpserve.Call) (checks.Verdict, error) {
-	return runNamedCheck(ctx, c.Check, c.Answer, c.Source, runid.New())
+	return runNamedCheck(ctx, namedCheck{Spec: c.Check, Answer: c.Answer, Source: c.Source, RunID: runid.New(),
+		Model: c.Model, Kind: c.Kind, Harness: c.Harness})
 }
