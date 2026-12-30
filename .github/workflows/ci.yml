@@ -99,11 +99,11 @@ jobs:
       - name: Gofmt
         if: ${{ env.RUN == 'true' && runner.os == 'Linux' }}
         run: |
-          unformatted=$(gofmt -l ./cmd ./internal)
+          unformatted=$(gofmt -l ./cmd ./internal ./ci)
           if [ -n "$unformatted" ]; then
             echo "::error::These files are not gofmt'd:"
             echo "$unformatted"
-            gofmt -d ./cmd ./internal
+            gofmt -d ./cmd ./internal ./ci
             exit 1
           fi
 
@@ -480,6 +480,10 @@ jobs:
       # The release pages are built from CHANGELOG.md and docs/releases/data, never edited.
       - name: Release pages up to date
         run: python3 docs/releases/generate.py --check
+
+      # posts.json drives the blog index and its sitemap entries.
+      - name: Blog index up to date
+        run: python3 docs/blog/generate.py --check
 
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
