@@ -162,6 +162,8 @@ type Options struct {
 	// swarm does, otherwise each call is its own run.
 	RunID  string
 	TaskID string
+	// ParentSpan nests this task's span under a split request's (runlog.RequestSpanID).
+	ParentSpan string
 
 	// Conversation keys the chat a served request continues, so the runs of
 	// one conversation can be found again. Empty for a single-shot dispatch.
@@ -1000,7 +1002,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 	// whose parent no event declared to a root, so every attempt read as an
 	// unrelated dispatch and no run had a tree at all (#864).
 	_ = rl.Append(runlog.Event{
-		Kind: runlog.KindTaskStarted, TaskID: taskID, SpanID: taskSpan,
+		Kind: runlog.KindTaskStarted, TaskID: taskID, SpanID: taskSpan, ParentSpanID: opts.ParentSpan,
 		Detail: opts.Enum, Meta: taskMeta(opts),
 	})
 	// A pinned head was the whole list, so nothing was ranked to explain.

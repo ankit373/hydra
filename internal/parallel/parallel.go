@@ -148,6 +148,7 @@ func Run(ctx context.Context, tasks []Task, opts Options) ([]Result, error) {
 	_ = rl.Append(runlog.Event{
 		Kind:   runlog.KindTaskStarted,
 		Agent:  batchAgent,
+		SpanID: runlog.RequestSpanID(runID),
 		Detail: fmt.Sprintf("parallel batch · %d tasks", len(tasks)),
 	})
 
@@ -186,7 +187,7 @@ func Run(ctx context.Context, tasks []Task, opts Options) ([]Result, error) {
 
 	_ = g.Wait()
 
-	_ = rl.Append(runlog.Event{Kind: runlog.KindTaskFinished, Agent: batchAgent})
+	_ = rl.Append(runlog.Event{Kind: runlog.KindTaskFinished, Agent: batchAgent, SpanID: runlog.RequestSpanID(runID)})
 
 	_ = persistResults(results)
 	return results, nil
@@ -225,6 +226,7 @@ func runTextTask(ctx context.Context, d *dispatch.Dispatcher, dispatchErr error,
 		TierHint:    enumToTier(task.Enum),
 		RunID:       runID,
 		TaskID:      taskID,
+		ParentSpan:  runlog.RequestSpanID(runID),
 		Resource:    task.Context,
 		PromptCache: policy.ForPrompt(config.ScriptHome(), prompt).PromptCache,
 	})
@@ -320,6 +322,7 @@ func runEditTask(ctx context.Context, d *dispatch.Dispatcher, dispatchErr error,
 		TierHint:      enumToTier(task.Enum),
 		RunID:         runID,
 		TaskID:        taskID,
+		ParentSpan:    runlog.RequestSpanID(runID),
 		Resource:      file,
 		MaxCostUSD:    fp.MaxCostUSD,
 		MaxCostSource: "policy.yaml max_cost_usd",

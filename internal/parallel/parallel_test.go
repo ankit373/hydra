@@ -182,3 +182,29 @@ func TestExtractBetween_LineBeyondScannerLimit(t *testing.T) {
 		}
 	}
 }
+
+// The batch is the request: its span is the one every task's dispatch nests
+// under, derived from the run so the batch and its tasks agree without passing it.
+func TestRun_BatchDeclaresTheRequestSpan(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	if _, err := Run(context.Background(), []Task{{Label: "one", Enum: "SIMPLE", Prompt: "a"}},
+		Options{RunID: "run-req"}); err != nil {
+		t.Fatal(err)
+	}
+	events, err := runlog.Load("run-req")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var opened, closed bool
+	for _, e := range events {
+		if e.Agent == batchAgent && e.SpanID == runlog.RequestSpanID("run-req") {
+			opened = opened || e.Kind == runlog.KindTaskStarted
+			closed = closed || e.Kind == runlog.KindTaskFinished
+		}
+	}
+	if !opened || !closed {
+		t.Errorf("batch request span opened %v, closed %v; want both", opened, closed)
+	}
+}
