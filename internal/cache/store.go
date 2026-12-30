@@ -488,7 +488,8 @@ func (s *Store) sameQuestionLocked(terms []string, q Query) int {
 		// slice beside terms, for the reason nearestLocked gives about maps:
 		// a second structure to hold in step with eviction is a second way to
 		// be wrong, and the scan is already linear (#1035).
-		if s.inScopeLocked(i, q) && sameQuestion(terms, s.terms[i]) && sameReferents(q.Prompt, s.entries[i].Prompt) {
+		if s.inScopeLocked(i, q) && sameQuestion(terms, s.terms[i]) &&
+			sameReferents(q.Prompt, s.entries[i].Prompt) && sameMarks(q.Prompt, s.entries[i].Prompt) {
 			return i
 		}
 	}
