@@ -149,6 +149,13 @@ func logAttempts(attempts []Attempt, mode SwarmMode, opts Options, promptPreview
 		if a.CacheWriteTokens > 0 {
 			entry["cache_write_tokens"] = a.CacheWriteTokens
 		}
+		if a.Retries > 0 {
+			delays := make([]int64, len(a.RetryDelays))
+			for i, d := range a.RetryDelays {
+				delays[i] = d.Milliseconds()
+			}
+			entry["retries"], entry["retry_delays_ms"] = a.Retries, delays
+		}
 		raw, _ := json.Marshal(entry)
 		_, _ = fmt.Fprintln(f, string(raw))
 	}
