@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/ankit373/hydra/internal/aver"
+	"github.com/ankit373/hydra/internal/util"
 )
 
 // ErrNoSuchSpan reports a score naming a span the run does not contain.
@@ -76,6 +77,13 @@ func AppendScore(runID, spanID string, sc Score) error {
 	if !ok {
 		return fmt.Errorf("%w: %s", ErrNoSuchSpan, spanID)
 	}
+	// A run old enough to score late may be being sealed: hold off the check
+	// and delete of its loose log, or the line could go with the file.
+	lock, err := util.Lock(util.LockPath(Dir()))
+	if err != nil {
+		return err
+	}
+	defer lock.Unlock()
 	return New(runID).Append(Event{
 		Kind: KindScore, TaskID: target.TaskID, SpanID: target.SpanID,
 		Head: target.Head, Model: target.Model, Score: &sc,
