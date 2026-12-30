@@ -44,7 +44,7 @@ type Request struct {
 	MaxMemoryMB   int
 	MaxCPUSeconds int
 
-	// PromptCache asks providers that cache only on request (Anthropic) to cache
+	// PromptCache asks providers that cache only on request (Anthropic, Bedrock) to cache
 	// the stable start of the prompt. False sends exactly what it always did.
 	PromptCache bool
 }
