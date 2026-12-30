@@ -178,7 +178,7 @@ func perMillion(s string) (float64, error) {
 	if err != nil || f < 0 || math.IsInf(f, 0) || math.IsNaN(f) {
 		return 0, fmt.Errorf("no price %q", s)
 	}
-	// Rounded so 0.000005 reads as 5, not 4.999999999999999.
+	// Rounded so 0.000000825 reads as 0.825, not 0.8250000000000001.
 	return math.Round(f*1e12) / 1e6, nil
 }
 
@@ -432,7 +432,7 @@ func (r report) markdown() string {
 		for _, m := range r.Missing {
 			status := m.Status
 			if m.Expires != "" {
-				status += " on " + m.Expires
+				status += " on " + mdCell.Replace(m.Expires)
 			}
 			fmt.Fprintf(&b, "| `%s` | `%s` | %s |\n", m.Source, m.Model, status)
 		}
@@ -466,6 +466,10 @@ func (r report) markdown() string {
 	}
 	return b.String()
 }
+
+// mdCell defangs upstream text for a table cell: a zero-width space after @
+// stops a mention, and an escaped | keeps the row whole.
+var mdCell = strings.NewReplacer("@", "@\u200b", "|", `\|`)
 
 func usd(f float64) string { return "$" + strconv.FormatFloat(f, 'f', -1, 64) }
 
