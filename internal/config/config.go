@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -32,26 +31,6 @@ type Egress struct {
 	// local-only head may reach, e.g. a model server on another LAN machine.
 	// Names are not accepted: the gate never resolves one.
 	LocalHosts []string `toml:"local_hosts,omitempty"`
-}
-
-// LocalPrefixes parses LocalHosts. A bad entry is an error, not a skip: a
-// typo that silently narrowed or widened the gate would go unnoticed.
-func (e Egress) LocalPrefixes() ([]netip.Prefix, error) {
-	out := make([]netip.Prefix, 0, len(e.LocalHosts))
-	for _, h := range e.LocalHosts {
-		h = strings.TrimSpace(h)
-		if p, err := netip.ParsePrefix(h); err == nil {
-			out = append(out, p.Masked())
-			continue
-		}
-		a, err := netip.ParseAddr(h)
-		if err != nil || a.Zone() != "" {
-			return nil, fmt.Errorf("egress.local_hosts: %q is not an IP address or CIDR range", h)
-		}
-		a = a.Unmap()
-		out = append(out, netip.PrefixFrom(a, a.BitLen()))
-	}
-	return out, nil
 }
 
 // OpenRouter admits individual models from OpenRouter's catalogue as routable

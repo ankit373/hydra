@@ -23,6 +23,7 @@ package gateway
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -41,6 +42,26 @@ var metadata = []netip.Addr{
 	netip.MustParseAddr("169.254.169.254"), // AWS, GCP, Azure, OCI and others
 	netip.MustParseAddr("169.254.170.2"),   // AWS ECS task credentials
 	netip.MustParseAddr("fd00:ec2::254"),   // AWS over IPv6
+}
+
+// ParseAllow turns config's local_hosts into prefixes. A bad entry is an
+// error, not a skip: a typo that silently changed the gate would go unnoticed.
+func ParseAllow(hosts []string) ([]netip.Prefix, error) {
+	out := make([]netip.Prefix, 0, len(hosts))
+	for _, h := range hosts {
+		h = strings.TrimSpace(h)
+		if p, err := netip.ParsePrefix(h); err == nil {
+			out = append(out, p.Masked())
+			continue
+		}
+		a, err := netip.ParseAddr(h)
+		if err != nil || a.Zone() != "" {
+			return nil, fmt.Errorf("egress.local_hosts: %q is not an IP address or CIDR range", h)
+		}
+		a = a.Unmap()
+		out = append(out, netip.PrefixFrom(a, a.BitLen()))
+	}
+	return out, nil
 }
 
 // Gateway is a loopback-bound forward proxy: everything through it is

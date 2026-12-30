@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -370,5 +371,31 @@ func TestDialFirst_FallsBackToNextTarget(t *testing.T) {
 	defer c.Close()
 	if got := c.RemoteAddr().String(); got != live.Addr().String() {
 		t.Errorf("dialed %s, want %s", got, live.Addr())
+	}
+}
+
+func TestParseAllow(t *testing.T) {
+	got, err := ParseAllow([]string{"192.168.1.20", " 10.0.0.0/8", "fd12::5", "::ffff:10.1.1.1", "10.1.2.3/16"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []netip.Prefix{
+		netip.MustParsePrefix("192.168.1.20/32"),
+		netip.MustParsePrefix("10.0.0.0/8"),
+		netip.MustParsePrefix("fd12::5/128"),
+		netip.MustParsePrefix("10.1.1.1/32"),
+		netip.MustParsePrefix("10.1.0.0/16"),
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("ParseAllow = %v, want %v", got, want)
+	}
+}
+
+// A name would need DNS, which the gate never uses, so it is refused loudly.
+func TestParseAllow_RefusesNamesAndJunk(t *testing.T) {
+	for _, h := range []string{"gpu-box.lan", "localhost", "10.0.0.1:11434", "fe80::1%en0", ""} {
+		if _, err := ParseAllow([]string{h}); err == nil {
+			t.Errorf("ParseAllow(%q) gave no error", h)
+		}
 	}
 }

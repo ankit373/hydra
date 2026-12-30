@@ -54,7 +54,7 @@ func localHosts() ([]netip.Prefix, error) {
 	if err != nil {
 		return nil, nil
 	}
-	return cfg.Egress.LocalPrefixes()
+	return gateway.ParseAllow(cfg.Egress.LocalHosts)
 }
 
 // proxyEnv strips any inherited proxy variable from env and points every
