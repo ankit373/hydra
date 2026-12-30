@@ -140,6 +140,7 @@ floor internal/tree                 86
 floor internal/trust                88
 floor internal/tui                  86
 floor internal/update               89
+floor internal/usage                95
 floor internal/util                 96
 floor internal/verify               90
 floor internal/vet                  86
