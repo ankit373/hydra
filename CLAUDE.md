@@ -1399,4 +1399,9 @@ hyctl dispatch --swarm --swarm-mode race|best|all "<prompt>"
   --swarm-max-heads 5          # cap fan-out
   --swarm-max-cost 0.05        # pre-flight cost guard in USD
   --swarm-judge-tier 1         # which tier judges in 'best' mode
+  --swarm-retries 2            # ask a head again after 429/502/503/504 (0 = off)
 ```
+A head that answers 429, 502, 503 or 504 is asked again with backoff (500ms doubling to 10s, ±20%,
+2s base for a 429). A Retry-After over 10s gives up on that head instead of stalling the fan-out.
+Auth failures, other statuses, timeouts and cancels are never retried. The waits share the per-head
+deadline, and `retries` / `retry_delays_ms` land on the head's cost.jsonl row (#59).

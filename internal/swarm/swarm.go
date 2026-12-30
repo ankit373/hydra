@@ -48,6 +48,7 @@ type Options struct {
 	MaxHeads       int           // hard cap on fan-out (0 → defaultMaxHeads = 5)
 	PerHeadTimeout time.Duration // per-head deadline (0 → defaultPerHeadTimeout, 300s; never unbounded)
 	MaxEstCostUSD  float64       // pre-flight guard; 0 = no limit
+	Retries        int           // asks again on a 429/502/503/504; 0 = never (#59)
 	LocalOnly      bool
 
 	// Prompt parameters.
