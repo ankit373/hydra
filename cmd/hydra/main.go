@@ -4332,7 +4332,7 @@ func noEvidenceError(domain string, heads []string) error {
 			if st.D <= 0 {
 				continue
 			}
-			if st.Domain == domain {
+			if st.Domain == trust.Domain(domain) {
 				here = append(here, st.Source)
 				continue
 			}
@@ -5604,7 +5604,7 @@ func cmdTrustCalibration() *cobra.Command {
 			if domain != "" {
 				filtered := stats[:0]
 				for _, s := range stats {
-					if s.Domain == domain {
+					if s.Domain == trust.Domain(domain) {
 						filtered = append(filtered, s)
 					}
 				}
@@ -5800,7 +5800,7 @@ func cmdTrustOutcome() *cobra.Command {
 // each voter's rates became without a second Calibrator accessor.
 func calibFor(cal *trust.Calibrator, source, domain string) trust.Stat {
 	for _, s := range cal.Report() {
-		if s.Source == source && s.Domain == domain {
+		if s.Source == source && s.Domain == trust.Domain(domain) {
 			return s
 		}
 	}

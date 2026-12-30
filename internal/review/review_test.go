@@ -119,7 +119,7 @@ func calibrationObservation(t *testing.T, source, domain string) float64 {
 		t.Fatal(err)
 	}
 	for _, s := range cal.Report() {
-		if s.Source == source && s.Domain == domain {
+		if s.Source == source && s.Domain == trust.Domain(domain) {
 			return s.N
 		}
 	}

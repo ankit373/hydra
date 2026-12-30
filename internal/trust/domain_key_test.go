@@ -9,13 +9,13 @@ import (
 
 func TestDomainForFile(t *testing.T) {
 	cases := []struct{ in, want string }{
-		{"internal/trust/sprt.go", "go"},
-		{"src/App.tsx", "tsx"},
-		{"/abs/path/main.PY", "py"},  // case-folded: a map key is case-sensitive
-		{"  spaced/file.rs  ", "rs"}, // trimmed before the extension is taken
-		{"Makefile", DefaultDomain},  // no extension is not an empty domain
+		{"internal/trust/sprt.go", "code.go"},
+		{"src/App.tsx", "code.tsx"},
+		{"/abs/path/main.PY", "code.py"},  // case-folded: a map key is case-sensitive
+		{"  spaced/file.rs  ", "code.rs"}, // trimmed before the extension is taken
+		{"Makefile", "code.general"},      // a file with no extension is still code
 		{"", DefaultDomain},
-		{"archive.tar.gz", "gz"}, // filepath.Ext semantics, stated not guessed
+		{"archive.tar.gz", "code.gz"}, // filepath.Ext semantics, stated not guessed
 	}
 	for _, c := range cases {
 		if got := DomainForFile(c.in); got != c.want {

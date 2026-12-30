@@ -903,7 +903,7 @@ func TestReviewEnsemble_RecordsAReachableRun(t *testing.T) {
 	if len(found.Ledger) == 0 {
 		t.Error("the run was recorded with no ledger, so no voter can be trained from it")
 	}
-	if found.Domain != "go" {
+	if found.Domain != "code.go" {
 		t.Errorf("run domain %q: a verdict would train the wrong cell", found.Domain)
 	}
 }
