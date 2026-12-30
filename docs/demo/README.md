@@ -8,6 +8,7 @@ Files here:
 - `prompt.txt`: the report inside a Hydra fence, the shape `oracle ground` reads. The fence carries a digest of the report, so change `report.txt` and this file together.
 - `summary-bad.txt`, `summary-good.txt`: the two summaries.
 - `ground.tape`: the [vhs](https://github.com/charmbracelet/vhs) script.
+- `social.tape`: the script for `docs/social-preview.png`, the 1280x640 card that link previews show. It runs the failing check from the same fixtures and takes one screenshot.
 
 ## Re-record
 
@@ -16,6 +17,7 @@ From the repo root, with `vhs` installed and `hyctl` on your PATH:
 ```sh
 go build -o /tmp/hyctl-demo/hyctl ./cmd/hydra
 PATH=/tmp/hyctl-demo:$PATH vhs docs/demo/ground.tape
+PATH=/tmp/hyctl-demo:$PATH vhs docs/demo/social.tape
 ```
 
 The tape sets a throwaway `HOME` and `HYDRA_HOME`, so nothing is recorded on your machine.
