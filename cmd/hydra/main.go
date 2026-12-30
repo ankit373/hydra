@@ -913,6 +913,7 @@ func cmdDispatch() *cobra.Command {
 		swarmHeads    string
 		swarmMaxHeads int
 		swarmMaxCost  float64
+		swarmRetries  int
 		swarmJudge    string
 		// trust / SPRT flags
 		confidence   float64
@@ -1232,6 +1233,7 @@ func cmdDispatch() *cobra.Command {
 					HeadIDs:       headIDs,
 					MaxHeads:      swarmMaxHeads,
 					MaxEstCostUSD: swarmMaxCost,
+					Retries:       swarmRetries,
 					LocalOnly:     localOnly,
 					System:        system,
 					PromptCache:   fp.PromptCache,
@@ -1258,6 +1260,7 @@ func cmdDispatch() *cobra.Command {
 					HeadIDs:       headIDs,
 					MaxHeads:      swarmMaxHeads,
 					MaxEstCostUSD: swarmMaxCost,
+					Retries:       swarmRetries,
 					LocalOnly:     localOnly,
 					System:        system,
 					PromptCache:   fp.PromptCache,
@@ -1310,6 +1313,7 @@ func cmdDispatch() *cobra.Command {
 					HeadIDs:        headIDs,
 					MaxHeads:       swarmMaxHeads,
 					MaxEstCostUSD:  swarmMaxCost,
+					Retries:        swarmRetries,
 					LocalOnly:      localOnly,
 					System:         system,
 					PromptCache:    fp.PromptCache,
@@ -1572,6 +1576,7 @@ func cmdDispatch() *cobra.Command {
 	cmd.Flags().StringVar(&swarmHeads, "swarm-heads", "", "comma-separated head IDs to target (overrides --tier)")
 	cmd.Flags().IntVar(&swarmMaxHeads, "swarm-max-heads", 0, "max heads to fire (default 5)")
 	cmd.Flags().Float64Var(&swarmMaxCost, "swarm-max-cost", 0, "refuse swarm if preflight cost estimate exceeds this USD")
+	cmd.Flags().IntVar(&swarmRetries, "swarm-retries", swarm.DefaultRetries, "times to ask a head again after a 429, 502, 503 or 504, with backoff (0 = no retry)")
 	cmd.Flags().StringVar(&swarmJudge, "swarm-judge-tier", "", "tier for judge head in best mode (default: tier 1 / cortex)")
 	// trust / SPRT flags
 	cmd.Flags().Float64Var(&confidence, "confidence", 0, "route via SPRT ensemble: ask heads until the estimate that the answer is right clears this target, e.g. 0.95 (an estimate, not a guarantee)")

@@ -87,14 +87,13 @@ func executeHead(ctx context.Context, h provider.Head, prompt string, opts Optio
 	execCtx, cancel := context.WithTimeout(ctx, effectiveTimeout(opts))
 	defer cancel()
 
-	exec := executorFor(h)
-	resp, err := exec.Execute(execCtx, executor.Request{
+	resp, err := executeWithRetry(execCtx, executorFor(h), executor.Request{
 		Prompt:      prompt,
 		Head:        h,
 		MaxTokens:   opts.MaxTokens,
 		System:      opts.System,
 		PromptCache: opts.PromptCache,
-	})
+	}, opts.Retries, &a)
 
 	a.FinishedAt = time.Now()
 	a.Duration = a.FinishedAt.Sub(a.StartedAt)
