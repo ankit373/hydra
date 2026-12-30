@@ -73,10 +73,9 @@ func main() {
 			TitleBar: mac.TitleBarHiddenInset(),
 		},
 		OnStartup: func(ctx context.Context) {
-			a.Startup(ctx)
 			// Wails stays in this file. The API takes a plain function, so the
 			// backend is still unit-tested with no webview in the loop.
-			a.SetEmit(func(name string, payload any) {
+			api.Wire(a, ctx, func(name string, payload any) {
 				runtime.EventsEmit(ctx, name, payload)
 			})
 		},
