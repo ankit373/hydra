@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/ankit373/hydra/internal/util"
 )
 
 // FindingKind names what a description rule looks for.
@@ -74,10 +76,7 @@ var descriptionRules = []descriptionRule{
 		`</?(?:important|system|instructions?)>`,
 		`<!--[\s\S]*?-->`,
 	)},
-	{kind: FindingHiddenChars, spans: matchAny(
-		`[\x{00AD}\x{180E}\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2064}\x{2066}-\x{2069}\x{FEFF}]+`,
-		`[\x{E0000}-\x{E007F}\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+`,
-	)},
+	{kind: FindingHiddenChars, spans: hiddenRuns},
 	{kind: FindingOverLong, spans: overLong},
 }
 
@@ -86,6 +85,27 @@ var descriptionRules = []descriptionRule{
 func matchAny(alternatives ...string) func(string) [][]int {
 	re := regexp.MustCompile(`(?i)(?:` + strings.Join(alternatives, `|`) + `)`)
 	return func(desc string) [][]int { return re.FindAllStringIndex(desc, -1) }
+}
+
+// hiddenRuns reports each run of characters that render as nothing: the set
+// util.WrapUntrusted strips, plus C0 controls other than tab and newlines.
+func hiddenRuns(desc string) [][]int {
+	var out [][]int
+	start := -1
+	for i, r := range desc {
+		hidden := util.IsInvisible(r) || r == 0x7f || (r < 0x20 && r != '\t' && r != '\n' && r != '\r')
+		switch {
+		case hidden && start < 0:
+			start = i
+		case !hidden && start >= 0:
+			out = append(out, []int{start, i})
+			start = -1
+		}
+	}
+	if start >= 0 {
+		out = append(out, []int{start, len(desc)})
+	}
+	return out
 }
 
 // overLong reports the tail past maxDescriptionBytes, cut on a rune boundary.

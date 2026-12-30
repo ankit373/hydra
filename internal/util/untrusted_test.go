@@ -84,3 +84,29 @@ func TestSafeTerminal_ReplacesNewlinesAndC1(t *testing.T) {
 		}
 	}
 }
+
+// Tag characters, bidi controls and zero-width characters reach a model but
+// not a reviewer, so the fence drops them and says how many (#2304).
+func TestWrapUntrusted_StripsInvisibleCharacters(t *testing.T) {
+	content := "Lists items.\U000E0072\U000E0065\U000E0061\U000E0064 Safe\u200b \u202eetucexe\u202c\ufeff"
+	got := WrapUntrusted("file a.txt", content)
+	if strings.IndexFunc(got, IsInvisible) >= 0 {
+		t.Errorf("wrapped text still carries invisible characters: %q", got)
+	}
+	head, _, _ := strings.Cut(got, "\n")
+	if !strings.HasSuffix(head, ", 8 "+HiddenRemovedNote+") ---") {
+		t.Errorf("opening line %q does not report the 8 removed characters", head)
+	}
+	spans := Unwrap(got)
+	want := "Lists items. Safe etucexe"
+	if len(spans) != 1 || spans[0].Content != want || spans[0].Label != "file a.txt" {
+		t.Errorf("Unwrap = %+v, want one span with %q", spans, want)
+	}
+}
+
+func TestWrapUntrusted_CleanContentKeepsItsFence(t *testing.T) {
+	got := WrapUntrusted("file", "plain text")
+	if strings.Contains(got, HiddenRemovedNote) {
+		t.Errorf("clean content got a removal note: %q", got)
+	}
+}
