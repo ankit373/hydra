@@ -152,9 +152,10 @@ func Audit(ctx context.Context, cwd string) (*AuditReport, error) {
 }
 
 // buildPackageIndex maps a package identifier to the registry server that
-// publishes it. Last-write-wins on a rare identifier collision, acceptable
-// for Phase 1's identity resolution, which isn't a security decision on its
-// own (see StatusUnresolved's doc comment).
+// publishes it. servers must hold one version per name (loadCache does this),
+// so a collision here is two different servers claiming one package.
+// Last-write-wins on that rare case is acceptable for identity resolution,
+// which isn't a security decision on its own (see StatusUnresolved's doc comment).
 func buildPackageIndex(servers []ServerRecord) map[string]ServerRecord {
 	idx := make(map[string]ServerRecord)
 	for _, srv := range servers {
