@@ -57,7 +57,7 @@ func TestGeminiJSON_MissingStatsFallsBack(t *testing.T) {
 
 func TestGeminiJSON_TemplateAsksForJSON(t *testing.T) {
 	got := cliTemplates["google"].buildArgs("the prompt")
-	want := []string{"--output-format", "json", "--prompt", "the prompt"}
+	want := []string{"--output-format", "json", "--prompt=the prompt"}
 	if !slices.Equal(got, want) {
 		t.Errorf("args = %q, want %q", got, want)
 	}

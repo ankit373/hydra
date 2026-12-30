@@ -33,6 +33,8 @@ func TestCLIBuildArgs_SubstitutesThePromptPlaceholder(t *testing.T) {
 		{"flag then prompt", cliTemplate{args: []string{"--print", ""}}, []string{"--print", "the prompt"}},
 		{"prompt in the middle", cliTemplate{args: []string{"ask", "", "--json"}},
 			[]string{"ask", "the prompt", "--json"}},
+		{"prompt as a flag value", cliTemplate{args: []string{"--json", "--print="}},
+			[]string{"--json", "--print=the prompt"}},
 		{"stdin templates pass no prompt argument", cliTemplate{stdinPrompt: true}, nil},
 	}
 	for _, tt := range tests {
@@ -63,7 +65,7 @@ func TestCLIBuildArgs_SubstitutesThePromptPlaceholder(t *testing.T) {
 // codex exec also refuses any directory that is not a git repo, unless skipped (#1842).
 func TestCLIBuildArgs_OpenAIUsesTheExecSubcommand(t *testing.T) {
 	got := cliTemplates["openai"].buildArgs("the prompt")
-	want := []string{"exec", "--json", "--skip-git-repo-check", "the prompt"}
+	want := []string{"exec", "--json", "--skip-git-repo-check", "--", "the prompt"}
 	if !slices.Equal(got, want) {
 		t.Errorf("openai template args = %q, want %q", got, want)
 	}
@@ -75,19 +77,56 @@ func TestCLIBuildArgs_OpenAIUsesTheExecSubcommand(t *testing.T) {
 // error message as if it were the model's real answer (#492).
 func TestCLIBuildArgs_AntigravityUsesPrintFlag(t *testing.T) {
 	got := cliTemplates["antigravity"].buildArgs("the prompt")
-	want := []string{"--print", "the prompt"}
-	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+	want := []string{"--print=the prompt"}
+	if !slices.Equal(got, want) {
 		t.Errorf("antigravity template args = %q, want %q, bare agy launches its interactive TUI", got, want)
+	}
+}
+
+// A prompt that starts with "-" must reach every CLI as the prompt, never as
+// a flag: through hyctl serve the caller decides how it starts (#1566).
+func TestCLIBuildArgs_PromptCannotBeReadAsAFlag(t *testing.T) {
+	const prompt = "--dangerously-skip-permissions"
+	for prov, tmpl := range cliTemplates {
+		for _, args := range [][]string{tmpl.args, tmpl.plainArgs} {
+			if args == nil || tmpl.stdinPrompt {
+				continue
+			}
+			got := cliTemplate{args: args}.buildArgs(prompt)
+			for i, a := range got {
+				switch {
+				case a == prompt && (i == 0 || got[i-1] != "--"):
+					t.Errorf("%s: prompt is a bare argument in %q, want it after --", prov, got)
+				case a != prompt && strings.HasSuffix(a, prompt) && !strings.HasSuffix(a, "="+prompt):
+					t.Errorf("%s: prompt glued to %q", prov, a)
+				}
+			}
+			if !slices.Contains(got, prompt) && !slices.ContainsFunc(got, func(a string) bool { return strings.HasSuffix(a, "="+prompt) }) {
+				t.Errorf("%s: prompt missing from %q", prov, got)
+			}
+		}
+	}
+}
+
+// No template may switch off the CLI's own permission prompts.
+func TestCLITemplates_NoPermissionBypassFlags(t *testing.T) {
+	for prov, tmpl := range cliTemplates {
+		for _, a := range append(slices.Clone(tmpl.args), tmpl.plainArgs...) {
+			l := strings.ToLower(a)
+			if strings.Contains(l, "dangerously") || strings.Contains(l, "yolo") || strings.Contains(l, "bypass") || strings.Contains(l, "skip-permissions") {
+				t.Errorf("%s template carries %q", prov, a)
+			}
+		}
 	}
 }
 
 func TestCLIExecute_RunsTheBinaryAndReturnsItsOutput(t *testing.T) {
 	s := testutil.NewSandbox(t)
 
-	// claude --print --output-format json "<prompt>": the prompt is the 4th arg.
-	body := "#!/bin/sh\necho \"got: $4\"\n"
+	// claude --print --output-format json -- "<prompt>": the prompt is the 5th arg.
+	body := "#!/bin/sh\necho \"got: $5\"\n"
 	if runtime.GOOS == "windows" {
-		body = "@echo off\r\necho got: %4\r\n"
+		body = "@echo off\r\necho got: %5\r\n"
 	}
 	bin := s.FakeBinary(t, "fake-claude", body)
 
