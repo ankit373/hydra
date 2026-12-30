@@ -4,8 +4,8 @@ Reviews output from one model family using a DIFFERENT model family.
 This catches blind spots that same-family models share.
 
 ## When to Use
-- After tiers 2-3 produce output → review with tier 4, from a different model family
-- After tier 1 (the orchestrator) produces output → review with tier 4
+- After tiers 2-3 produce output → review with tier 5 (COMPLEX), from a different model family
+- After tier 1 (the orchestrator) produces output → review with tier 5 (COMPLEX)
 - After tiers 7-10 produce output → review with tier 8, quick sanity only
 - SKIP if claude_pct ≥ 75 (preserve tokens)
 
@@ -36,7 +36,7 @@ RESPOND WITH:
 
 ## Dispatch
 ```bash
-hyctl dispatch --tier 4 "<review prompt above>"
+hyctl dispatch --enum COMPLEX "<review prompt above>"
 ```
 
 ## Acting on Results
