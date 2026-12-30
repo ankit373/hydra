@@ -27,10 +27,10 @@ func oldCLIHead(t *testing.T, s *testutil.Sandbox, provName, flag, stderr string
 	body := "#!/bin/sh\n" +
 		"printf '%s\\n' \"$*\" >> " + shellQuote(runs) + "\n" +
 		"for a in \"$@\"; do\n" +
-		"  if [ \"$a\" = " + shellQuote(flag) + " ]; then\n" +
+		"  case \"$a\" in *" + shellQuote(flag) + ")\n" +
 		"    printf '%s\\n' " + shellQuote(stderr) + " >&2\n" +
-		"    exit " + itoa(code) + "\n" +
-		"  fi\n" +
+		"    exit " + itoa(code) + " ;;\n" +
+		"  esac\n" +
 		"done\n" +
 		"printf '%s' 'the plain answer'\n"
 	head := provider.Head{
@@ -58,14 +58,14 @@ func TestCLI_OldCLIRejectingJSONFlagFallsBackToPlainArgs(t *testing.T) {
 		code                   int
 		plain                  string
 	}{
-		{"anthropic", "--output-format", "error: unknown option '--output-format'", 1, "--print hello"},
+		{"anthropic", "--output-format", "error: unknown option '--output-format'", 1, "--print -- hello"},
 		{"openai", "--json", "error: unexpected argument '--json' found\n\n" +
 			"  tip: to pass '--json' as a value, use '-- --json'\n\n" +
-			"Usage: codex exec --skip-git-repo-check [PROMPT]", 2, "exec --skip-git-repo-check hello"},
+			"Usage: codex exec --skip-git-repo-check [PROMPT]", 2, "exec --skip-git-repo-check -- hello"},
 		{"openai", "--json", "error: unexpected argument '\x1b[33m--json\x1b[0m' found", 2,
-			"exec --skip-git-repo-check hello"},
+			"exec --skip-git-repo-check -- hello"},
 		{"google", "--output-format", "Usage: gemini [options] [command]\n\n" +
-			"Unknown arguments: output-format, outputFormat", 1, "hello"},
+			"Unknown arguments: output-format, outputFormat", 1, "-- hello"},
 	}
 	for _, c := range cases {
 		t.Run(c.provider, func(t *testing.T) {
@@ -123,9 +123,9 @@ func TestCLI_OtherFailureIsNotRetried(t *testing.T) {
 // The rerun has the args the head used before it asked for JSON.
 func TestCLI_PlainArgsMatchThePreJSONTemplates(t *testing.T) {
 	want := map[string]string{
-		"anthropic": "--print|p",
-		"openai":    "exec|--skip-git-repo-check|p",
-		"google":    "p",
+		"anthropic": "--print|--|p",
+		"openai":    "exec|--skip-git-repo-check|--|p",
+		"google":    "--|p",
 	}
 	for prov, w := range want {
 		got := strings.Join(cliTemplate{args: cliTemplates[prov].plainArgs}.buildArgs("p"), "|")
