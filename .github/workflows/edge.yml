@@ -132,7 +132,7 @@ jobs:
       # Publish as a GitHub pre-release tagged "edge" (always overwritten)
       - name: Publish edge release
         run: |
-          gh release create edge dist/*.tar.gz dist/*.zip dist/checksums.txt \
+          gh release create edge dist/*.tar.gz dist/*.zip dist/*.deb dist/*.rpm dist/checksums.txt \
             --target "$GITHUB_SHA" \
             --title "Edge, ${{ steps.ver.outputs.version }}" \
             --notes "$(cat <<EOF

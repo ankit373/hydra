@@ -81,6 +81,27 @@ archives:
       - README.md
       - CHANGELOG.md
 
+# ── Linux packages ────────────────────────────────────────────────────────────
+
+nfpms:
+  - id: linux
+    package_name: hyctl
+    file_name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats:
+      - deb
+      - rpm
+    bindir: /usr/bin
+    vendor: Hydra
+    homepage: https://hydra.uvansa.com
+    maintainer: ankit373 <ankit373@users.noreply.github.com>
+    description: Picks the model best suited to each task, and can check the answer before you rely on it.
+    license: MIT
+    contents:
+      - src: LICENSE
+        dst: /usr/share/doc/hyctl/LICENSE
+      - src: NOTICE
+        dst: /usr/share/doc/hyctl/NOTICE
+
 # ── Checksums & Signing ───────────────────────────────────────────────────────
 
 checksum:
