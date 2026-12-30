@@ -158,6 +158,9 @@ internal/loop/          ← The thin agent loop (#1892): history, tool calls thr
                           fresh token unless `HYDRA_SERVE_URL` is set, one line and one `loop_step` event per step. `--check` takes
                           the dispatch specs with `checks.Options{Cmd, Dir}`: a cmd: check runs in `--dir`, needs no placeholder,
                           and each verdict is a `check` span in the run; the failure goes back fenced with `util.WrapUntrusted`.
+                          A cmd: check with no placeholder runs once before the first step, and a later pass is marked weak if it
+                          passed then. `--protect <glob>` (`checks.Protect`) hashes what the check reads; a change ends the run
+                          "not verified: check files changed". Spans carry `attempt`, `saw_output` and `weak` in Meta (#2362).
 internal/loop/tools/    ← The loop's tools; may import hydra. `run`: a shell command in the task directory, asked of the
                           ledger first (deny or ask refuses with the rule), `sandbox.Confine` + `WithLimits`, a timeout.
                           `read`: a file through `os.Root`, so nothing outside the directory. Every result keeps its
@@ -688,6 +691,7 @@ OCR_LLM_URL=http://127.0.0.1:8787/v1 OCR_LLM_MODEL=hydra ocr review   # any Open
 
 # The thin agent loop through serve (HYDRA_SERVE_URL, else one started on loopback and stopped)
 hyctl run --agent "make the tests in ./pkg pass" --check 'cmd:go test ./pkg' --local
+hyctl run --agent "fix the parser" --check 'cmd:go test ./parser' --protect 'parser/*_test.go'   # edited tests are not a pass
 hyctl run --agent --kind summary "summarise the reports in ./q3" --dir ./q3   # read-only tools
 
 # Tasks parked waiting on a human (ledger `ask` verdict)

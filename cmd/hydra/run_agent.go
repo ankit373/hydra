@@ -37,6 +37,7 @@ func cmdRun() *cobra.Command {
 		localOnly  bool
 		keepResult int
 		checkSpecs []string
+		protect    []string
 		retries    int
 	)
 	cmd := &cobra.Command{
@@ -54,9 +55,14 @@ func cmdRun() *cobra.Command {
 			"failed check. Old tool results are masked once more than --keep-results are in.\n\n" +
 			"--check judges each answer, with the specs hyctl dispatch --check takes. A cmd:\n" +
 			"check runs in --dir and need not name {answer} or {file}. A failed check goes\n" +
-			"back to the model, at most --retries times, before the run ends not verified.",
+			"back to the model, at most --retries times, before the run ends not verified.\n" +
+			"Such a cmd: check also runs once before the first step: if it passes then, a\n" +
+			"later pass is marked weak.\n\n" +
+			"--protect names the files the check reads. If one changed by the time an answer\n" +
+			"is judged, the run ends \"not verified: check files changed\".",
 		Example: "  hyctl run --agent \"make the tests in ./pkg pass\" --local\n" +
 			"  hyctl run --agent \"make the tests in ./pkg pass\" --check 'cmd:go test ./pkg'\n" +
+			"  hyctl run --agent \"fix the parser\" --check 'cmd:go test ./parser' --protect 'parser/*_test.go'\n" +
 			"  hyctl run --agent --kind summary \"summarise the reports in ./q3\" --dir ./q3\n" +
 			"  hyctl run --agent --tools run,read \"why does make build fail?\" --max-steps 10",
 		Args: cobra.ExactArgs(1),
@@ -78,7 +84,7 @@ func cmdRun() *cobra.Command {
 			return runAgent(ctx, stdout, agentRun{
 				task: args[0], dir: abs, tools: toolSpec, maxSteps: maxSteps,
 				maxCost: maxCost, localOnly: localOnly, keep: keepResult,
-				checks: checkSpecs, retries: retries,
+				checks: checkSpecs, protect: protect, retries: retries,
 			})
 		},
 	}
@@ -92,6 +98,7 @@ func cmdRun() *cobra.Command {
 	f.BoolVar(&localOnly, "local", false, "only local models answer (the server this command starts)")
 	f.IntVar(&keepResult, "keep-results", tools.DefaultKeepResults, "recent tool results each request keeps whole")
 	f.StringArrayVar(&checkSpecs, "check", nil, "check each answer must pass (repeatable): "+strings.Join(checks.Specs, ", "))
+	f.StringArrayVar(&protect, "protect", nil, "files the --check reads, as a glob under --dir; a change to one ends the run not verified (repeatable)")
 	f.IntVar(&retries, "retries", 1, "failed checks sent back to the model before the run ends")
 	return cmd
 }
@@ -101,7 +108,7 @@ type agentRun struct {
 	maxSteps, keep   int
 	maxCost          float64
 	localOnly        bool
-	checks           []string
+	checks, protect  []string
 	retries          int
 }
 
@@ -115,6 +122,15 @@ func runAgent(ctx context.Context, w io.Writer, a agentRun) error {
 	for _, spec := range a.checks {
 		if _, err := checks.Parse(spec, "", opt); err != nil {
 			return fmt.Errorf("--check %q: %w", spec, err)
+		}
+	}
+	if len(a.protect) > 0 {
+		if len(a.checks) == 0 {
+			return errors.New("--protect guards what a --check reads, so it needs one")
+		}
+		// Before the check runs, so a bad glob costs nothing.
+		if _, err := checks.Protect(a.dir, a.protect); err != nil {
+			return fmt.Errorf("--protect: %w", err)
 		}
 	}
 	client, stop, err := agentClient(ctx, a.localOnly)
@@ -144,7 +160,17 @@ func runAgent(ctx context.Context, w io.Writer, a agentRun) error {
 	if len(a.checks) > 0 {
 		cfg.Check = judge.check
 	}
-	res, err := loop.Run(ctx, cfg, agentSystem, "Task directory: "+a.dir+"\n\n"+a.task)
+	judge.before(ctx, w)
+	task := "Task directory: " + a.dir + "\n\n" + a.task
+	if len(a.protect) > 0 {
+		// After the first check, so files it writes itself are not a change.
+		if judge.protected, err = checks.Protect(a.dir, a.protect); err != nil {
+			return fmt.Errorf("--protect: %w", err)
+		}
+		task += "\n\nDo not add, change or remove files matching " + strings.Join(a.protect, ", ") +
+			". If you do, the work counts as not verified."
+	}
+	res, err := loop.Run(ctx, cfg, agentSystem, task)
 	if err != nil {
 		return fmt.Errorf("after %d steps: %w", res.Steps, err)
 	}
@@ -161,10 +187,47 @@ type agentChecks struct {
 	specs         []string
 	opt           checks.Options
 	runID, taskID string
-	last          verified
+	protected     *checks.Protected // nil without --protect
+
+	weak    map[string]bool // specs that passed before the first step
+	seen    map[string]bool // specs whose output went back to the model
+	attempt int
+	changed string // the protected files that changed, "" when none did
+	last    verified
 }
 
 const checkFailedNotice = "The check failed, so the task is not done yet. Fix what it reports, then answer again."
+
+const checkFilesChanged = "check files changed"
+
+// before runs each check that needs no answer once, ahead of the first step.
+// One that passes already says little when it passes again.
+func (c *agentChecks) before(ctx context.Context, w io.Writer) {
+	c.weak, c.seen = map[string]bool{}, map[string]bool{}
+	for _, spec := range c.specs {
+		if checks.ReadsAnswer(spec) {
+			continue
+		}
+		v := c.run(ctx, spec, "", "")
+		state := "fails"
+		switch {
+		case !v.Checked:
+			state = "could not run: " + oneLine(v.Detail)
+		case v.Passed:
+			c.weak[spec] = true
+			state = "already passes, so a later pass is weak evidence"
+		}
+		fmt.Fprintln(w, util.SafeTerminal(fmt.Sprintf("before the first step, %s %s", v.Source, state)))
+	}
+}
+
+func (c *agentChecks) run(ctx context.Context, spec, answer, prompt string) checks.Verdict {
+	v, err := checks.Run(ctx, spec, answer, prompt, c.opt)
+	if err != nil {
+		return checks.Verdict{Source: spec, Detail: err.Error()}
+	}
+	return v
+}
 
 // check runs every spec on the answer, grounded in what the run has seen, and
 // files each verdict as a check span in the run.
@@ -176,17 +239,25 @@ func (c *agentChecks) check(ctx context.Context, answer string, history []loop.M
 		}
 	}
 	prompt := strings.Join(seen, "\n\n")
+	c.attempt++
 	c.last = verified{}
+	c.changed = c.changedFiles()
 	var failed []string
 	for _, spec := range c.specs {
-		v, err := checks.Run(ctx, spec, answer, prompt, c.opt)
-		if err != nil {
-			v = checks.Verdict{Source: spec, Detail: err.Error()}
+		var v checks.Verdict
+		if c.changed != "" {
+			// Its verdict would mean nothing, and it might run what the model wrote over it.
+			parsed, _ := checks.Parse(spec, "", c.opt)
+			v = checks.Verdict{Source: parsed.Source, Detail: checkFilesChanged + ": " + c.changed}
+		} else {
+			v = c.run(ctx, spec, answer, prompt)
 		}
-		logCheck(c.runID, c.taskID, v)
+		logCheckMeta(c.runID, c.taskID, v, map[string]any{
+			"attempt": c.attempt, "saw_output": c.seen[spec], "weak": c.weak[spec]})
 		c.last.add(v.Source, v.Checked, v.Passed, v.Detail)
 		if v.Checked && !v.Passed {
 			failed = append(failed, v.Source+": "+v.Detail)
+			c.seen[spec] = true
 		}
 	}
 	v := loop.Verdict{Checked: len(c.last.unchecked) == 0, Passed: len(failed) == 0}
@@ -197,6 +268,22 @@ func (c *agentChecks) check(ctx context.Context, answer string, history []loop.M
 	return v
 }
 
+// changedFiles names the protected files that changed. Not being able to look counts as a change.
+func (c *agentChecks) changedFiles() string {
+	if c.protected == nil {
+		return ""
+	}
+	files, err := c.protected.Changed()
+	if err != nil {
+		return err.Error()
+	}
+	const show = 5
+	if n := len(files) - show; n > 0 {
+		files = append(files[:show], fmt.Sprintf("and %d more", n))
+	}
+	return strings.Join(files, ", ")
+}
+
 // verdict is the closing line's verdict: not checked without --check or an answer.
 func (c *agentChecks) verdict(res loop.Result) string {
 	switch {
@@ -204,6 +291,8 @@ func (c *agentChecks) verdict(res loop.Result) string {
 		return "not checked"
 	case res.Verdict == nil:
 		return "not checked: no answer to check"
+	case c.changed != "":
+		return util.SafeTerminal("not verified: " + checkFilesChanged + " (" + c.changed + ")")
 	}
 	switch c.last.status() {
 	case groundUnsupported:
@@ -211,7 +300,21 @@ func (c *agentChecks) verdict(res loop.Result) string {
 	case groundNotChecked:
 		return util.SafeTerminal("not checked: " + c.last.why())
 	}
-	return util.SafeTerminal("passed " + strings.Join(c.last.passed, ", "))
+	out := "passed " + strings.Join(c.last.passed, ", ")
+	if c.attempt > 1 {
+		out += fmt.Sprintf(" on attempt %d, after a failed check was sent back", c.attempt)
+	}
+	// Every check passed, so passed lines up with specs.
+	var weak []string
+	for i, spec := range c.specs {
+		if c.weak[spec] {
+			weak = append(weak, c.last.passed[i])
+		}
+	}
+	if len(weak) > 0 {
+		out += " (weak: " + strings.Join(weak, ", ") + " already passed before the first step)"
+	}
+	return util.SafeTerminal(out)
 }
 
 // stepLine is one step for a person: each call with its arguments cut short, and the result size.
