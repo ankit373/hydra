@@ -95,14 +95,24 @@ func Wilson(k, n int, z float64) (lo, hi float64, err error) {
 	if n < 0 || k < 0 || k > n {
 		return 0, 0, fmt.Errorf("stats: Wilson needs 0 ≤ k ≤ n, got k=%d n=%d", k, n)
 	}
+	if n == 0 {
+		return WilsonMean(0, 0, z)
+	}
+	return WilsonMean(float64(k)/float64(n), float64(n), z)
+}
+
+// WilsonMean is Wilson for a pass rate p on fn effective trials, which a weighted
+// sample makes fractional.
+func WilsonMean(p, fn, z float64) (lo, hi float64, err error) {
+	if !(p >= 0 && p <= 1) || !(fn >= 0) || math.IsInf(fn, 1) {
+		return 0, 0, fmt.Errorf("stats: Wilson needs a rate in [0, 1] and finite trials ≥ 0, got p=%v n=%v", p, fn)
+	}
 	if !(z > 0) || math.IsInf(z, 1) {
 		return 0, 0, fmt.Errorf("stats: Wilson needs a finite z > 0, got %v", z)
 	}
-	if n == 0 {
+	if fn == 0 {
 		return 0, 1, nil
 	}
-	fn := float64(n)
-	p := float64(k) / fn
 	d := 1 + z*z/fn
 	centre := (p + z*z/(2*fn)) / d
 	spread := z * math.Sqrt(p*(1-p)/fn+z*z/(4*fn*fn)) / d
