@@ -327,6 +327,7 @@ func runEditTask(ctx context.Context, d *dispatch.Dispatcher, dispatchErr error,
 		MaxCPUSeconds: fp.MaxCPUSeconds,
 		PromptCache:   fp.PromptCache,
 		EditFormat:    evalset.EditFormatWhole,
+		AnswerTokens:  editor.AnswerTokens(origContent),
 	}
 	dispResult, err := d.Dispatch(ctx, editPrompt, opts)
 	if err != nil {
@@ -397,11 +398,11 @@ func (e *editTask) apply(ctx context.Context, r *dispatch.Result) (res EditResul
 	}
 
 	// Parse
-	newContent := extractContent(r.Output)
-	newContent = stripOuterFence(newContent)
-	if strings.Contains(newContent, markerStart) || strings.Contains(newContent, markerEnd) {
-		return early("marker_leakage"), "", false
+	content, whole := extractContent(r.Output)
+	if !whole || r.Response.Truncated {
+		return early(editor.CutOff), "", false
 	}
+	newContent := stripOuterFence(content)
 	if newContent == "" {
 		if origExisted {
 			return early("empty_replacement"), "", false
@@ -586,13 +587,13 @@ func fileExt(path string) string {
 	return ""
 }
 
-func extractContent(raw string) string {
-	hasStart := strings.Contains(raw, markerStart)
-	hasEnd := strings.Contains(raw, markerEnd)
+// extractContent's whole is false when START was never closed, so the content
+// is only part of the file.
+func extractContent(raw string) (content string, whole bool) {
 	switch {
-	case hasStart && hasEnd:
+	case strings.Contains(raw, markerStart):
 		return extractBetween(raw)
-	case hasEnd && !hasStart:
+	case strings.Contains(raw, markerEnd):
 		lines := strings.Split(raw, "\n")
 		var out []string
 		for _, l := range lines {
@@ -601,37 +602,31 @@ func extractContent(raw string) string {
 			}
 			out = append(out, l)
 		}
-		return strings.Join(out, "\n")
-	case hasStart && !hasEnd:
-		parts := strings.SplitN(raw, markerStart, 2)
-		if len(parts) == 2 {
-			return strings.TrimPrefix(parts[1], "\n")
-		}
+		return strings.Join(out, "\n"), true
 	}
-	return ""
+	return "", true
 }
 
-func extractBetween(raw string) string {
+func extractBetween(raw string) (content string, closed bool) {
 	// util.SplitLines, not bufio.Scanner: a Scanner stops at a token longer than
 	// its buffer and only says so via Err(), so a single >64 KiB line, minified
 	// JS, a data URI, one-line JSON, used to yield an empty extraction that was
 	// then written over the user's file as if it had succeeded (#168).
 	var out []string
-	inside, printed := false, false
+	inside := false
 	for _, line := range util.SplitLines(raw) {
-		if !printed && strings.Contains(line, markerStart) {
+		if strings.Contains(line, markerStart) {
 			inside = true
 			continue
 		}
 		if inside && strings.Contains(line, markerEnd) {
-			printed = true
-			break
+			return strings.Join(out, "\n"), true
 		}
 		if inside {
 			out = append(out, line)
 		}
 	}
-	return strings.Join(out, "\n")
+	return "", false
 }
 
 func stripOuterFence(s string) string {

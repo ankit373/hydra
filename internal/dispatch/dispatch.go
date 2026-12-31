@@ -88,6 +88,9 @@ type Options struct {
 	HandoffFile string // path to handoff JSON; prepends structured context to prompt
 	Enum        string // enum key (e.g. "SIMPLE") for cost logging
 
+	// AnswerTokens is about how long the answer should be, see executor.Request.
+	AnswerTokens int
+
 	// Recipe is what this dispatch runs, logged on the task span; nil is the
 	// one-call recipe with no checks. Its checks are run by the caller.
 	Recipe *recipe.Recipe
@@ -1237,6 +1240,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 			Prompt:        out.prompt,
 			Head:          h,
 			MaxTokens:     opts.MaxTokens,
+			AnswerTokens:  opts.AnswerTokens,
 			Temperature:   opts.Temperature,
 			System:        out.system,
 			Messages:      out.msgs,
