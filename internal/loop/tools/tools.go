@@ -7,10 +7,13 @@ package tools
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"time"
 
+	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/ledger"
 	"github.com/ankit373/hydra/internal/loop"
+	"github.com/ankit373/hydra/internal/workspace"
 )
 
 // DefaultCap bounds one tool result, so a long log cannot fill the window.
@@ -72,6 +75,20 @@ func (e Env) ask(tool, resource string, action ledger.Action, params map[string]
 		return fmt.Errorf("refused by the ledger (%s, %s)", d, reason)
 	}
 	return nil
+}
+
+// scope is the workspace rules for the task directory. A registry that cannot be
+// read stops the tool: without it nothing says which files are off limits.
+func (e Env) scope() (workspace.Scope, *workspace.Registry, error) {
+	dir, err := filepath.Abs(e.Dir)
+	if err != nil {
+		return workspace.Scope{}, nil, err
+	}
+	reg, err := workspace.Load(config.ScriptHome())
+	if err != nil {
+		return workspace.Scope{}, nil, err
+	}
+	return reg.In(dir), reg, nil
 }
 
 func def(name, description, params string) loop.ToolDef {
