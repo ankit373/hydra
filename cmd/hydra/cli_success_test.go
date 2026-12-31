@@ -1847,3 +1847,21 @@ func TestCLI_MCPRegistryList_ShowsCheckedCategoryCount(t *testing.T) {
 		t.Errorf("list did not show that 3 of 4 categories were never checked:\n%s", out+cobraOut)
 	}
 }
+
+// The egress gate holds a secret file back whichever way the prompt is run.
+func TestCLI_Dispatch_SecretFileIsRefusedInEveryMode(t *testing.T) {
+	dispatchable(t, "answered")
+	secret := filepath.Join(t.TempDir(), ".env")
+	if err := os.WriteFile(secret, []byte(`{"from":"a","task":"t","prior_output":"o"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, flags := range map[string][]string{
+		"plain": nil, "swarm": {"--swarm", "--swarm-mode", "all"}, "confidence": {"--confidence", "0.5"},
+	} {
+		args := append([]string{"dispatch", "--tier", "6", "--handoff", secret}, flags...)
+		out, cobraOut, err := run(t, append(args, "carry on")...)
+		if err == nil || !strings.Contains(err.Error(), "content classified secret") {
+			t.Errorf("%s: err = %v, want a refusal naming the secret\n%s", name, err, out+cobraOut)
+		}
+	}
+}

@@ -4,8 +4,11 @@ package egress
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ankit373/hydra/internal/policy"
 )
 
 // These are attacks, not unit tests. Each one is a way content could reach a
@@ -191,5 +194,16 @@ func TestRedTeam_UserPromptIsNotReclassifiedHere(t *testing.T) {
 	})
 	if part.Sens != Public {
 		t.Errorf("a user prompt was reclassified to %s, which overrides [policies.pii]", part.Sens)
+	}
+}
+
+// Every personal finding must still be a detector's name, or a renamed detector
+// quietly starts keeping whole conversations off hosted models.
+func TestPersonal_NamesRealDetectors(t *testing.T) {
+	names := policy.DetectorNames()
+	for k := range personal {
+		if !slices.Contains(names, strings.TrimPrefix(k, "content:")) {
+			t.Errorf("%q is not a detector", k)
+		}
 	}
 }

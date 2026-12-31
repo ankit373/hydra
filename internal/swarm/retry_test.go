@@ -54,7 +54,7 @@ func TestExecuteHead_RetriesATransientFailure(t *testing.T) {
 	e := &scriptedExecutor{errs: []error{status(503), status(502)}}
 	withStubExecutor(t, e)
 
-	a := executeHead(context.Background(), registryHead("h", "H", 90), "p", Options{Retries: 2}, nil)
+	a := executeHead(context.Background(), registryHead("h", "H", 90), Options{guard: guardFor(t, "p"), Retries: 2}, nil)
 	if a.Status != StatusOK || e.calls != 3 {
 		t.Fatalf("status = %s after %d calls, want ok after 3", a.Status, e.calls)
 	}
@@ -73,7 +73,7 @@ func TestExecuteHead_StopsAfterTheRetryBudget(t *testing.T) {
 	e := &scriptedExecutor{errs: []error{status(503), status(503), status(503), status(503)}}
 	withStubExecutor(t, e)
 
-	a := executeHead(context.Background(), registryHead("h", "H", 90), "p", Options{Retries: 2}, nil)
+	a := executeHead(context.Background(), registryHead("h", "H", 90), Options{guard: guardFor(t, "p"), Retries: 2}, nil)
 	if a.Status != StatusFailed || e.calls != 3 || a.Retries != 2 {
 		t.Errorf("status = %s, calls = %d, retries = %d; want failed, 3, 2", a.Status, e.calls, a.Retries)
 	}
@@ -85,7 +85,7 @@ func TestExecuteHead_ZeroRetriesAsksOnce(t *testing.T) {
 	e := &scriptedExecutor{errs: []error{status(503)}}
 	withStubExecutor(t, e)
 
-	a := executeHead(context.Background(), registryHead("h", "H", 90), "p", Options{}, nil)
+	a := executeHead(context.Background(), registryHead("h", "H", 90), Options{guard: guardFor(t, "p")}, nil)
 	if a.Status != StatusFailed || e.calls != 1 {
 		t.Errorf("status = %s after %d calls, want failed after 1", a.Status, e.calls)
 	}
@@ -107,7 +107,7 @@ func TestExecuteHead_NeverRetriesWhatWillNotClear(t *testing.T) {
 			noWait(t)
 			e := &scriptedExecutor{errs: []error{err}}
 			withStubExecutor(t, e)
-			a := executeHead(context.Background(), registryHead("h", "H", 90), "p", Options{Retries: 2}, nil)
+			a := executeHead(context.Background(), registryHead("h", "H", 90), Options{guard: guardFor(t, "p"), Retries: 2}, nil)
 			if e.calls != 1 || a.Retries != 0 {
 				t.Errorf("calls = %d, retries = %d, want one call and no retry", e.calls, a.Retries)
 			}
@@ -154,7 +154,7 @@ func TestExecuteHead_CancelDuringBackoff(t *testing.T) {
 	e := &scriptedExecutor{errs: []error{status(503)}}
 	withStubExecutor(t, e)
 
-	a := executeHead(ctx, registryHead("h", "H", 90), "p", Options{Retries: 2}, nil)
+	a := executeHead(ctx, registryHead("h", "H", 90), Options{guard: guardFor(t, "p"), Retries: 2}, nil)
 	var se *executor.StatusError
 	if a.Status != StatusCanceled || !errors.As(a.Err, &se) || e.calls != 1 {
 		t.Errorf("status = %s, err = %v, calls = %d; want canceled keeping the 503 after 1 call", a.Status, a.Err, e.calls)

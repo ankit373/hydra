@@ -18,6 +18,7 @@ import (
 	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/decide"
 	"github.com/ankit373/hydra/internal/dispatch"
+	"github.com/ankit373/hydra/internal/egress"
 	"github.com/ankit373/hydra/internal/executor"
 	"github.com/ankit373/hydra/internal/payload"
 	"github.com/ankit373/hydra/internal/policy"
@@ -228,6 +229,7 @@ func (r serveRouter) options(req serve.Request) (dispatch.Options, *serve.Eviden
 		Harness:      req.Harness,
 		Redact:       req.Redact,
 		Vault:        req.Vault,
+		Provenance:   toolResults(req.Messages),
 	}
 	fp := servePolicy()
 	opts.MaxCostUSD, opts.MaxCostSource = requestCeiling(fp, req.MaxCostUSD)
@@ -436,6 +438,20 @@ func flattenConversation(msgs []executor.Message) string {
 		b.WriteString(text)
 	}
 	return b.String()
+}
+
+// toolResults declares the turns nobody typed. A tool may have read anything, a
+// key file included, and the prompt around it is taken as the user's own words.
+func toolResults(msgs []executor.Message) []egress.Part {
+	var parts []egress.Part
+	for _, m := range msgs {
+		if m.Role == "tool" && m.Content != "" {
+			parts = append(parts, egress.Part{
+				Content: m.Content, Source: egress.SourceTool, Origin: "tool result " + cmp.Or(m.Name, m.ToolCallID),
+			})
+		}
+	}
+	return parts
 }
 
 // turnText is what one turn says: its text, then each tool call it made. The

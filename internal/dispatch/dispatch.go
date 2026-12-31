@@ -135,8 +135,8 @@ type Options struct {
 
 	// Provenance carries parts of the payload whose origin only the caller
 	// knows, e.g. the file whose content hyctl edit embedded in the prompt.
-	// Dispatch classifies these alongside the ones it derives itself; leaving
-	// content out of it is what the egress gate's fail-closed rules catch.
+	// Dispatch classifies these alongside the ones it derives itself. Content left
+	// out is judged as the user's own prompt, so untrusted text must be declared.
 	Provenance []egress.Part
 
 	// MaxCostUSD refuses a candidate whose estimated cost exceeds it before
@@ -839,30 +839,9 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 		c := policy.Classify(prompt)
 		class = &c
 	}
-	req := policy.Request{Prompt: prompt, TierHint: tier, PII: &class.PII}
-	action := d.policy.Evaluate(req)
-
-	if action.Deny {
-		return nil, fmt.Errorf("dispatch denied by policy: %s", action.Reason)
-	}
-	// One vault per request, so fallbacks and escalations reuse its placeholders.
-	var vault *policy.Vault
-	if opts.Redact || action.Redact {
-		vault = cmp.Or(opts.Vault, policy.NewVault())
-	}
-	var namePass string
-	if vault != nil && !opts.DryRun && (opts.RedactNames || action.Names) {
-		texts := []string{prompt, opts.System}
-		for _, m := range opts.Messages {
-			texts = append(texts, m.Content)
-			for _, c := range m.ToolCalls {
-				texts = append(texts, c.Function.Arguments)
-			}
-		}
-		var err error
-		if namePass, err = d.namePass(ctx, texts, vault); err != nil {
-			return nil, err
-		}
+	action, vault, namePass, err := d.applyPolicy(ctx, prompt, opts, class, tier)
+	if err != nil {
+		return nil, err
 	}
 
 	// After the policy, before any head: a denied prompt stays denied, and a
@@ -890,7 +869,12 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 		return nil, fmt.Errorf("egress classification unavailable, refusing to route: %w", err)
 	}
 	strict := d.cfg.StrictEgress()
-	secretOrigins := egress.Origins(parts)
+	// With redaction on, what counts is what a hosted head would be sent.
+	leaving := parts
+	if vault != nil {
+		leaving = redactParts(parts, vault, rules)
+	}
+	secretOrigins := egress.Origins(leaving)
 	rerouted := false
 	if len(secretOrigins) > 0 && !localOnly {
 		localOnly, rerouted = true, true
@@ -905,14 +889,9 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 	// Strict refuses; otherwise the payload leaves, and the user is told in
 	// those words rather than left to infer it from the head name.
 	if len(candidates) == 0 && rerouted {
-		if strict {
-			return nil, fmt.Errorf(
-				"%w: content classified secret (%s) and no local head is routable. "+
-					"Start one (`ollama serve`), or set egress.strict = false in config.toml to allow it out",
-				ErrNoHeads, strings.Join(secretOrigins, ", "))
+		if err := secretNeedsLocal(secretOrigins, strict); err != nil {
+			return nil, err
 		}
-		log.Printf("warning: egress.strict is off: secret content (%s) is going to a head that leaves this machine",
-			strings.Join(secretOrigins, ", "))
 		localOnly, rerouted = action.LocalOnly || opts.LocalOnly, false
 		candidates, gates = d.gateHeads(tier, localOnly, domain)
 		candidates, gates = d.fit(candidates, gates, job)
@@ -1096,11 +1075,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 		// CheckAndRecordDispatch's LoadPolicy is itself mtime-cached, so trying
 		// every candidate against the same prompt no longer re-reads and
 		// re-parses the identical policy file from disk once per candidate.
-		decision, lerr := ledger.CheckAndRecordDispatch(ledger.Dispatch{
-			Agent: "hydra-dispatch", HeadID: h.ID, Resource: opts.Resource,
-			Content: out.prompt, Class: out.class,
-			Provenance: provenanceRecord(out, h, rl.RunID(), vault, namePass),
-		})
+		decision, lerr := checkLedger("hydra-dispatch", opts.Resource, rl.RunID(), out, h, vault, namePass)
 		refuse := func(code GateCode, detail string) {
 			lastErr = fmt.Errorf("%s: head %s", detail, h.ID)
 			attempts = append(attempts, Attempt{Head: h.ID, Model: h.Name, Tier: tier, Reason: detail})
@@ -1126,21 +1101,8 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 			tooWarm++
 			continue
 		}
-		// The egress gate, deliberately independent of the ledger's decision:
-		// the ledger answers who may act, this answers where content may go.
-		// The reroute above should already have made this unreachable for a
-		// secret payload, so reaching it means something bypassed routing (a
-		// pinned head, an unclassified part) and it refuses.
-		sink := egress.Sink{Kind: egress.SinkRemote, Head: h.ID}
-		if h.LocalOnly {
-			sink.Kind = egress.SinkLocal
-		}
-		if v := egress.Guard(out.parts, sink, strict); v.Decision != egress.Allow {
-			refuse(GateEgress, "egress denied: "+v.Reason)
-			_ = ledger.Record(ledger.DefaultPath(), ledger.Event{
-				Agent: "hydra-dispatch", Tool: h.ID, Resource: opts.Resource,
-				Action: ledger.Exec, Decision: ledger.Deny, Reason: v.Reason,
-			})
+		if why := checkEgress("hydra-dispatch", opts.Resource, out, h, strict); why != "" {
+			refuse(GateEgress, "egress denied: "+why)
 			continue
 		}
 
@@ -1299,13 +1261,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 				})
 				break
 			}
-			// Parks the head so the rest of this run, and the next one, skip
-			// it. A missing binary or an unknown model opens the breaker at
-			// once; anything that might not recur gets a second chance first.
-			// A rate limit is neither, and carries the wait the server asked
-			// for, which is a better number than ours (#1096).
-			stated, _ := health.StatedWait(err)
-			d.health.FailFor(h.ID, truncate(err.Error(), 120), health.Classify(err), time.Now(), stated)
+			d.recordFailure(h, err)
 			// A failed candidate is part of the run's shape: it is why the
 			// fallback chain advanced, and nothing else records it.
 			_ = rl.Append(runlog.Event{

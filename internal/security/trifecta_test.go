@@ -91,6 +91,16 @@ func TestAssessTrifecta_AUserPromptAloneIsNotUntrustedContent(t *testing.T) {
 	}
 }
 
+// A tool result a served client sends back is content nobody typed.
+func TestAssessTrifecta_AToolResultIsUntrustedContent(t *testing.T) {
+	got := AssessTrifecta([]ledger.Event{
+		dispatchEvent([]string{"tool", "user"}, nil, "remote", ledger.Allow),
+	})
+	if got.Untrusted.Dispatches != 1 {
+		t.Errorf("Untrusted = %d dispatches, want 1", got.Untrusted.Dispatches)
+	}
+}
+
 // Every event written before the gate shipped carries no provenance. Rendering
 // zeros for those would be indistinguishable from a clean bill of health.
 func TestAssessTrifecta_EventsWithoutProvenanceAreNotData(t *testing.T) {
