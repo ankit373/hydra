@@ -128,6 +128,29 @@ func distance(a, b []string, limit int) (int, bool) {
 	return 0, false
 }
 
+// Origins is, for each line of new, the line of old it was kept from, or -1 for
+// one the change wrote. ok is false when too much differs to line the two up.
+func Origins(old, new []byte) (from []int, ok bool) {
+	a, b := splitLines(string(old)), splitLines(string(new))
+	pre, suf := common(a, b)
+	if (len(a)-pre-suf)*(len(b)-pre-suf) > maxCells {
+		return nil, false
+	}
+	at := 0
+	for _, o := range diffOps(a, b) {
+		switch o.kind {
+		case opEqual:
+			from = append(from, at)
+			at++
+		case opDelete:
+			at++
+		case opInsert:
+			from = append(from, -1)
+		}
+	}
+	return from, true
+}
+
 // splitLines splits on \n and drops the trailing empty element a final newline
 // produces, so a file ending in a newline is not treated as having a blank last
 // line. \r\n is normalised so a CRLF file does not diff as entirely changed
