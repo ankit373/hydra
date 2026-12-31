@@ -166,11 +166,12 @@ func TestDocs_EveryHyctlEditInvocationRuns(t *testing.T) {
 	htmlTag := regexp.MustCompile(`</?(span|pre|div|code)[^>]*>`)
 	docsHTML := htmlTag.ReplaceAllString(repoFile(t, "docs", "docs.html"), "")
 	sources := map[string]string{
-		"README.md":      repoFile(t, "README.md"),
-		"CLAUDE.md":      repoFile(t, "CLAUDE.md"),
-		"docs/docs.html": docsHTML,
-		"Code.tsx":       repoFile(t, "desktop", "frontend", "src", "views", "Code.tsx"),
-		"main.go":        repoFile(t, "cmd", "hydra", "main.go"),
+		"README.md":            repoFile(t, "README.md"),
+		"CLAUDE.md":            repoFile(t, "CLAUDE.md"),
+		"docs/dev/commands.md": repoFile(t, "docs", "dev", "commands.md"),
+		"docs/docs.html":       docsHTML,
+		"Code.tsx":             repoFile(t, "desktop", "frontend", "src", "views", "Code.tsx"),
+		"main.go":              repoFile(t, "cmd", "hydra", "main.go"),
 	}
 	invocation := regexp.MustCompile("hyctl edit (--[^`#\n]*)")
 	placeholder := regexp.MustCompile(`^(…|\.\.\.|<[^>]*>)$`)

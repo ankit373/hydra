@@ -217,5 +217,5 @@ Settings live in `~/.hydra/config.toml`: [configuration](https://hydra.uvansa.co
 - [Blog](https://hydra.uvansa.com/blog/)
 - [Releases](https://hydra.uvansa.com/releases/): what changed in each release, upgrade notes and verified downloads ([Atom feed](https://hydra.uvansa.com/releases/feed.xml))
 - [Roadmap](https://github.com/ankit373/hydra/milestones): milestones and their open issues
-- [Package map](CLAUDE.md#directory-layout), for finding your way round the code
+- [Package map](docs/dev/package-map.md), for finding your way round the code
 - [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Licence: MIT](LICENSE)

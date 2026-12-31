@@ -36,7 +36,7 @@ copied to the release notes page (docs/releases/generate.py).
 - [ ] Desktop module, if touched: `go -C desktop test ./api/... -race`
 - [ ] Frontend, if touched: `npm --prefix desktop/frontend run typecheck && npm --prefix desktop/frontend test`
 - [ ] `registry/` YAML validated, if touched: `yq '.' <file> > /dev/null`
-- [ ] Docs shipped with the change, not left for later: README, `docs/llms.txt`, `CLAUDE.md`
+- [ ] Docs shipped with the change, not left for later: README, `docs/llms.txt`, `docs/dev/`
 - [ ] No API keys, tokens, personal paths, or other secrets added
 
 ## If this PR adds a guard

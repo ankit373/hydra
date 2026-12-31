@@ -68,14 +68,26 @@ stays on your machine, and has no upload path. Contributing code does not contri
 
 ## Development Setup
 
-### Prerequisites
+### From clone to a passing test
+
+You need `git` and [Go](https://go.dev/dl/) 1.26 or newer (`brew install go`). Nothing else.
+
+```bash
+git clone https://github.com/ankit373/hydra.git
+cd hydra
+go test ./...                  # a few minutes the first time
+go run ./cmd/hydra probe       # what this machine can route to
+```
+
+On Windows, run these from Git Bash. The tests need no API key and no model. Where things are, and
+the rules for a change: [CLAUDE.md](CLAUDE.md).
+
+### Tools for some changes
 
 | Tool | Purpose | Install |
 |------|---------|---------|
-| `bash` ≥ 5 | Shell runtime | `brew install bash` |
-| `jq` | JSON processing | `brew install jq` |
-| `yq` | YAML processing | `brew install yq` |
-| `node` ≥ 20 | Desktop frontend | `brew install node` |
+| `yq` | Checking `registry/` YAML | `brew install yq` |
+| `node` ≥ 20 and npm | Desktop frontend, design tokens, website checks | `brew install node` |
 | `shellcheck` | Shell linting | `brew install shellcheck` |
 | `wails` | Desktop app builds (optional) | `go install github.com/wailsapp/wails/v2/cmd/wails@latest` |
 
@@ -96,19 +108,14 @@ Runs `gofmt`, `go vet`, `go build` and the test suite before each commit, the sa
 The race detector, the desktop module and the frontend are left to CI on purpose so the hook stays
 fast enough that you keep it.
 
-### Local setup
+### Desktop app
+
+It is a separate Go module, so the root `go test ./...` does not reach it.
 
 ```bash
-git clone https://github.com/ankit373/hydra.git
-cd hydra
-
-# Build and check the CLI, this is the whole interface
-go build ./... && go test ./... -race
-go run ./cmd/hydra status
-
-# Desktop app (optional, it is a separate Go module)
-cd desktop && go test ./... -race
-cd frontend && npm ci && npm run typecheck
+go -C desktop test ./api/... -race
+npm --prefix desktop/frontend ci
+npm --prefix desktop/frontend run typecheck
 ```
 
 No secrets or API keys are needed just to browse, modify, or test the routing logic.
@@ -410,7 +417,7 @@ Keep the first line under 72 characters. Add a body paragraph if the *why* is no
 
 1. Fill out the PR template completely.
 2. Link the relevant issue (`Closes #123`).
-3. Ensure CI passes (shellcheck, bun typecheck).
+3. Ensure CI passes. [Making Changes](#making-changes) lists what it runs.
 4. A maintainer will review within a few days.
 5. Address review feedback in new commits, do not force-push while a review is open.
 6. Once approved, a maintainer will squash-merge.
