@@ -84,7 +84,7 @@ func AppendScore(runID, spanID string, sc Score) error {
 		return err
 	}
 	defer lock.Unlock()
-	return New(runID).Append(Event{
+	return New(runID).appendHeld(Event{
 		Kind: KindScore, TaskID: target.TaskID, SpanID: target.SpanID,
 		Head: target.Head, Model: target.Model, Score: &sc,
 	})

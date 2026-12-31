@@ -25,6 +25,7 @@ import (
 
 	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/policy"
+	"github.com/ankit373/hydra/internal/store"
 	"github.com/ankit373/hydra/internal/util"
 )
 
@@ -377,16 +378,11 @@ func Record(path string, e Event) error {
 	}
 	e.Hash = hashEvent(e)
 
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
 	raw, err := json.Marshal(e)
 	if err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintln(f, string(raw)); err != nil {
+	if err := store.AppendHeld(path, raw); err != nil {
 		return err
 	}
 	// Best-effort: a failed chainhash write costs the next Record a fresh
@@ -417,6 +413,8 @@ func readChainHash(path string) string {
 	return strings.TrimSpace(string(raw))
 }
 
+// writeChainHash does not flush. The ledger line is not flushed either, and an
+// anchor that outlived its line in a power cut would read as tampering.
 func writeChainHash(path, hash string) error {
 	return os.WriteFile(path, []byte(hash+"\n"), 0o600)
 }

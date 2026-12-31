@@ -437,3 +437,35 @@ func TestLoad_OldExampleWithoutTask(t *testing.T) {
 		t.Fatalf("old example: %+v, %v", got, err)
 	}
 }
+
+// The next example used to be glued to the cut one, and both were lost.
+func TestAddAfterATornTail(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "examples.jsonl")
+	if _, err := Add(p, ex("go", "one", true)); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(p, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(`{"v":1,"domain":"go`); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := Add(p, ex("go", "two", true)); err != nil || !ok {
+		t.Fatalf("Add = %v, %v", ok, err)
+	}
+	if got, err := Load(p); err != nil || len(got) != 2 {
+		t.Errorf("%d examples, err=%v, want 2", len(got), err)
+	}
+	// The sidecar still describes the corpus, so nothing is rebuilt for it.
+	raw, err := os.ReadFile(indexPath(p))
+	if err != nil || !strings.HasPrefix(string(raw), string(idxHeader(fileSize(p)))) {
+		t.Errorf("the index does not carry the corpus size, err=%v", err)
+	}
+	if ok, err := Add(p, ex("go", "two", true)); err != nil || ok {
+		t.Errorf("a duplicate: Add = %v, %v", ok, err)
+	}
+}

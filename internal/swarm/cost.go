@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"os"
 	"path/filepath"
 
 	"github.com/ankit373/hydra/internal/config"
@@ -14,6 +13,7 @@ import (
 	"github.com/ankit373/hydra/internal/pricing"
 	"github.com/ankit373/hydra/internal/provider"
 	"github.com/ankit373/hydra/internal/rank"
+	"github.com/ankit373/hydra/internal/store"
 	"github.com/ankit373/hydra/registry"
 )
 
@@ -93,15 +93,7 @@ func attemptCost(a Attempt, pr PricingReader) float64 {
 // what lets a reader group "5 heads on one task" rather than seeing 5 unrelated
 // rows (#181).
 func logAttempts(attempts []Attempt, mode SwarmMode, opts Options, promptPreview string) {
-	logDir := filepath.Join(config.Dir(), "logs")
-	_ = os.MkdirAll(logDir, 0o700)
-	path := filepath.Join(logDir, "cost.jsonl")
-
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return
-	}
-	defer f.Close()
+	path := filepath.Join(config.Dir(), "logs", "cost.jsonl")
 
 	breadcrumb, _ := config.Breadcrumb()
 
@@ -154,7 +146,7 @@ func logAttempts(attempts []Attempt, mode SwarmMode, opts Options, promptPreview
 			entry["retries"], entry["retry_delays_ms"] = a.Retries, delays
 		}
 		raw, _ := json.Marshal(entry)
-		_, _ = fmt.Fprintln(f, string(raw))
+		_ = store.Append(path, raw)
 	}
 }
 

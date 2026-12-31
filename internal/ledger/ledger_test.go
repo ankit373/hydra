@@ -1378,3 +1378,34 @@ func TestVerifyChain_AnOlderLedgerVerifiesAsBefore(t *testing.T) {
 		}
 	}
 }
+
+// A crash that cut a record short costs that record. The next one used to be
+// glued to it and lost as well.
+func TestRecord_AfterACutLineIsKept(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mcp_ledger.jsonl")
+	if err := Record(path, Event{Agent: "a", Tool: "before", Decision: Allow}); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(`{"agent":"cut`); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := Record(path, Event{Agent: "a", Tool: "after", Decision: Allow}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	var last Event
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &last); err != nil || last.Tool != "after" {
+		t.Errorf("last line reads as %+v, err=%v", last, err)
+	}
+}
