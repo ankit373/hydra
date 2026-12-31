@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/ankit373/hydra/internal/egress"
-	"github.com/ankit373/hydra/internal/executor"
 	"github.com/ankit373/hydra/internal/health"
 	"github.com/ankit373/hydra/internal/ledger"
 	"github.com/ankit373/hydra/internal/policy"
@@ -19,10 +18,9 @@ import (
 	"github.com/ankit373/hydra/internal/runid"
 )
 
-// Guard is what Dispatch decides before it sends one request anywhere, for a
-// caller that runs the heads itself: the policy, redaction, the ledger, the
-// egress gate, the breaker and what each head can do, through the same functions
-// Dispatch calls.
+// Guard is what is decided about one request before it goes anywhere: the policy,
+// redaction, the ledger, the egress gate, the breaker and what each head can do.
+// Dispatch and a fan-out both send a request to a head through its Attempt.
 type Guard struct {
 	// LocalOnly is what the caller asked for, or the policy or a secret forced.
 	LocalOnly bool
@@ -124,7 +122,7 @@ func (g *Guard) Parked(h provider.Head) string {
 }
 
 // Fit keeps the heads that can do the job. When that is none of them, the error is
-// ErrNoneFit and names each with the reason. A nil Guard drops none; Clear refuses them.
+// ErrNoneFit and names each with the reason. A nil Guard drops none; Attempt refuses them.
 func (g *Guard) Fit(heads []provider.Head) ([]provider.Head, error) {
 	if g == nil {
 		return heads, nil
@@ -134,42 +132,6 @@ func (g *Guard) Fit(heads []provider.Head) ([]provider.Head, error) {
 		return nil, fmt.Errorf("%w (localOnly=%v).\n%s", ErrNoneFit, g.LocalOnly, unfitHeads(gates))
 	}
 	return kept, nil
-}
-
-// Sent is what one head was cleared to receive.
-type Sent struct {
-	Prompt, System string
-	redacted       bool
-}
-
-// Clear asks the ledger and the egress gate whether h may have the request, and
-// returns the form it may have. A nil Guard clears nothing.
-func (g *Guard) Clear(h provider.Head) (Sent, error) {
-	if g == nil {
-		return Sent{}, fmt.Errorf("no policy decision was made for this request: head %s", h.ID)
-	}
-	out, held := g.clear(h, Call{})
-	switch {
-	case held == nil:
-		return Sent{Prompt: out.prompt, System: out.system, redacted: out.redacted}, nil
-	case held.Gate.Code == GateLedgerAsk:
-		// Not a denial: nobody can be asked while several heads run at once.
-		return Sent{}, fmt.Errorf("%s, so skipped in fan-out: head %s", held.Gate.Detail, h.ID)
-	}
-	return Sent{}, held.Err
-}
-
-// Answered closes h's breaker and puts redacted values back into its answer.
-func (g *Guard) Answered(h provider.Head, sent Sent, resp *executor.Response) {
-	g.answered(h, &Attempted{Response: resp, redacted: sent.redacted})
-}
-
-// Failed counts a failure towards h's breaker. ctx is the caller's own, so a head
-// stopped because another one won the race is not blamed for it.
-func (g *Guard) Failed(ctx context.Context, h provider.Head, err error) {
-	if outcomeOf(ctx, nil, err) == ModelFailed {
-		g.d.recordFailure(h, err)
-	}
 }
 
 // Close writes the breaker's state, once per request.

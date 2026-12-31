@@ -43,9 +43,9 @@ internal/awsconf/       ← AWS credentials and region: environment, then ~/.aws
 internal/keystore/      ← Provider API keys saved from the desktop app: macOS Keychain / Windows Credential
                           Manager, a 0600 file elsewhere or with HYDRA_KEYSTORE=file. Read through
                           `keystore.Lookup` (an exported variable wins), never os.Environ, so no subprocess inherits one (#1340).
-internal/swarm/         ← Fan-out (race/best/all + judge) + SPRT adapter (swarm→trust). `dispatch.Guard` decides
-                          policy, redaction, ledger, egress and breaker for it, by the functions Dispatch calls;
-                          executeHead sends nothing without one (#2355).
+internal/swarm/         ← Fan-out (race/best/all + judge) + SPRT adapter (swarm→trust). executeHead asks a
+                          head through `dispatch.Guard.Attempt`, as Dispatch does, so no gate can be skipped (#2355);
+                          a test fails on any other call that reaches a head.
 internal/recipe/        ← What a request runs: head, samples, checks, stop rule, fallback and a spend cap.
                           Validate refuses one that cannot work. Logged on every task span. Menus per
                           kind of work from registry/recipes.yaml; `hyctl recipe list`.
