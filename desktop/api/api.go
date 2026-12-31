@@ -31,17 +31,13 @@ type API struct {
 	emit Emit
 }
 
-// SetEmit supplies the function that pushes events to the frontend. Taking a
-// plain func is what keeps Wails out of this package.
-func (a *API) SetEmit(e Emit) { a.emit = e }
-
 // New returns an API ready to bind.
 func New() *API { return &API{} }
 
-// Startup is Wails' OnStartup hook. The context it hands over is what the
-// runtime needs for event emission later (Fleet, Session); holding it here
-// keeps main.go free of anything but wiring.
-func (a *API) Startup(ctx context.Context) { a.ctx = ctx }
+// Wire hands a the runtime's context and the function that pushes events to
+// the frontend. A function, not a method: Wails exposes every method of a
+// bound type to the page, and the page must not be able to replace these.
+func Wire(a *API, ctx context.Context, e Emit) { a.ctx, a.emit = ctx, e }
 
 // Version identifies the build, so the window can say what it is running.
 type Version struct {
