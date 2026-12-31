@@ -48,33 +48,60 @@ func (d *Dispatcher) Guard(ctx context.Context, agent, prompt string, opts Optio
 	if d == nil {
 		d = &Dispatcher{policy: policy.New(nil)}
 	}
+	g, err := d.newGuard(ctx, agent, prompt, opts, opts.TierHint)
+	if err != nil {
+		return nil, err
+	}
+	if err := g.classifyParts(prompt, opts); err != nil {
+		return nil, err
+	}
+	g.hosted = g.full
+	if g.vault != nil {
+		g.hosted = redactOutgoing(g.full, g.vault, g.rules)
+	}
+	g.keepSecretsLocal(g.hosted.parts)
+	return g, nil
+}
+
+// newGuard applies the policy, which comes before anything else is worked out: a
+// denied request goes no further. tier is what the policy's rules are matched on.
+func (d *Dispatcher) newGuard(ctx context.Context, agent, prompt string, opts Options, tier string) (*Guard, error) {
+	// Classified once and reused for the policy and for every head's ledger
+	// entry: DetectPII and InjectionMarker are pure functions of prompt (#522).
 	class := opts.Classification
 	if class == nil {
 		c := policy.Classify(prompt)
 		class = &c
 	}
-	action, vault, namePass, err := d.applyPolicy(ctx, prompt, opts, class, opts.TierHint)
+	action, vault, namePass, err := d.applyPolicy(ctx, prompt, opts, class, tier)
 	if err != nil {
 		return nil, err
 	}
-	parts, rules, err := d.provenance(prompt, opts)
-	if err != nil {
-		return nil, fmt.Errorf("egress classification unavailable, refusing to route: %w", err)
-	}
-	g := &Guard{
+	return &Guard{
 		LocalOnly: action.LocalOnly || opts.LocalOnly,
 		d:         d, agent: agent, runID: runid.ResolveRun(opts.RunID), resource: opts.Resource,
-		full:  outgoing{prompt: prompt, system: opts.System, parts: parts, class: class},
-		vault: vault, namePass: namePass, rules: rules, job: needOf(prompt, opts),
+		full:  outgoing{prompt: prompt, system: opts.System, msgs: opts.Messages, class: class},
+		vault: vault, namePass: namePass, job: needOf(prompt, opts),
+	}, nil
+}
+
+// classifyParts records where each part of the request came from. An unavailable
+// gate is not a reason to send the request anyway, so an error stops it.
+func (g *Guard) classifyParts(prompt string, opts Options) error {
+	parts, rules, err := g.d.provenance(prompt, opts)
+	if err != nil {
+		return fmt.Errorf("egress classification unavailable, refusing to route: %w", err)
 	}
-	g.hosted = g.full
-	if vault != nil {
-		g.hosted = redactOutgoing(g.full, vault, rules)
-	}
-	if g.secret = egress.Origins(g.hosted.parts); len(g.secret) > 0 && !g.LocalOnly {
+	g.full.parts, g.rules = parts, rules
+	return nil
+}
+
+// keepSecretsLocal limits the request to local heads when leaving, what a hosted
+// head would be sent, still holds a secret.
+func (g *Guard) keepSecretsLocal(leaving []egress.Part) {
+	if g.secret = egress.Origins(leaving); len(g.secret) > 0 && !g.LocalOnly {
 		g.LocalOnly, g.forced = true, true
 	}
-	return g, nil
 }
 
 // NoLocalHead is called when nothing local can run a request a secret keeps on
