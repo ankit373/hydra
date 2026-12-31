@@ -14,6 +14,7 @@ import (
 	"github.com/ankit373/hydra/internal/cache"
 	"github.com/ankit373/hydra/internal/executor"
 	"github.com/ankit373/hydra/internal/handoff"
+	"github.com/ankit373/hydra/internal/pending"
 	"github.com/ankit373/hydra/internal/provider"
 	"github.com/ankit373/hydra/internal/rank"
 )
@@ -244,4 +245,21 @@ func (p *plan) preview() *Result {
 		r.Cache = &p.cached.Hit
 	}
 	return r
+}
+
+// question is what a person is asked when the ledger wants h approved, with what
+// Resume needs to run the task again.
+func (p *plan) question(h provider.Head) pending.Question {
+	g, opts := p.guard, p.opts
+	return pending.Question{
+		TaskID: opts.TaskID, RunID: opts.RunID,
+		Question: askText(h, opts.Resource, g.full.class),
+		Prompt:   p.prompt, Head: h.ID, Resource: opts.Resource,
+		Enum: opts.Enum, TierHint: opts.TierHint, System: opts.System,
+		LocalOnly: g.LocalOnly, MaxTokens: opts.MaxTokens, MaxCompletion: opts.MaxCompletion,
+		Domain: opts.Domain, Temperature: opts.Temperature,
+		MaxCostUSD: opts.MaxCostUSD, MaxCostSource: opts.MaxCostSource,
+		NoCache: opts.NoCache, Objective: string(opts.Objective),
+		Redact: g.vault != nil, RedactNames: g.namePass != "",
+	}
 }
