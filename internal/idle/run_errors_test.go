@@ -138,7 +138,9 @@ func TestTick_UnsafeKeysGetAHashedDirectory(t *testing.T) {
 	entries, _ := os.ReadDir(r.env.Dir)
 	var names []string
 	for _, e := range entries {
-		names = append(names, e.Name())
+		if filepath.Ext(e.Name()) != ".lock" {
+			names = append(names, e.Name())
+		}
 	}
 	if len(names) != 2 || !strings.HasPrefix(names[0], "h-") && !strings.HasPrefix(names[1], "h-") {
 		t.Fatalf("directory entries %v, want one hashed directory and no escape", names)
