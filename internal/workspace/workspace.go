@@ -7,9 +7,11 @@ package workspace
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -103,7 +105,8 @@ func Load(hydraHome string) (*Registry, error) {
 	}
 
 	r := &Registry{validators: make(map[string]string), env: rf.ValidatorEnv}
-	for name, e := range rf.Workspaces {
+	for _, name := range slices.Sorted(maps.Keys(rf.Workspaces)) {
+		e := rf.Workspaces[name]
 		root := filepath.Clean(e.Root)
 		if !filepath.IsAbs(root) {
 			// Skip this entry rather than failing the whole load.
@@ -220,7 +223,7 @@ func (r *Registry) Check(path string) (string, error) {
 		return "", fmt.Errorf("path must be absolute: %s", path)
 	}
 
-	resolved := resolveScopePath(path)
+	resolved := r.scopePath(path)
 	ws, err := r.find(resolved)
 	if err != nil {
 		return "", resolvedNote(path, resolved, err)
@@ -262,9 +265,11 @@ func (ws Workspace) check(path string) (string, error) {
 	}
 	rel = filepath.ToSlash(rel)
 
-	// Denied globs win.
+	// Denied globs win. Where the file system ignores case so do they, since
+	// .ENV then opens the .env a rule names.
+	folded := foldCase(rel)
 	for _, pat := range ws.DeniedGlobs {
-		if matchGlob(rel, pat) {
+		if matchGlob(rel, pat) || matchGlob(folded, foldCase(pat)) && ignoresCase(ws.scopeRoot(), path) {
 			return "", fmt.Errorf("denied by glob %q in workspace %q: %s", pat, ws.Name, path)
 		}
 	}
@@ -285,7 +290,7 @@ func (r *Registry) Resolve(path string) (Resolved, error) {
 		return Resolved{}, fmt.Errorf("path must be absolute: %s", path)
 	}
 
-	resolved := resolveScopePath(path)
+	resolved := r.scopePath(path)
 	ws, err := r.find(resolved)
 	if err != nil {
 		return Resolved{}, resolvedNote(path, resolved, err)
@@ -375,7 +380,17 @@ func GitRoot(path string) string {
 	}
 }
 
-// find returns the workspace whose root contains path.
+// scopePath is path as the rules judge it: symlinks resolved, and each root it
+// enters spelled the way the registry spells it.
+func (r *Registry) scopePath(path string) string {
+	path = resolveScopePath(path)
+	for _, ws := range r.workspaces {
+		path = respell(ws.scopeRoot(), path)
+	}
+	return path
+}
+
+// find returns the workspace whose root contains path, the innermost when they nest.
 // Respects HYDRA_WORKSPACE override.
 func (r *Registry) find(path string) (Workspace, error) {
 	if override := os.Getenv("HYDRA_WORKSPACE"); override != "" {
@@ -390,12 +405,21 @@ func (r *Registry) find(path string) (Workspace, error) {
 		return Workspace{}, fmt.Errorf("HYDRA_WORKSPACE=%s not defined in registry", override)
 	}
 
-	for _, ws := range r.workspaces {
-		if contains(ws.scopeRoot(), path) {
-			return ws, nil
+	var best *Workspace
+	for i := range r.workspaces {
+		ws := &r.workspaces[i]
+		if !contains(ws.scopeRoot(), path) {
+			continue
+		}
+		// Two roots that hold the same path nest or are the same, and then the first by name stays.
+		if best == nil || contains(best.scopeRoot(), ws.scopeRoot()) && !contains(ws.scopeRoot(), best.scopeRoot()) {
+			best = ws
 		}
 	}
-	return Workspace{}, fmt.Errorf("no workspace contains %s", path)
+	if best == nil {
+		return Workspace{}, fmt.Errorf("no workspace contains %s", path)
+	}
+	return *best, nil
 }
 
 // contains reports whether path is root itself or lives beneath it.
