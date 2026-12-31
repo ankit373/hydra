@@ -4,6 +4,7 @@ package mcpregistry
 
 import (
 	"context"
+	"maps"
 	"os"
 	"strings"
 	"time"
@@ -72,14 +73,15 @@ func Audit(ctx context.Context, cwd string) (*AuditReport, error) {
 		corpus = cache.Servers
 	}
 
-	states, err := LoadStates()
-	if err != nil {
+	// A file that cannot be read stops the audit here, not after the slow part.
+	// What it holds is read again when it is updated.
+	if _, err := LoadStates(); err != nil {
 		return nil, err
 	}
-	aliases, err := LoadAliases()
-	if err != nil {
+	if _, err := LoadAliases(); err != nil {
 		return nil, err
 	}
+	aliases := make(map[string]aliasEntry)
 	// Lifecycle state is per registry server, so one package under two config names is
 	// advanced once a run. Diffing both snapshots in turn would drift every run.
 	type resolved struct {
@@ -122,29 +124,32 @@ func Audit(ctx context.Context, cwd string) (*AuditReport, error) {
 		report.Entries = append(report.Entries, entry)
 	}
 
-	now := time.Now().UTC()
-	for name, r := range byRegistry {
-		var prevPtr *ServerState
-		if prev, ok := states[name]; ok {
-			prevPtr = &prev
-		}
-		states[name] = Advance(prevPtr, r.srv, r.score, r.tools, now)
-	}
-	for i := range report.Entries {
-		entry := &report.Entries[i]
-		if _, ok := byRegistry[entry.RegistryName]; ok {
-			st := states[entry.RegistryName]
-			entry.LifecycleState, entry.ToolDrift = st.State, st.ToolDrift
-		}
-	}
-
 	if len(byRegistry) > 0 {
-		if err := SaveStates(states); err != nil {
+		if err := updateMap(statePath(), func(states map[string]ServerState) error {
+			now := time.Now().UTC()
+			for name, r := range byRegistry {
+				var prevPtr *ServerState
+				if prev, ok := states[name]; ok {
+					prevPtr = &prev
+				}
+				states[name] = Advance(prevPtr, r.srv, r.score, r.tools, now)
+			}
+			for i := range report.Entries {
+				entry := &report.Entries[i]
+				if st, ok := states[entry.RegistryName]; ok {
+					entry.LifecycleState, entry.ToolDrift = st.State, st.ToolDrift
+				}
+			}
+			return nil
+		}); err != nil {
 			return nil, err
 		}
 	}
 	if len(installed) > 0 {
-		if err := SaveAliases(aliases); err != nil {
+		if err := updateMap(aliasPath(), func(all map[string]aliasEntry) error {
+			maps.Copy(all, aliases)
+			return nil
+		}); err != nil {
 			return nil, err
 		}
 	}

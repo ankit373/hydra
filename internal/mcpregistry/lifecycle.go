@@ -184,24 +184,25 @@ var ErrNotQuarantined = errors.New("server is not quarantined or delisted")
 // state it moved to, and resets the cooldown clock so a cleared server
 // re-earns trust rather than being handed it back.
 func Clear(name string, now time.Time) (LifecycleState, error) {
-	states, err := LoadStates()
+	var state LifecycleState
+	err := updateMap(statePath(), func(states map[string]ServerState) error {
+		st, ok := states[name]
+		if !ok {
+			return fmt.Errorf("no recorded state for %q, run `hyctl mcp registry audit` first", name)
+		}
+		if st.State != StateQuarantined && st.State != StateDelisted {
+			state = st.State
+			return ErrNotQuarantined
+		}
+		st.State = StateProvisional
+		st.StateChangedAt = now
+		states[name] = st
+		return nil
+	})
 	if err != nil {
-		return "", err
+		return state, err
 	}
-	st, ok := states[name]
-	if !ok {
-		return "", fmt.Errorf("no recorded state for %q, run `hyctl mcp registry audit` first", name)
-	}
-	if st.State != StateQuarantined && st.State != StateDelisted {
-		return st.State, ErrNotQuarantined
-	}
-	st.State = StateProvisional
-	st.StateChangedAt = now
-	states[name] = st
-	if err := SaveStates(states); err != nil {
-		return "", err
-	}
-	return st.State, nil
+	return StateProvisional, nil
 }
 
 func statePath() string {
@@ -210,33 +211,40 @@ func statePath() string {
 
 // LoadStates reads the persisted lifecycle-state map. A missing file yields
 // an empty map, not an error, the very first audit run has no history yet.
-func LoadStates() (map[string]ServerState, error) {
-	raw, err := os.ReadFile(statePath())
-	if err != nil {
-		if os.IsNotExist(err) {
-			return map[string]ServerState{}, nil
-		}
+func LoadStates() (map[string]ServerState, error) { return loadMap[ServerState](statePath()) }
+
+func loadMap[T any](path string) (map[string]T, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
-	var states map[string]ServerState
-	if err := json.Unmarshal(raw, &states); err != nil {
-		return nil, err
-	}
-	if states == nil {
-		states = map[string]ServerState{}
-	}
-	return states, nil
+	return parseMap[T](raw)
 }
 
-// SaveStates writes the lifecycle-state map atomically.
-func SaveStates(states map[string]ServerState) error {
-	raw, err := json.MarshalIndent(states, "", "  ")
-	if err != nil {
-		return err
+func parseMap[T any](raw []byte) (map[string]T, error) {
+	m := map[string]T{}
+	if raw == nil {
+		return m, nil
 	}
-	path := statePath()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, err
 	}
-	return store.WriteThrough(path, raw)
+	if m == nil { // the file held JSON null
+		m = map[string]T{}
+	}
+	return m, nil
+}
+
+// updateMap edits the map as it is on disk now, under the file's lock.
+func updateMap[T any](path string, edit func(map[string]T) error) error {
+	return store.UpdateThrough(path, func(old []byte) ([]byte, error) {
+		m, err := parseMap[T](old)
+		if err != nil {
+			return nil, err
+		}
+		if err := edit(m); err != nil {
+			return nil, err
+		}
+		return json.MarshalIndent(m, "", "  ")
+	})
 }
