@@ -4,7 +4,9 @@ package runlog
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -98,6 +100,13 @@ func Seal(age time.Duration) (SealResult, error) {
 	if err := os.MkdirAll(SegDir(), 0o700); err != nil {
 		return res, err
 	}
+	// One seal at a time across processes: every offset in an index is only
+	// right while nobody else is appending to its segment (#2344).
+	lock, err := util.Lock(util.LockPath(SegDir()))
+	if err != nil {
+		return res, err
+	}
+	defer lock.Unlock()
 
 	months := make([]string, 0, len(byMonth))
 	for m := range byMonth {
@@ -105,110 +114,152 @@ func Seal(age time.Duration) (SealResult, error) {
 	}
 	sort.Strings(months)
 
+	// A run that cannot be sealed safely keeps its log and is named; the rest
+	// are still sealed.
+	var kept []error
 	for _, m := range months {
-		n, err := sealMonth(m, byMonth[m], &res)
+		n, err := sealMonth(m, byMonth[m], &res, &kept)
 		if err != nil {
-			return res, err
+			return res, errors.Join(append(kept, err)...)
 		}
 		if n > 0 {
 			res.Months++
 		}
 	}
-	return res, nil
+	return res, errors.Join(kept...)
 }
 
-func sealMonth(month string, runIDs []string, res *SealResult) (int, error) {
+func sealMonth(month string, runIDs []string, res *SealResult, kept *[]error) (int, error) {
 	existing, err := LoadIndex(month)
 	if err != nil {
 		return 0, err
 	}
-	already := map[string]bool{}
+	already := map[string]IndexEntry{}
 	for _, e := range existing {
-		already[e.RunID] = true
+		if _, ok := already[e.RunID]; !ok {
+			already[e.RunID] = e // the first entry is the one loadSealed reads
+		}
 	}
 
-	seg, err := os.OpenFile(segPath(month), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	seg, err := os.OpenFile(segPath(month), os.O_APPEND|os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return 0, err
 	}
 	defer seg.Close()
-	off, err := seg.Seek(0, io.SeekEnd)
-	if err != nil {
-		return 0, err
-	}
-
-	idx, err := os.OpenFile(idxPath(month), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	idx, err := openIndex(month)
 	if err != nil {
 		return 0, err
 	}
 	defer idx.Close()
+	enc, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedBestCompression), zstd.WithEncoderConcurrency(1))
+	if err != nil {
+		return 0, err
+	}
+	defer enc.Close()
 
 	sort.Strings(runIDs)
 	sealed := 0
 	for _, runID := range runIDs {
-		if already[runID] {
-			// Already sealed but the loose file survived a previous crash.
-			// Removing it is the completion of that earlier Seal, not a new one.
-			_ = os.Remove(Path(runID))
-			continue
+		entry, ok := already[runID]
+		if !ok {
+			raw, err := os.ReadFile(Path(runID))
+			if err != nil {
+				continue // vanished under us; nothing to seal
+			}
+			before := onDiskSize(Path(runID))
+			if entry, err = appendRun(enc, seg, idx, runID, raw); err != nil {
+				return sealed, err
+			}
+			res.Runs++
+			res.Events += entry.Events
+			res.BytesBefore += before
+			res.BytesAfter += entry.Len
+			sealed++
 		}
-		raw, err := os.ReadFile(Path(runID))
-		if err != nil {
-			continue // vanished under us; nothing to seal
+		// Also where a log that outlived a crashed seal is cleaned up.
+		if err := dropLoose(seg, entry); err != nil {
+			*kept = append(*kept, err)
 		}
-		before := onDiskSize(Path(runID))
-
-		var buf strings.Builder
-		enc, err := zstd.NewWriter(&stringWriter{&buf}, zstd.WithEncoderLevel(zstd.SpeedBestCompression))
-		if err != nil {
-			return sealed, err
-		}
-		if _, err := enc.Write(raw); err != nil {
-			enc.Close()
-			return sealed, err
-		}
-		if err := enc.Close(); err != nil {
-			return sealed, err
-		}
-		frame := []byte(buf.String())
-		if _, err := seg.Write(frame); err != nil {
-			return sealed, err
-		}
-		entry := IndexEntry{RunID: runID, Off: off, Len: int64(len(frame)), Events: countLines(raw)}
-		line, err := json.Marshal(entry)
-		if err != nil {
-			return sealed, err
-		}
-		if _, err := fmt.Fprintln(idx, string(line)); err != nil {
-			return sealed, err
-		}
-		off += int64(len(frame))
-
-		// Index and segment are durable before the loose file goes. The order
-		// matters: a crash between them leaves a duplicate to skip, while the
-		// reverse would lose the run outright.
-		if err := seg.Sync(); err != nil {
-			return sealed, err
-		}
-		if err := idx.Sync(); err != nil {
-			return sealed, err
-		}
-		_ = os.Remove(Path(runID))
-		_ = os.RemoveAll(EditsDir(runID))
-
-		res.Runs++
-		res.Events += entry.Events
-		res.BytesBefore += before
-		res.BytesAfter += int64(len(frame))
-		sealed++
 	}
 	return sealed, nil
 }
 
-// stringWriter adapts strings.Builder to io.Writer for the encoder.
-type stringWriter struct{ b *strings.Builder }
+// openIndex opens a month's index for appending, first ending a line a crash
+// cut short so the next entry is not glued to it.
+func openIndex(month string) (*os.File, error) {
+	raw, err := os.ReadFile(idxPath(month))
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	idx, err := os.OpenFile(idxPath(month), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > 0 && raw[len(raw)-1] != '\n' {
+		if _, err := idx.WriteString("\n"); err != nil {
+			idx.Close()
+			return nil, err
+		}
+	}
+	return idx, nil
+}
 
-func (w *stringWriter) Write(p []byte) (int, error) { return w.b.Write(p) }
+// appendRun writes one run's frame, then its index entry, each durable before
+// the next step: an entry must never name bytes a crash could still lose.
+func appendRun(enc *zstd.Encoder, seg, idx *os.File, runID string, raw []byte) (IndexEntry, error) {
+	frame := enc.EncodeAll(raw, nil)
+	off, err := seg.Seek(0, io.SeekEnd)
+	if err != nil {
+		return IndexEntry{}, err
+	}
+	if _, err := seg.Write(frame); err != nil {
+		return IndexEntry{}, err
+	}
+	if err := seg.Sync(); err != nil {
+		return IndexEntry{}, err
+	}
+	entry := IndexEntry{RunID: runID, Off: off, Len: int64(len(frame)), Events: countLines(raw)}
+	line, err := json.Marshal(entry)
+	if err != nil {
+		return IndexEntry{}, err
+	}
+	if _, err := fmt.Fprintln(idx, string(line)); err != nil {
+		return IndexEntry{}, err
+	}
+	return entry, idx.Sync()
+}
+
+// dropLoose removes a sealed run's loose files, once its frame reads back from
+// disk as exactly the log about to be deleted.
+func dropLoose(seg io.ReaderAt, e IndexEntry) error {
+	loose, err := os.ReadFile(Path(e.RunID))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	sealed, err := readFrame(seg, e)
+	if err != nil {
+		return fmt.Errorf("run %s: sealed copy is unreadable, kept its log: %w", e.RunID, err)
+	}
+	if !bytes.Equal(sealed, loose) {
+		return fmt.Errorf("run %s: sealed copy differs from its log, kept %s", e.RunID, Path(e.RunID))
+	}
+	_ = os.Remove(Path(e.RunID))
+	_ = os.RemoveAll(EditsDir(e.RunID))
+	return nil
+}
+
+// readFrame decodes the one frame an index entry points at.
+func readFrame(seg io.ReaderAt, e IndexEntry) ([]byte, error) {
+	dec, err := zstd.NewReader(io.NewSectionReader(seg, e.Off, e.Len))
+	if err != nil {
+		return nil, err
+	}
+	defer dec.Close()
+	return io.ReadAll(dec)
+}
 
 func countLines(raw []byte) int {
 	n := 0
@@ -295,13 +346,7 @@ func loadSealed(runID string) ([]Event, bool, error) {
 			return nil, false, err
 		}
 		defer f.Close()
-		sec := io.NewSectionReader(f, e.Off, e.Len)
-		dec, err := zstd.NewReader(sec)
-		if err != nil {
-			return nil, false, err
-		}
-		defer dec.Close()
-		raw, err := io.ReadAll(dec)
+		raw, err := readFrame(f, e)
 		if err != nil {
 			return nil, false, err
 		}
