@@ -120,3 +120,15 @@ func (t Table) Index() map[[3]string]Cell {
 	}
 	return m
 }
+
+// For keeps the cells of one answer: its kind, its model, and the checks that ran
+// on it. Gating these alone keeps a check that did not run from standing in for one that did.
+func (t Table) For(kind, head string, ran map[string]bool) Table {
+	out := Table{Delta: t.Delta}
+	for _, c := range t.Cells {
+		if _, ok := ran[c.Check]; ok && c.Kind == kind && c.Head == head {
+			out.Cells = append(out.Cells, c)
+		}
+	}
+	return out
+}

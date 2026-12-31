@@ -21,27 +21,43 @@ type Group struct {
 }
 
 // Groups is the gate's result. Linked counts pairs joined on evidence, Untestable
-// pairs joined for want of MinSharedWrongPair shared wrong answers.
+// pairs joined for want of MinSharedWrongPair shared wrong answers, none included.
 type Groups struct {
 	Groups     []Group `json:"groups"`
 	Linked     int     `json:"linked"`
 	Untestable int     `json:"untestable"`
 }
 
-// Gate tests each pair of checks per (kind, head) on the wrong answers both ran on:
-// a pair whose Clopper-Pearson bound on passing together, at t.Delta, exceeds
+// Gate tests each pair of t's checks per (kind, head) on the wrong answers both ran
+// on: a pair whose Clopper-Pearson bound on passing together, at t.Delta, exceeds
 // q̄_a q̄_b is linked. Linked checks form groups by union-find over the pairs.
 func Gate(answers []Answer, t Table) Groups {
 	type pairKey struct{ kind, head, a, b string }
 	type tally struct{ shared, both int }
+	idx := t.Index()
 	pairs := map[pairKey]*tally{}
+	// Two checks that never judged the same wrong answer still make a pair, with
+	// nothing shared. A skipped check counts for nothing, so it needs no link.
+	byHead := map[[2]string][]string{}
+	for _, c := range t.Cells {
+		if c.Skip {
+			continue
+		}
+		kh := [2]string{c.Kind, c.Head}
+		for _, other := range byHead[kh] {
+			pairs[pairKey{c.Kind, c.Head, min(other, c.Check), max(other, c.Check)}] = &tally{}
+		}
+		byHead[kh] = append(byHead[kh], c.Check)
+	}
 	for _, a := range answers {
 		if a.Correct {
 			continue
 		}
 		names := make([]string, 0, len(a.Verdicts))
 		for c := range a.Verdicts {
-			names = append(names, c)
+			if _, ok := idx[[3]string{a.Kind, c, a.Head}]; ok {
+				names = append(names, c)
+			}
 		}
 		sort.Strings(names)
 		for i, x := range names {
@@ -60,7 +76,6 @@ func Gate(answers []Answer, t Table) Groups {
 		}
 	}
 
-	idx := t.Index()
 	parent := map[[3]string][3]string{}
 	var find func(x [3]string) [3]string
 	find = func(x [3]string) [3]string {
@@ -83,7 +98,7 @@ func Gate(answers []Answer, t Table) Groups {
 			parent[find(a)] = find(b)
 			continue
 		}
-		// Cannot fail: shared > 0 and both <= shared.
+		// Cannot fail: shared >= MinSharedWrongPair and both <= shared.
 		upper, _ := stats.ClopperPearsonUpper(p.both, p.shared, t.Delta)
 		if upper > idx[a].QBar*idx[b].QBar {
 			g.Linked++
