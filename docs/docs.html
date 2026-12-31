@@ -1337,7 +1337,7 @@ hyctl models remove kimi-k3       <span class="c"># built-ins can be overridden,
     <!-- ══ CONCEPTS ══ -->
     <section class="doc" id="config">
       <h2>Configuration <span class="tagline">one file, written for you</span></h2>
-      <p class="sum"><span class="fx">~/.hydra/config.toml</span> is written by <span class="fx">hyctl init</span> and safe to edit by hand.</p>
+      <p class="sum"><span class="fx">~/.hydra/config.toml</span> is written by <span class="fx">hyctl init</span> and safe to edit by hand. A save keeps the keys Hydra does not know and writes through a symlink. <span class="fx">HYDRA_HOME</span> moves the whole <span class="fx">~/.hydra</span> directory, and is required where no home directory is set, as in some services.</p>
       <div class="sub"><div class="lbl">Example</div>
         <pre translate="no">cortex = "claude"
 skills = ["code-gen", "review", "benchmark"]

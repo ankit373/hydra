@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -82,5 +83,31 @@ func TestCLI_RlimitExec_DoesNotLoadStoredKeys(t *testing.T) {
 	rlimit.PersistentPreRun(rlimit, nil)
 	if keystore.Lookup("ANTHROPIC_API_KEY") != "" {
 		t.Error("rlimit-exec loaded the stored keys")
+	}
+}
+
+// With nowhere to keep its files a command stops before it does anything, and
+// asking for the version still works (#2360).
+func TestRoot_NoHomeStopsEveryCommand(t *testing.T) {
+	cwd := t.TempDir()
+	t.Chdir(cwd)
+	for _, name := range []string{"HYDRA_HOME", "HOME", "USERPROFILE"} {
+		t.Setenv(name, "")
+	}
+	for _, args := range [][]string{{"status"}, {"trace", "seal"}, {}} {
+		root := rootCmd()
+		root.SetArgs(args)
+		if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "HYDRA_HOME") {
+			t.Errorf("hyctl %v: err = %v, want one saying to set HYDRA_HOME", args, err)
+		}
+	}
+	root := rootCmd()
+	root.SetArgs([]string{"--version"})
+	root.SetOut(io.Discard)
+	if err := root.Execute(); err != nil {
+		t.Errorf("--version needs no home: %v", err)
+	}
+	if left, _ := os.ReadDir(cwd); len(left) > 0 {
+		t.Errorf("%s was created in the working directory", left[0].Name())
 	}
 }

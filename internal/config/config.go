@@ -240,8 +240,25 @@ func Dir() string {
 	if h := os.Getenv("HYDRA_HOME"); h != "" {
 		return filepath.Clean(h)
 	}
-	home, _ := os.UserHomeDir()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		// Nothing can be created under it, so a caller that did not ask
+		// CheckHome fails instead of leaving files in the working directory.
+		return filepath.Join(os.DevNull, ".hydra")
+	}
 	return filepath.Join(home, ".hydra")
+}
+
+// CheckHome reports why Dir has nowhere to point: neither $HYDRA_HOME nor a
+// home directory is set, as under some service managers.
+func CheckHome() error {
+	if os.Getenv("HYDRA_HOME") != "" {
+		return nil
+	}
+	if _, err := os.UserHomeDir(); err != nil {
+		return fmt.Errorf("no home directory for Hydra's files (%w); set HYDRA_HOME to a directory", err)
+	}
+	return nil
 }
 
 // ScriptHome returns the directory searched for an on-disk registry/ override.
@@ -294,6 +311,9 @@ var ErrNotFound = errors.New("no hydra config")
 // message: callers used to report an unparseable file as an absent one and send
 // the reader to a wizard that would overwrite it.
 func Load() (*Config, error) {
+	if err := CheckHome(); err != nil {
+		return nil, err
+	}
 	var cfg Config
 	if _, err := toml.DecodeFile(Path(), &cfg); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -304,14 +324,15 @@ func Load() (*Config, error) {
 	return &cfg, nil
 }
 
-// Save writes cfg to the config file atomically (temp file + rename).
+// Save writes cfg to the config file atomically (temp file + rename), through
+// a symlink when config.toml is one.
 //
-// What the struct does not declare is carried over rather than deleted.
-// config.toml is a file people hand-edit, and an older `hyctl init` wrote
-// `[[tiers]]` blocks this struct deliberately leaves undecoded, so encoding it
-// over the whole file silently dropped them. Nothing noticed while the wizard
-// was the only writer and always wrote a fresh file (#1103).
+// People hand-edit the file, so what the struct does not declare is carried
+// over, inside a known section too, rather than deleted (#1103, #2360).
 func Save(cfg *Config) error {
+	if err := CheckHome(); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(Dir(), 0o700); err != nil {
 		return err
 	}
@@ -319,7 +340,9 @@ func Save(cfg *Config) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(Dir(), ".config-*.toml")
+	path := followLinks(Path())
+	// Beside the real file: a rename cannot cross filesystems.
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".config-*.toml")
 	if err != nil {
 		return fmt.Errorf("config save: %w", err)
 	}
@@ -333,7 +356,7 @@ func Save(cfg *Config) error {
 		os.Remove(tmpName)
 		return err
 	}
-	if err := os.Rename(tmpName, Path()); err != nil {
+	if err := os.Rename(tmpName, path); err != nil {
 		// Windows refuses a rename onto a file another process has open, so two
 		// concurrent hyctl invocations reliably leave .config-*.toml litter in
 		// ~/.hydra. The rename failing is survivable; leaving debris behind on
@@ -344,8 +367,28 @@ func Save(cfg *Config) error {
 	return nil
 }
 
-// render encodes cfg, then puts back the sections of the file on disk that cfg
-// could not have held.
+// followLinks is the file a path ends at through symlinks. The last target may
+// not exist yet, which filepath.EvalSymlinks would refuse.
+func followLinks(path string) string {
+	for range 40 { // as deep as Linux follows
+		target, err := os.Readlink(path)
+		if err != nil {
+			return path
+		}
+		if !filepath.IsAbs(target) {
+			dir, err := filepath.EvalSymlinks(filepath.Dir(path))
+			if err != nil {
+				return path
+			}
+			target = filepath.Join(dir, target)
+		}
+		path = target
+	}
+	return path
+}
+
+// render encodes cfg, then puts back what the file on disk holds that cfg
+// could not have.
 func render(cfg *Config) ([]byte, error) {
 	var buf bytes.Buffer
 	if err := toml.NewEncoder(&buf).Encode(cfg); err != nil {
@@ -356,10 +399,10 @@ func render(cfg *Config) ([]byte, error) {
 		return nil, err
 	}
 	dropEmpty(doc, cfg)
-	for k, v := range carried(Path()) {
-		if _, ours := doc[k]; !ours {
-			doc[k] = v
-		}
+	// An absent or unreadable file carries nothing: Save also writes the first one.
+	var prior map[string]any
+	if _, err := toml.DecodeFile(Path(), &prior); err == nil {
+		carry(doc, prior, reflect.TypeFor[Config]())
 	}
 	var out bytes.Buffer
 	if err := toml.NewEncoder(&out).Encode(doc); err != nil {
@@ -383,36 +426,84 @@ func dropEmpty(doc map[string]any, cfg *Config) {
 	}
 }
 
-// carried returns the top-level sections of the file at path that Config does
-// not declare. Undecoded() is the question asked, so a key is preserved because
-// the struct could not read it, never because it is on a list.
-//
-// An unreadable or absent file carries nothing: Save is also how a first config
-// is written, and refusing there would make the wizard unable to run at all.
-func carried(path string) map[string]any {
-	var probe Config
-	md, err := toml.DecodeFile(path, &probe)
-	if err != nil {
-		return nil
-	}
-	roots := map[string]bool{}
-	for _, k := range md.Undecoded() {
-		if len(k) > 0 {
-			roots[k[0]] = true
+// carry copies into doc every key of prior that t does not declare, at any
+// depth. A key t does declare is cfg's to set or drop, so it is never restored.
+func carry(doc, prior map[string]any, t reflect.Type) {
+	for key, was := range prior {
+		name, ft := declared(t, key)
+		if ft == nil {
+			doc[key] = was
+			continue
+		}
+		switch ft.Kind() {
+		case reflect.Struct:
+			// Encoded away when empty, so it may have to come back for its extras.
+			sub, _ := doc[name].(map[string]any)
+			if sub == nil {
+				sub = map[string]any{}
+			}
+			if p, ok := was.(map[string]any); ok {
+				carry(sub, p, ft)
+			}
+			if len(sub) > 0 {
+				doc[name] = sub
+			}
+		case reflect.Map:
+			// An entry cfg no longer has was removed, extras and all.
+			now, _ := doc[name].(map[string]any)
+			p, _ := was.(map[string]any)
+			for k, sub := range now {
+				carryEntry(sub, p[k], ft.Elem())
+			}
+		case reflect.Slice:
+			carryList(doc[name], was, ft.Elem())
 		}
 	}
-	if len(roots) == 0 {
-		return nil
-	}
-	var raw map[string]any
-	if _, err := toml.DecodeFile(path, &raw); err != nil {
-		return nil
-	}
-	out := make(map[string]any, len(roots))
-	for k := range roots {
-		if v, ok := raw[k]; ok {
-			out[k] = v
+}
+
+// carryList carries extras between the tables of a list. Tables have no name,
+// so one is recognised by still having every value it had.
+func carryList(now, was any, t reflect.Type) {
+	nows, _ := now.([]map[string]any)
+	prior, _ := was.([]map[string]any)
+	used := make([]bool, len(nows))
+	for _, p := range prior {
+		for i, n := range nows {
+			if !used[i] && sameEntry(n, p, t) {
+				used[i] = true
+				carryEntry(n, p, t)
+				break
+			}
 		}
 	}
-	return out
+}
+
+func carryEntry(now, was any, t reflect.Type) {
+	n, okNow := now.(map[string]any)
+	p, okWas := was.(map[string]any)
+	if okNow && okWas && t.Kind() == reflect.Struct {
+		carry(n, p, t)
+	}
+}
+
+// sameEntry reports whether every declared, non-empty value of was is in now.
+func sameEntry(now, was map[string]any, t reflect.Type) bool {
+	for key, v := range was {
+		name, ft := declared(t, key)
+		if ft != nil && !reflect.ValueOf(v).IsZero() && !reflect.DeepEqual(now[name], v) {
+			return false
+		}
+	}
+	return true
+}
+
+// declared is the toml name and type of the field a key decodes into, or a nil
+// type. Case is ignored, as the decoder ignores it.
+func declared(t reflect.Type, key string) (string, reflect.Type) {
+	for f := range t.Fields() {
+		if name, _, _ := strings.Cut(f.Tag.Get("toml"), ","); strings.EqualFold(name, key) {
+			return name, f.Type
+		}
+	}
+	return "", nil
 }
