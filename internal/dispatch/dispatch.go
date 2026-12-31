@@ -768,233 +768,24 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 	// run log, the cost log and the ledger have to agree on it (#2353).
 	opts.RunID, opts.TaskID = runid.ResolveRun(opts.RunID), runid.ResolveTask(opts.TaskID)
 
-	// Rules first: a block refuses before anything is validated, probed or
-	// spent, and a route has to land before the tier hint is resolved below.
-	// Evaluated once, here or by the caller, never per fallback candidate.
-	dec := opts.Decision
-	if dec == nil {
-		computed := d.Decide(ctx, prompt, opts.Domain, nil, opts.Messages, opts.Head)
-		dec = &computed
-	}
-	if err := applyDecision(*dec, &opts); err != nil {
-		return nil, err
-	}
-
-	if err := ValidateTierHint(opts.TierHint); err != nil {
-		return nil, err
-	}
-	if opts.Recipe != nil {
-		if err := opts.Recipe.Validate(); err != nil {
-			return nil, err
-		}
-	}
 	// Written once per dispatch rather than per outcome. Breaker state is a
 	// cache of what was observed, so a lost update costs one retry, never work.
 	defer func() { _ = d.health.Flush() }()
 
-	// Resolve the hint to a capability number BEFORE the governor runs. A named
-	// tier ("expert") is otherwise opaque to quotaMode's Atoi, which left the
-	// whole token-preservation table inert for every non-numeric hint (#165).
-	// A hint that is invalid on its face, an unknown name or an out-of-range
-	// number, is rejected here, before routability ever enters the picture, so
-	// the error blames the actual cause (#451, #454).
-	hint, err := resolveTierHint(opts.TierHint)
+	p, err := d.plan(ctx, prompt, opts)
 	if err != nil {
 		return nil, err
 	}
-
-	// Apply quota preservation, may downgrade tier or abort.
-	tier, q, mode := d.quotaMode(hint)
-	// Under quota pressure an objective route goes back to the pinned default it
-	// replaced, so the governor downgrades it exactly as it did before E1.
-	if hint == "" && opts.Head == "" && opts.Objective != "" && mode >= budget.ModeWarning {
-		opts.Enum, hint = ServedDefaultEnum, EnumToTier(ServedDefaultEnum)
-		tier, q, mode = d.quotaMode(hint)
+	if opts = p.opts; opts.DryRun {
+		return p.preview(), nil
 	}
-	// From here Objective is the one that orders the candidates, or none.
-	if tier != "" || opts.Head != "" {
-		opts.Objective = ""
+	if p.cached.Found {
+		return d.serveCached(opts, p.cached), nil
 	}
-	if mode == budget.ModeEmergency {
-		tier = "10"
-		opts.LocalOnly = true
-	}
-	if line := governorLog(q, mode, hint, tier); line != "" {
-		log.Print(line)
-	}
-
-	// Inject handoff context into prompt if provided. --handoff names a file the
-	// user explicitly asked for, so a read/parse failure must fail the dispatch
-	// rather than silently running without the handoff context (#450).
-	// handoffText is what Inject prepended, kept so recordContextEcho can tell
-	// whether a head repeated it back. Taken as the difference rather than by
-	// re-reading the file, which would parse it a second time to reconstruct
-	// something this call already produced (#872).
-	var handoffText string
-	if opts.HandoffFile != "" {
-		injected, err := handoff.Inject(opts.HandoffFile, prompt)
-		if err != nil {
-			return nil, fmt.Errorf("--handoff %s: %w", opts.HandoffFile, err)
-		}
-		handoffText = strings.TrimSuffix(injected, prompt)
-		prompt = injected
-	}
-
-	// Before selection, the cache and any spend: a conversation no head can be
-	// asked is the caller's own payload, and walking the chain only pays every
-	// head to say the same thing while the breaker parks healthy ones.
-	if err := executor.CheckAskable(opts.Messages); err != nil {
-		return nil, err
-	}
-
-	// Classify once and reuse for both the policy engine below and every
-	// fallback candidate's ledger check, DetectPII/InjectionMarker are pure
-	// functions of prompt, so re-running them per candidate repeats the same
-	// answer at the same cost (#522).
-	class := opts.Classification
-	if class == nil {
-		c := policy.Classify(prompt)
-		class = &c
-	}
-	action, vault, namePass, err := d.applyPolicy(ctx, prompt, opts, class, tier)
-	if err != nil {
-		return nil, err
-	}
-
-	// After the policy, before any head: a denied prompt stays denied, and a
-	// served one costs nothing at all. The outcome is carried to the dry run
-	// as well, so a preview that would be answered from the cache says so
-	// instead of naming a head that would never run (#167). No tier reads as 0,
-	// which holds a stored answer to no bar.
-	wantTier, _ := strconv.Atoi(tier)
-	cached, consulted := d.fromCache(ctx, prompt, opts, class, wantTier)
-	if consulted && !opts.DryRun {
-		d.recordLookup(cached)
-	}
-	if cached.Found && !opts.DryRun {
-		return d.serveCached(opts, cached), nil
-	}
-
-	localOnly := action.LocalOnly || opts.LocalOnly
-
-	// Classify where every span of the outgoing payload came from, before head
-	// selection, so a secret payload prefers a local head rather than being
-	// refused at the gate further down. Failing to classify routes nothing:
-	// an unavailable gate is not a reason to send the payload anyway.
-	parts, rules, err := d.provenance(prompt, opts)
-	if err != nil {
-		return nil, fmt.Errorf("egress classification unavailable, refusing to route: %w", err)
-	}
-	strict := d.cfg.StrictEgress()
-	// With redaction on, what counts is what a hosted head would be sent.
-	leaving := parts
-	if vault != nil {
-		leaving = redactParts(parts, vault, rules)
-	}
-	secretOrigins := egress.Origins(leaving)
-	rerouted := false
-	if len(secretOrigins) > 0 && !localOnly {
-		localOnly, rerouted = true, true
-	}
-
-	domain := routingDomain(opts)
-	job := needOf(prompt, opts)
-	candidates, gates := d.gateHeads(tier, localOnly, domain)
-	candidates, gates = d.fit(candidates, gates, job)
-
-	// The reroute failed: the content is secret and nothing local can run it.
-	// Strict refuses; otherwise the payload leaves, and the user is told in
-	// those words rather than left to infer it from the head name.
-	if len(candidates) == 0 && rerouted {
-		if err := secretNeedsLocal(secretOrigins, strict); err != nil {
-			return nil, err
-		}
-		localOnly, rerouted = action.LocalOnly || opts.LocalOnly, false
-		candidates, gates = d.gateHeads(tier, localOnly, domain)
-		candidates, gates = d.fit(candidates, gates, job)
-	}
-	if rerouted && len(candidates) > 0 {
-		log.Printf("secret content (%s), routing to a local head only",
-			strings.Join(secretOrigins, ", "))
-	}
-
-	if opts.Head != "" {
-		// A pinned head is the whole candidate list, so there is nothing to
-		// fall back to and no way to answer from a model the user did not ask
-		// for. Pinned but unroutable is an error with a reason, not a
-		// substitution.
-		pinned, err := d.pinHead(opts.Head, localOnly)
-		if err != nil {
-			return nil, err
-		}
-		candidates, gates = []provider.Head{pinned}, nil
-	}
-	if len(candidates) == 0 {
-		// Report the effective localOnly (policy may have forced it), not just
-		// the caller's flag, or a PII-forced local-only run points the user at
-		// the wrong cause.
-		// Pointing at `hyctl probe` was actively misleading when the only
-		// matching heads were ones probe listed but no executor can drive:
-		// the user looks, sees the head, and learns nothing (#248). Name the
-		// blocked heads and why instead.
-		if unfit := unfitHeads(gates); unfit != "" {
-			return nil, fmt.Errorf("%w (localOnly=%v).\n%s", ErrNoneFit, localOnly, unfit)
-		}
-		if blocked := d.blockedHeads(localOnly); blocked != "" {
-			return nil, fmt.Errorf("%w: no routable heads for %s (localOnly=%v).\n%s",
-				ErrNoHeads, tierClause(tier), localOnly, blocked)
-		}
-		return nil, fmt.Errorf("%w: no available heads for %s (localOnly=%v); "+
-			"check `hyctl probe` and the tier names in your config",
-			ErrNoHeads, tierClause(tier), localOnly)
-	}
-
-	// With no tier pinned, the objective orders the candidates: the strongest
-	// measured head for quality, else the cheapest measured competent one. A
-	// pinned tier is an instruction and is left as resolved (#782).
-	var requirement float64
-	var scores map[string]rank.Score
-	// climb is every routable head outside a pinned tier, which only an
-	// escalation past a rejected answer may ask (#1836).
-	var climb []provider.Head
-	switch {
-	case opts.Head != "":
-		if opts.DryRun {
-			scores = d.explain(candidates, domain)
-		}
-	case tier != "":
-		climbing, _ := d.fit(d.selectHeads("", localOnly, domain), nil, job)
-		climb = outside(climbing, candidates)
-		scores = d.explain(slices.Concat(candidates, climb), domain)
-	case opts.Objective == rank.Quality:
-		candidates, scores = rank.Strongest(candidates, d.explain(candidates, domain), d.price)
-	default:
-		candidates, scores, requirement = d.constrain(candidates, domain, requirementFor(class))
-	}
-
-	// Reorders candidates so the head to try first is at index 0 and reports
-	// the probability it was chosen. At the default ExploreRate of 0 this is
-	// the identity and actProb is 1.
-	candidates, actProb := d.pick(candidates, opts)
-	// actProb belongs to this head, so the logs name it apart from whichever
-	// head the fallback chain ends on.
+	prompt = p.prompt
+	g, candidates, gates := p.guard, p.candidates, p.gates
+	// The logs name the first choice apart from whichever head the chain ends on.
 	first := candidates[0]
-
-	if opts.DryRun {
-		// Why this order, not just what it is: a reordering the user cannot
-		// see the evidence for is indistinguishable from an arbitrary one.
-		r := &Result{
-			Head: candidates[0], Fallbacks: candidates[1:],
-			Domain: domain, Scores: scores, Requirement: requirement, Objective: opts.Objective,
-			Gates: gates,
-		}
-		if cached.Found {
-			// Named, not served: a dry run runs nothing, including the cache,
-			// so nothing is counted and no answer is handed back.
-			r.Cache = &cached.Hit
-		}
-		return r, nil
-	}
 
 	// The run log records the shape of the run, which head was picked, when,
 	// and how it ended, none of which the cost/dispatch outcome rows capture.
@@ -1015,8 +806,8 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 	// A pinned head was the whole list, so nothing was ranked to explain.
 	if opts.Head == "" {
 		_ = rl.Append(runlog.Event{
-			Kind: runlog.KindRoute, TaskID: taskID, SpanID: taskSpan, Domain: domain,
-			Route: d.route(candidates, gates, scores, opts, requirement, actProb),
+			Kind: runlog.KindRoute, TaskID: taskID, SpanID: taskSpan, Domain: p.domain,
+			Route: d.route(candidates, gates, p.scores, opts, p.requirement, p.actProb),
 		})
 	}
 
@@ -1027,7 +818,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 	var last *Result
 	var lastReason string
 	// What each head is sent, rebuilt by Retry once per rejected answer.
-	sentPrompt, sentParts := prompt, parts
+	sentPrompt, sentParts := prompt, g.full.parts
 	// escalatedUSD is what the answers passed over cost; a further head is
 	// asked only within what they left of the ceiling.
 	var escalatedUSD float64
@@ -1036,8 +827,8 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 	// Escalation swaps its next head into place, so it reorders a copy. A failed
 	// head falls back only within chain; the climb past it is escalation's alone.
 	chain := len(candidates)
-	if opts.Escalate != nil || len(climb) > 0 {
-		candidates = slices.Concat(candidates, climb)
+	if opts.Escalate != nil || len(p.climb) > 0 {
+		candidates = slices.Concat(candidates, p.climb)
 	}
 	// Refusals the request itself caused, against heads actually sent, so a
 	// run that sent nothing can say it was the request and not the heads.
@@ -1049,7 +840,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 		// Past a rejected answer only a head measured in this class to beat it is
 		// asked, whatever the objective ordered; with none, the answers held stand.
 		if last != nil {
-			j, ok := rank.Escalation(candidates[i:], scores, last.Head, asked)
+			j, ok := rank.Escalation(candidates[i:], p.scores, last.Head, asked)
 			if !ok {
 				break
 			}
@@ -1077,9 +868,9 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 			Meta:   attemptMeta(i, of, last, lastReason, Harness(h, opts.Harness)),
 		})
 		// What this head is sent: placeholders when it is remote and redaction is on.
-		out := outgoing{prompt: sentPrompt, parts: sentParts, system: opts.System, msgs: opts.Messages, class: class}
-		if vault != nil && !h.LocalOnly {
-			out = redactOutgoing(out, vault, rules)
+		out := outgoing{prompt: sentPrompt, parts: sentParts, system: opts.System, msgs: opts.Messages, class: g.full.class}
+		if g.vault != nil && !h.LocalOnly {
+			out = redactOutgoing(out, g.vault, g.rules)
 		}
 		refuse := func(code GateCode, detail string) {
 			lastErr = fmt.Errorf("%s: head %s", detail, h.ID)
@@ -1108,7 +899,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 		}
 		// Worked out before the ledger is asked, so a head that will not be sent the
 		// request has one entry, a denial that says why, and never an allow (#2392).
-		refusal := egressRefusal(out, h, strict)
+		refusal := egressRefusal(out, h, d.cfg.StrictEgress())
 		leaks := refusal != ""
 		estInputTokens := len(out.prompt) / 4
 		estCost := CallCost(d.pricing, h, pricing.Usage{In: estInputTokens, Out: estInputTokens / 2})
@@ -1127,7 +918,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 		// CheckAndRecordDispatch's LoadPolicy is itself mtime-cached, so trying
 		// every candidate against the same prompt no longer re-reads and
 		// re-parses the identical policy file from disk once per candidate.
-		decision, refused, lerr := checkLedger("hydra-dispatch", opts.Resource, rl.RunID(), out, h, vault, namePass, refusal)
+		decision, refused, lerr := checkLedger(g.agent, g.resource, g.runID, out, h, g.vault, g.namePass, refusal)
 		if refused && leaks {
 			refuse(GateEgress, "egress denied: "+refusal)
 			continue
@@ -1181,14 +972,14 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 		case decision == ledger.Ask && !approved:
 			q := pending.Question{
 				TaskID: taskID, RunID: rl.RunID(),
-				Question: askText(h, opts.Resource, class),
+				Question: askText(h, opts.Resource, g.full.class),
 				Prompt:   prompt, Head: h.ID, Resource: opts.Resource,
 				Enum: opts.Enum, TierHint: opts.TierHint, System: opts.System,
-				LocalOnly: localOnly, MaxTokens: opts.MaxTokens, MaxCompletion: opts.MaxCompletion,
+				LocalOnly: g.LocalOnly, MaxTokens: opts.MaxTokens, MaxCompletion: opts.MaxCompletion,
 				Domain: opts.Domain, Temperature: opts.Temperature,
 				MaxCostUSD: opts.MaxCostUSD, MaxCostSource: opts.MaxCostSource,
 				NoCache: opts.NoCache, Objective: string(opts.Objective),
-				Redact: vault != nil, RedactNames: namePass != "",
+				Redact: g.vault != nil, RedactNames: g.namePass != "",
 			}
 			// A question that cannot be stored has not been asked, so this
 			// fails the dispatch rather than proceeding unapproved.
@@ -1296,21 +1087,21 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 		var unrestored []string
 		var miss string
 		if out.redacted {
-			before := vault.Restored()
-			unrestored, miss = restoreResponse(resp, vault)
-			recordRestored(h, rl.RunID(), vault.Restored()-before)
+			before := g.vault.Restored()
+			unrestored, miss = restoreResponse(resp, g.vault)
+			recordRestored(h, rl.RunID(), g.vault.Restored()-before)
 		}
 		r := &Result{Output: resp.Output, Head: h, Fallbacks: candidates[i+1:], Retries: i, Attempts: attempts, Gates: gates, Response: resp,
-			Domain: domain, Scores: scores, Objective: opts.Objective, SpanID: span,
+			Domain: p.domain, Scores: p.scores, Objective: opts.Objective, SpanID: span,
 			Harness: Harness(h, opts.Harness), CostUSD: responseCost(d.pricing, h, resp)}
 		if out.redacted {
-			r.Redacted, r.Unrestored, r.RedactionMiss = vault.Len(), unrestored, miss
+			r.Redacted, r.Unrestored, r.RedactionMiss = g.vault.Len(), unrestored, miss
 		}
-		r.OutputProvenance = rules.ClassifyPart(egress.Part{
+		r.OutputProvenance = g.rules.ClassifyPart(egress.Part{
 			Content: resp.Output, Source: egress.SourceHead, Origin: h.ID,
 		})
 		recordOutputFinding(r.OutputProvenance, h)
-		recordContextEcho(resp.Output, hiddenContextFor(opts, handoffText), h)
+		recordContextEcho(resp.Output, hiddenContextFor(opts, p.handoff), h)
 		inRef, outRef := d.capturePayloads(out.prompt, opts, resp)
 		d.captureRecall(span, prompt)
 		logAgentEvents(rl, taskID, span, resp.AgentEvents)
@@ -1328,7 +1119,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 			TTFTMs:           resp.TTFT.Milliseconds(),
 			Meta:             dispatchMeta(opts, resp),
 		})
-		_ = d.logDispatch(r, prompt, opts, firstPick{head: first, prob: actProb, step: i}, span)
+		_ = d.logDispatch(r, prompt, opts, firstPick{head: first, prob: p.actProb, step: i}, span)
 		d.recordBudget(r)
 		if miss != "" {
 			_ = rl.Append(runlog.Event{
@@ -1361,14 +1152,14 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 				// ledger and the egress gate like any other part.
 				if opts.Retry != nil {
 					sentPrompt = opts.Retry(prompt, r, reason)
-					sentParts = append(slices.Clip(parts), r.OutputProvenance, rules.ClassifyPart(egress.Part{
+					sentParts = append(slices.Clip(g.full.parts), r.OutputProvenance, g.rules.ClassifyPart(egress.Part{
 						Content: reason, Source: egress.SourceHead, Origin: h.ID,
 					}))
 				}
 				continue
 			}
 		}
-		d.remember(ctx, prompt, opts, class, r)
+		d.remember(ctx, prompt, opts, g.full.class, r)
 		if from, err := d.writeHandoff(r, prompt, opts); err == nil {
 			// last_handoff.json keeps only the newest. Appending the handoff
 			// here is what makes a *chain* of them reconstructable, which is
