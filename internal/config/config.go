@@ -62,6 +62,26 @@ func (o OpenRouter) Normalized() []string {
 	return out
 }
 
+// ACPAgent is one [[acp]] entry: an agent that speaks the Agent Client
+// Protocol over stdio, run as `command args...`. Which agents speak it, and
+// behind which flag, changes often, so the list is the user's (#1904).
+type ACPAgent struct {
+	ID       string   `toml:"id"`
+	Command  string   `toml:"command"`
+	Args     []string `toml:"args,omitempty"`
+	Provider string   `toml:"provider,omitempty"` // whose credential the agent may see; "" is none
+}
+
+// ACPAgents is the configured [[acp]] list, or nothing when the config is
+// missing or unreadable, the same reading OpenRouterModels gives.
+func ACPAgents() []ACPAgent {
+	cfg, err := Load()
+	if err != nil {
+		return nil
+	}
+	return cfg.ACP
+}
+
 // Config is the root Hydra configuration.
 type Config struct {
 	// A `[[tiers]]` block written by an older `hyctl init` is ignored rather
@@ -134,6 +154,7 @@ type Config struct {
 	CacheBudgetMB int `toml:"cache_budget_mb,omitempty"`
 
 	OpenRouter OpenRouter `toml:"openrouter,omitempty"`
+	ACP        []ACPAgent `toml:"acp,omitempty"`
 	Serve      Serve      `toml:"serve,omitempty"`
 	Idle       Idle       `toml:"idle,omitempty"`
 }

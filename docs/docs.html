@@ -751,6 +751,12 @@ cd desktop &amp;&amp; wails build                <span class="c"># → desktop/b
         <div class="intg"><div class="nm"><span class="glyph" aria-hidden="true">Cx</span>OpenAI Codex</div><div class="meta">cli · <span class="tier">complex</span></div><div class="desc">Strong code generation.</div></div>
       </div>
       <p>These three were found by <span class="fx">hyctl probe</span> and answered a request on a clean setup. <a href="https://github.com/ankit373/hydra/blob/main/CONTRIBUTING.md#ways-to-contribute">Others can be added</a>.</p>
+      <div class="sub" id="acp"><div class="lbl">Agents over ACP</div><p>An agent that speaks the <a href="https://agentclientprotocol.com">Agent Client Protocol</a> can be a model too, with no parser of its own. List it in <span class="fx">config.toml</span>; it is found when its command is on <span class="fx">$PATH</span> and shows in <span class="fx">hyctl probe</span> with source <span class="fx">acp</span>. Each request is one ACP session, and the answer is the agent's final text. <span class="fx">provider</span> names whose API key the agent may see; leave it out and it sees none. Until the ledger answers them, every permission request the agent sends is refused, so an agent that asks before running a command or writing a file will not do it.</p><pre translate="no"><span class="c"># ~/.hydra/config.toml</span>
+[[acp]]
+id = "gemini-acp"
+command = "gemini"
+args = ["--acp"]
+provider = "google"</pre><p>It is ranked with the other models, and <span class="fx">hyctl dispatch --swarm --swarm-mode race --swarm-heads gemini-acp "…"</span> sends a request to it alone. Agents that document an ACP mode include <a href="https://geminicli.com/docs/cli/acp-mode/">Gemini CLI</a> (<span class="fx">gemini --acp</span>), <a href="https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server">GitHub Copilot CLI</a> (<span class="fx">copilot --acp --stdio</span>), <a href="https://opencode.ai/docs/cli/acp/">OpenCode</a> (<span class="fx">opencode acp</span>), <a href="https://kiro.dev/docs/cli/acp/">Kiro CLI</a> (<span class="fx">kiro-cli acp</span>), and Codex and Claude through the <a href="https://github.com/agentclientprotocol/codex-acp">codex-acp</a> and <a href="https://github.com/zed-industries/claude-agent-acp">claude-agent-acp</a> adapters. The <a href="https://agentclientprotocol.com/get-started/agents">ACP agents list</a> has the rest.</p></div>
       <div class="callout">Hydra sends each request to a model measured capable at that task type, and moves to another model when that model fails, or when the answer fails its check (with a <code translate="no">--confidence</code> target, or the validator <code translate="no">hyctl edit</code> runs).</div>
     </section>
 
@@ -830,6 +836,7 @@ $ hyctl dispatch <span class="fl">--dry-run</span> <span class="fl">--enum</span
           <thead><tr><th>Channel</th><th>What it finds</th></tr></thead>
           <tbody>
             <tr><td class="k">PATH scan</td><td>CLI agents: Claude Code, Codex and Antigravity. <a href="https://github.com/ankit373/hydra/blob/main/CONTRIBUTING.md#ways-to-contribute">Others can be added</a>.</td></tr>
+            <tr><td class="k">ACP</td><td>Agents listed under <span class="fx">[[acp]]</span> in config.toml whose command is on PATH, source <span class="fx">acp</span>. See <a href="#acp">Agents over ACP</a>.</td></tr>
             <tr><td class="k">Port scan</td><td>Ollama (11434), LM Studio (1234), LiteLLM (4000), llama.cpp (8080), vLLM (8000). It asks each server and lists every installed model. Move one with <span class="fx">OLLAMA_HOST</span>, <span class="fx">HYDRA_LMSTUDIO_HOST</span>, <span class="fx">LITELLM_PROXY_URL</span> <span class="fx">LLAMA_ARG_HOST</span>/<span class="fx">LLAMA_ARG_PORT</span> or <span class="fx">HYDRA_VLLM_HOST</span>.</td></tr>
             <tr><td class="k">Env vars</td><td>14 API providers: Anthropic, OpenAI, Google, xAI, Groq, Together, Fireworks, Mistral, DeepSeek, Bedrock, Azure, Perplexity, Cohere, Replicate.</td></tr>
           </tbody>
@@ -1338,7 +1345,7 @@ skills = ["code-gen", "review", "benchmark"]
 action  = "local-only"</pre>
       </div>
       <div class="sub"><div class="lbl">Where each setting is explained</div>
-        <p>Routing level names: <a href="#tier-names">Routing levels</a>. Routing between individual OpenRouter models (<span class="fx">[openrouter]</span>): <a href="#providers">API providers</a>. The default objective and checks for <span class="fx">hyctl serve</span> (<span class="fx">[[serve.verifiers]]</span>): <a href="#serve-objective">hyctl serve</a>. Turning the secret-file floor off (<span class="fx">[egress]</span>): <a href="#egress">Egress gate</a>. The rule files under <span class="fx">registry/</span> are built into the binary, and a copy at <span class="fx">$HYDRA_HOME/registry/&lt;file&gt;</span> overrides one without a rebuild.</p>
+        <p>Routing level names: <a href="#tier-names">Routing levels</a>. Routing between individual OpenRouter models (<span class="fx">[openrouter]</span>): <a href="#providers">API providers</a>. Agents that speak ACP (<span class="fx">[[acp]]</span>): <a href="#acp">Agents over ACP</a>. The default objective and checks for <span class="fx">hyctl serve</span> (<span class="fx">[[serve.verifiers]]</span>): <a href="#serve-objective">hyctl serve</a>. Turning the secret-file floor off (<span class="fx">[egress]</span>): <a href="#egress">Egress gate</a>. The rule files under <span class="fx">registry/</span> are built into the binary, and a copy at <span class="fx">$HYDRA_HOME/registry/&lt;file&gt;</span> overrides one without a rebuild.</p>
       </div>
     </section>
 

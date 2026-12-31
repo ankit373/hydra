@@ -175,6 +175,9 @@ func Unroutable(h provider.Head) string {
 			return "the agy CLI is not on PATH, so nothing can drive this head"
 		}
 		return ""
+	case h.Source == "acp":
+		// Discovery admits an [[acp]] entry only once its command resolves.
+		return ""
 	case h.Source == "port" || h.Source == "env" || h.Endpoint != "":
 		if SupportsHTTP(h) {
 			return ""
@@ -209,6 +212,7 @@ func Supports(h provider.Head) bool { return Unroutable(h) == "" }
 
 // For selects the correct Executor for a given Head.
 //   - registry source (agy tiers): AgyExecutor → native (execs the `agy` binary)
+//   - acp source ([[acp]] in config.toml): ACPExecutor → one ACP session
 //   - env source / port source / explicit endpoint: HTTPExecutor → per-provider REST
 //   - everything else: CLIExecutor → subprocess
 //
@@ -224,6 +228,9 @@ func Supports(h provider.Head) bool { return Unroutable(h) == "" }
 func For(h provider.Head) Executor {
 	if h.Source == "registry" {
 		return &AgyExecutor{}
+	}
+	if h.Source == "acp" {
+		return &ACPExecutor{}
 	}
 	if h.Source == "port" || h.Source == "env" || h.Endpoint != "" {
 		return &HTTPExecutor{}
