@@ -111,11 +111,12 @@ func Append(path string, line []byte) error {
 	if lock, err := util.Lock(util.LockPath(path)); err == nil {
 		defer lock.Unlock()
 	}
-	return appendLine(path, line)
+	return AppendHeld(path, line)
 }
 
-// appendLine is one write call, which O_APPEND puts at the end in one piece.
-func appendLine(path string, line []byte) error {
+// AppendHeld is Append for a caller that already holds the lock covering path.
+// It is one write call, which O_APPEND puts at the end in one piece.
+func AppendHeld(path string, line []byte) error {
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return err

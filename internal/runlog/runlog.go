@@ -35,12 +35,10 @@
 //
 // # Concurrency
 //
-// Append does one os.OpenFile(O_APPEND) + one Fprintln, the same pattern every
-// other jsonl writer in this codebase uses without a mutex. POSIX makes an
-// O_APPEND write atomic, within and across processes, so concurrent writers
-// cannot tear each other's lines. Keep entries small, the guarantee is about
-// a single write() call, so bulk payloads (diffs, full model output) must be
-// referenced via Ref, never inlined.
+// Append is one store.AppendHeld under the lock beside Dir, so writers cannot
+// tear each other's lines and a seal cannot delete a log as it grows. Keep
+// entries small: bulk payloads (diffs, full model output) must be referenced
+// via Ref, never inlined.
 package runlog
 
 import (
@@ -51,7 +49,6 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -60,6 +57,8 @@ import (
 	"time"
 
 	"github.com/ankit373/hydra/internal/config"
+	"github.com/ankit373/hydra/internal/store"
+	"github.com/ankit373/hydra/internal/util"
 )
 
 // SchemaVersion is stamped on every event. It exists so the terminal cockpit
@@ -373,21 +372,25 @@ func (l *Logger) RunID() string { return l.runID }
 // Errors are returned but callers may reasonably ignore them: losing an
 // observability event must never fail the work being observed.
 func (l *Logger) Append(e Event) error {
+	if err := os.MkdirAll(filepath.Dir(l.path), 0o700); err != nil {
+		return err
+	}
+	// Without the lock the event is still written: a log line must not be lost
+	// to a lock.
+	if lock, err := util.Lock(util.LockPath(Dir())); err == nil {
+		defer lock.Unlock()
+	}
+	return l.appendHeld(e)
+}
+
+// appendHeld is Append for a caller that holds the lock beside Dir.
+func (l *Logger) appendHeld(e Event) error {
 	e.V = SchemaVersion
 	e.Seq = l.seq.Add(1)
 	if e.TS == "" {
 		e.TS = time.Now().UTC().Format(time.RFC3339Nano)
 	}
 	e.RunID = l.runID
-
-	if err := os.MkdirAll(filepath.Dir(l.path), 0o700); err != nil {
-		return err
-	}
-	f, err := os.OpenFile(l.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
 
 	// Elided rather than never set, so writers stay explicit about parentage
 	// and only the wire format is lean. ParentSpan puts it back.
@@ -408,9 +411,7 @@ func (l *Logger) Append(e Event) error {
 			return err
 		}
 	}
-	// One Fprintln = one write() = atomic under O_APPEND. Do not split this.
-	_, err = fmt.Fprintln(f, string(raw))
-	return err
+	return store.AppendHeld(l.path, raw)
 }
 
 // Load reads a run's events in append order: what is sealed, then what was

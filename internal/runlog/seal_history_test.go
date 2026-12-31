@@ -214,3 +214,28 @@ func TestJoinLogs(t *testing.T) {
 		}
 	}
 }
+
+// A line cut by a crash costs that line, not the next one too.
+func TestAppend_AfterACutLineIsReadable(t *testing.T) {
+	tempHome(t)
+	spanRun(t, "r", 1)
+	cutLastLine(t, Path("r"))
+	if err := New("r").Append(Event{Kind: KindDispatchFinished, TaskID: "after"}); err != nil {
+		t.Fatal(err)
+	}
+	events, err := Load("r")
+	if err != nil || len(events) != 1 || events[0].TaskID != "after" {
+		t.Errorf("events = %+v, err=%v, want only the one after the cut", events, err)
+	}
+}
+
+func cutLastLine(t *testing.T, path string) {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(path, info.Size()-10); err != nil {
+		t.Fatal(err)
+	}
+}

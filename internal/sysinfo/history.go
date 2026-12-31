@@ -4,13 +4,13 @@ package sysinfo
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"time"
 
 	"github.com/ankit373/hydra/internal/config"
+	"github.com/ankit373/hydra/internal/store"
 )
 
 const (
@@ -58,13 +58,7 @@ func recordSample(s *Specs) {
 		return
 	}
 
-	_ = os.MkdirAll(filepath.Dir(path), 0o700)
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	fmt.Fprintln(f, string(raw))
+	_ = store.Append(path, raw)
 }
 
 // loadRecentSamples reads the last historyDays worth of samples.
