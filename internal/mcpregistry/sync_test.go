@@ -7,9 +7,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func withFakeRegistry(t *testing.T, pages [][]ServerRecord) {
@@ -426,8 +429,8 @@ func TestSync_PartialNeverReplacesACompleteCache(t *testing.T) {
 		return http.StatusOK
 	})
 
-	if n, err := Sync(context.Background(), nil); err == nil || n != 0 {
-		t.Fatalf("Sync() = %d, %v; want 0 and an error", n, err)
+	if n, err := Sync(context.Background(), nil); err == nil || n != 1 {
+		t.Fatalf("Sync() = %d, %v; want 1 saved toward the next sync, and an error", n, err)
 	}
 	cache, err := loadCache()
 	if err != nil {
@@ -460,5 +463,122 @@ func TestSync_PartialReplacesAPartialCache(t *testing.T) {
 	}
 	if !cache.Partial || len(cache.Servers) != 2 || cache.Servers[0].Name != "a" {
 		t.Errorf("cache = partial %v %+v, want the 2 fresh servers", cache.Partial, cache.Servers)
+	}
+}
+
+// A walk longer than one run (the desktop app gives a sync 5 minutes, the
+// registry takes about 25) must finish across several runs (#2216).
+func TestSync_ContinuesFromThePageThatFailed(t *testing.T) {
+	withTempHydraHome(t)
+	noRetryWait(t)
+	down := true
+	queries := withScriptedRegistry(t, [][]ServerRecord{{{Name: "a"}}, {{Name: "b"}}, {{Name: "c"}}}, func(page, _ int) int {
+		if page == 1 && down {
+			return http.StatusBadGateway
+		}
+		return http.StatusOK
+	})
+	if _, err := Sync(context.Background(), nil); err == nil {
+		t.Fatal("expected the first run to stop at page 2")
+	}
+
+	down = false
+	*queries = nil
+	var pages []int
+	n, err := Sync(context.Background(), func(page, _ int) { pages = append(pages, page) })
+	if err != nil || n != 3 {
+		t.Fatalf("Sync() = %d, %v; want 3, nil", n, err)
+	}
+	if len(*queries) != 2 || !strings.Contains((*queries)[0], "cursor=c1") {
+		t.Errorf("second run asked %q, want to start at cursor c1", *queries)
+	}
+	if len(pages) != 2 || pages[0] != 2 || pages[1] != 3 {
+		t.Errorf("progress pages = %v, want [2 3]", pages)
+	}
+	cache, err := loadCache()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cache.Partial || len(cache.Servers) != 3 {
+		t.Errorf("cache = partial %v with %d servers, want complete with 3", cache.Partial, len(cache.Servers))
+	}
+	if _, err := os.Stat(resumePath()); !os.IsNotExist(err) {
+		t.Errorf("a finished walk left its resume file behind: %v", err)
+	}
+}
+
+// A refresh over a complete cache keeps that cache for audits while it is
+// part way, and still gets to the end.
+func TestSync_RefreshResumesWithoutTouchingTheCompleteCache(t *testing.T) {
+	withTempHydraHome(t)
+	noRetryWait(t)
+	if err := writeCache(&registryCache{Servers: []ServerRecord{{Name: "old1"}, {Name: "old2"}, {Name: "old3"}}}); err != nil {
+		t.Fatal(err)
+	}
+	down := true
+	withScriptedRegistry(t, [][]ServerRecord{{{Name: "a"}}, {{Name: "b"}}}, func(page, _ int) int {
+		if page == 1 && down {
+			return http.StatusBadGateway
+		}
+		return http.StatusOK
+	})
+	if _, err := Sync(context.Background(), nil); err == nil {
+		t.Fatal("expected the first run to stop")
+	}
+	if cache, _ := loadCache(); cache == nil || len(cache.Servers) != 3 || cache.Partial {
+		t.Fatalf("complete cache replaced mid-refresh: %+v", cache)
+	}
+
+	down = false
+	if n, err := Sync(context.Background(), nil); err != nil || n != 2 {
+		t.Fatalf("Sync() = %d, %v; want 2, nil", n, err)
+	}
+	cache, err := loadCache()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cache.Partial || len(cache.Servers) != 2 || cache.Servers[0].Name != "a" {
+		t.Errorf("cache = partial %v %+v, want the 2 fresh servers", cache.Partial, cache.Servers)
+	}
+}
+
+func TestSync_StartsOverWhenTheSavedCursorIsRefused(t *testing.T) {
+	withTempHydraHome(t)
+	noRetryWait(t)
+	stale := syncResume{StartedAt: time.Now().UTC(), Cursor: "c1", Pages: 1, Servers: []ServerRecord{{Name: "gone"}}}
+	if err := writeFileJSON(resumePath(), &stale); err != nil {
+		t.Fatal(err)
+	}
+	withScriptedRegistry(t, [][]ServerRecord{{{Name: "a"}}, {{Name: "b"}}}, func(page, attempt int) int {
+		if page == 1 && attempt == 1 {
+			return http.StatusBadRequest
+		}
+		return http.StatusOK
+	})
+	n, err := Sync(context.Background(), nil)
+	if err != nil || n != 2 {
+		t.Fatalf("Sync() = %d, %v; want 2, nil", n, err)
+	}
+	cache, err := loadCache()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cache.Servers) != 2 || cache.Servers[0].Name != "a" {
+		t.Errorf("cache = %+v, want a and b with nothing from the refused walk", cache.Servers)
+	}
+}
+
+func TestSync_IgnoresAWalkOlderThanAWeek(t *testing.T) {
+	withTempHydraHome(t)
+	old := syncResume{StartedAt: time.Now().Add(-resumeMaxAge - time.Hour), Cursor: "c1", Pages: 1, Servers: []ServerRecord{{Name: "old"}}}
+	if err := writeFileJSON(resumePath(), &old); err != nil {
+		t.Fatal(err)
+	}
+	queries := withScriptedRegistry(t, [][]ServerRecord{{{Name: "a"}}, {{Name: "b"}}}, func(int, int) int { return http.StatusOK })
+	if n, err := Sync(context.Background(), nil); err != nil || n != 2 {
+		t.Fatalf("Sync() = %d, %v; want 2, nil", n, err)
+	}
+	if strings.Contains((*queries)[0], "cursor=") {
+		t.Errorf("first query %q resumed a week-old walk", (*queries)[0])
 	}
 }
