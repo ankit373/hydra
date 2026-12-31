@@ -232,7 +232,7 @@ func TestExtractContent_MarkerHandling(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := strings.TrimSpace(extractContent(tc.in, tm)); got != tc.want {
+			if got, _ := extractContent(tc.in, tm); strings.TrimSpace(got) != tc.want {
 				t.Errorf("extractContent(%q) = %q, want %q", tc.in, got, tc.want)
 			}
 		})

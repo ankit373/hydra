@@ -293,27 +293,19 @@ func TestEdit_EmptyReplacementIsRefusedAndTheFileIsUntouched(t *testing.T) {
 	}
 }
 
-// A model that echoes a marker back inside its content would write it into the
-// file, and the next edit would then parse against it.
-//
-// The shape that reaches this guard is a repeated start marker with no
-// terminator: with both markers present the extractor stops at the first end
-// marker and swallows any repeated start, so the only way a marker survives
-// extraction is the unterminated branch.
-func TestEdit_MarkerLeakageIsRefused(t *testing.T) {
-	repo := editSandbox(t, "<<<HYDRA_FILE_START>>>\nline one\n<<<HYDRA_FILE_START>>>\nline two")
-	file := filepath.Join(repo, "a.go")
-	original := "original\n"
+// A reply cut off mid-answer used to be written as the whole file, so
+// everything after the cut was lost with status ok (#2341).
+func TestEdit_AnswerWithNoEndMarkerIsRefused(t *testing.T) {
+	repo := editSandbox(t, markerStart+"\nline1\nline2\nli")
+	file := filepath.Join(repo, "a.txt")
+	original := "line1\nline2\nline3\nline4\n"
 	if err := os.WriteFile(file, []byte(original), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	got := runEdit(t, Task{
-		Label: "leak", Enum: "MODERATE", File: file,
-		Prompt: "x", Validate: boolPtr(false),
-	})
-	if got.Status != "fail" || got.Error != "marker_leakage" {
-		t.Fatalf("result = %+v, want a marker_leakage failure", got)
+	got := runEdit(t, Task{Label: "cut", Enum: "MODERATE", File: file, Prompt: "x"})
+	if got.Status != "fail" || got.Error != editor.CutOff {
+		t.Errorf("result = %+v, want it refused as cut off", got)
 	}
 	if raw, _ := os.ReadFile(file); string(raw) != original {
 		t.Errorf("the file was modified: %q", raw)
@@ -822,45 +814,27 @@ func writePolicyYAML(t *testing.T, capPct int) {
 // strict supersets of them, and two partial tests of one function is how a
 // shape goes uncovered while looking covered.
 //
-// extractContent handles three shapes the model can produce: both markers, a
-// terminator with no opener (the model started writing straight away), and an
-// opener with no terminator (it ran out of budget mid-answer).
+// A model can answer with both markers, with a terminator only (it started
+// writing straight away), or with an opener only: it was cut off (#2341).
 func TestExtractContent_EveryMarkerShape(t *testing.T) {
 	tests := []struct {
-		name string
-		raw  string
-		want string
-	}{{
-		name: "both markers",
-		raw:  "preamble\n<<<HYDRA_FILE_START>>>\nline one\nline two\n<<<HYDRA_FILE_END>>>\ntrailing prose",
-		want: "line one\nline two",
-	}, {
-		// The model skipped the opener and wrote the file directly. Everything
-		// up to the terminator is the content.
-		name: "terminator only",
-		raw:  "line one\nline two\n<<<HYDRA_FILE_END>>>",
-		want: "line one\nline two",
-	}, {
-		// Truncated mid-answer. Everything after the opener is what there is.
-		name: "opener only",
-		raw:  "<<<HYDRA_FILE_START>>>\nline one\nline two",
-		want: "line one\nline two",
-	}, {
-		// Neither marker: the model answered in prose. Returning "" is what
-		// makes runEditTask refuse rather than write the prose to the file.
-		name: "no markers at all",
-		raw:  "Sure, here is what I would do...",
-		want: "",
-	}, {
-		name: "empty input",
-		raw:  "",
-		want: "",
-	}}
-
+		name  string
+		raw   string
+		want  string
+		whole bool
+	}{
+		{"both markers", "preamble\n" + marked("line one\nline two") + "\ntrailing prose", "line one\nline two", true},
+		{"terminator only", "line one\nline two\n" + markerEnd, "line one\nline two", true},
+		{"opener only", markerStart + "\nline one\nline two", "", false},
+		{"markers named in prose, then cut off",
+			"I write between " + markerStart + " and " + markerEnd + "\n" + markerStart + "\nline one", "", false},
+		{"no markers at all", "Sure, here is what I would do...", "", true},
+		{"empty input", "", "", true},
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := extractContent(tt.raw); got != tt.want {
-				t.Errorf("extractContent = %q, want %q", got, tt.want)
+			if got, whole := extractContent(tt.raw); got != tt.want || whole != tt.whole {
+				t.Errorf("extractContent = %q, whole %v, want %q, %v", got, whole, tt.want, tt.whole)
 			}
 		})
 	}

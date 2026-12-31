@@ -176,7 +176,7 @@ func TestExtractBetween_LineBeyondScannerLimit(t *testing.T) {
 	for _, n := range []int{1000, 65000, 70000, 1 << 20} {
 		long := strings.Repeat("x", n)
 		raw := markerStart + "\n" + long + "\n" + markerEnd + "\n"
-		got := extractBetween(raw)
+		got, _ := extractBetween(raw)
 		if got != long {
 			t.Errorf("line of %d chars: extracted %d chars, want %d", n, len(got), n)
 		}
