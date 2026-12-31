@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/ankit373/hydra/internal/egress"
 	"github.com/ankit373/hydra/internal/executor"
@@ -22,7 +23,9 @@ func (r *run) accept(ctx context.Context, t turn, a Attempted) (*Result, bool) {
 			Kind:  runlog.KindScore,
 			Score: &runlog.Score{Name: "redaction", Value: 0, Source: "redaction", Comment: a.miss},
 		})
-		if local, ok := r.d.rerunLocal(ctx, r.prompt, r.opts, a.miss); ok {
+		// Without the handoff, which the rerun's own Dispatch puts back.
+		asked := strings.TrimPrefix(r.prompt, r.handoff)
+		if local, ok := r.d.rerunLocal(ctx, asked, r.opts, a.miss); ok {
 			r.closeTask(res, "rerun", "rerun on local head "+local.Head.ID+": "+a.miss)
 			return local, true
 		}
