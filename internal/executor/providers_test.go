@@ -406,7 +406,7 @@ func TestGetReplicatePrediction_RefusesAForeignPollURL(t *testing.T) {
 	testutil.NewSandbox(t)
 
 	_, err := (&HTTPExecutor{}).getReplicatePrediction(
-		context.Background(), "h", "https://attacker.example/v1/predictions/abc")
+		context.Background(), provider.Head{ID: "h"}, "https://attacker.example/v1/predictions/abc")
 	if err == nil {
 		t.Fatal("a poll URL on another host was accepted")
 	}

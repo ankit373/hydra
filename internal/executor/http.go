@@ -30,11 +30,11 @@ type HTTPExecutor struct {
 	client *http.Client
 }
 
-func (e *HTTPExecutor) httpClient() *http.Client {
+func (e *HTTPExecutor) httpClient(h provider.Head) *http.Client {
 	if e.client != nil {
 		return e.client
 	}
-	return http.DefaultClient
+	return clientFor(h)
 }
 
 type openAIChatRequest struct {
@@ -211,7 +211,7 @@ func (e *HTTPExecutor) executeOpenAICompatible(ctx context.Context, req Request,
 	}
 
 	start := time.Now()
-	resp, err := e.httpClient().Do(httpReq)
+	resp, err := e.httpClient(req.Head).Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("http exec %s: %w", req.Head.ID, err)
 	}
@@ -269,7 +269,7 @@ func (e *HTTPExecutor) executeAnthropic(ctx context.Context, req Request) (*Resp
 	setAnthropicHeaders(httpReq)
 
 	start := time.Now()
-	resp, err := e.httpClient().Do(httpReq)
+	resp, err := e.httpClient(req.Head).Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("http exec %s: %w", req.Head.ID, err)
 	}
@@ -399,7 +399,7 @@ func (e *HTTPExecutor) executeGemini(ctx context.Context, req Request) (*Respons
 	setGeminiHeaders(httpReq)
 
 	start := time.Now()
-	resp, err := e.httpClient().Do(httpReq)
+	resp, err := e.httpClient(req.Head).Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("http exec %s: %w", req.Head.ID, err)
 	}
@@ -515,7 +515,7 @@ func (e *HTTPExecutor) executeCohere(ctx context.Context, req Request) (*Respons
 	setCohereHeaders(httpReq)
 
 	start := time.Now()
-	resp, err := e.httpClient().Do(httpReq)
+	resp, err := e.httpClient(req.Head).Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("http exec %s: %w", req.Head.ID, err)
 	}
@@ -624,7 +624,7 @@ func (e *HTTPExecutor) executeAzureOpenAI(ctx context.Context, req Request) (*Re
 	httpReq.Header.Set("api-key", apiKeyFor("azure"))
 
 	start := time.Now()
-	resp, err := e.httpClient().Do(httpReq)
+	resp, err := e.httpClient(req.Head).Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("http exec %s: %w", req.Head.ID, err)
 	}
@@ -670,7 +670,7 @@ func (e *HTTPExecutor) executeBedrock(ctx context.Context, req Request) (*Respon
 	}
 
 	start := time.Now()
-	resp, err := e.httpClient().Do(httpReq)
+	resp, err := e.httpClient(req.Head).Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("http exec %s: %w", req.Head.ID, err)
 	}
@@ -816,7 +816,7 @@ func (e *HTTPExecutor) executeReplicate(ctx context.Context, req Request) (*Resp
 	httpReq.Header.Set("Prefer", "wait=30")
 
 	start := time.Now()
-	resp, err := e.httpClient().Do(httpReq)
+	resp, err := e.httpClient(req.Head).Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("http exec %s: %w", req.Head.ID, err)
 	}
@@ -840,7 +840,7 @@ func (e *HTTPExecutor) executeReplicate(ctx context.Context, req Request) (*Resp
 			return nil, ctx.Err()
 		case <-time.After(2 * time.Second):
 		}
-		pred, err = e.getReplicatePrediction(ctx, req.Head.ID, pred.URLs.Get)
+		pred, err = e.getReplicatePrediction(ctx, req.Head, pred.URLs.Get)
 		if err != nil {
 			return nil, err
 		}
@@ -870,9 +870,9 @@ type replicatePrediction struct {
 	} `json:"urls"`
 }
 
-func (e *HTTPExecutor) getReplicatePrediction(ctx context.Context, headID, getURL string) (replicatePrediction, error) {
+func (e *HTTPExecutor) getReplicatePrediction(ctx context.Context, h provider.Head, getURL string) (replicatePrediction, error) {
 	if !strings.HasPrefix(getURL, "https://api.replicate.com/") {
-		return replicatePrediction{}, fmt.Errorf("http exec %s: unexpected Replicate poll URL %q", headID, getURL)
+		return replicatePrediction{}, fmt.Errorf("http exec %s: unexpected Replicate poll URL %q", h.ID, getURL)
 	}
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, getURL, nil)
 	if err != nil {
@@ -880,18 +880,18 @@ func (e *HTTPExecutor) getReplicatePrediction(ctx context.Context, headID, getUR
 	}
 	httpReq.Header.Set("Authorization", "Bearer "+apiKeyFor("replicate"))
 
-	resp, err := e.httpClient().Do(httpReq)
+	resp, err := e.httpClient(h).Do(httpReq)
 	if err != nil {
-		return replicatePrediction{}, fmt.Errorf("http exec %s: %w", headID, err)
+		return replicatePrediction{}, fmt.Errorf("http exec %s: %w", h.ID, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		return replicatePrediction{}, httpStatusError(headID, resp)
+		return replicatePrediction{}, httpStatusError(h.ID, resp)
 	}
 
 	var pred replicatePrediction
 	if err := json.NewDecoder(io.LimitReader(resp.Body, int64(util.DefaultMaxBytes)+1)).Decode(&pred); err != nil {
-		return replicatePrediction{}, fmt.Errorf("http exec %s: decode: %w", headID, err)
+		return replicatePrediction{}, fmt.Errorf("http exec %s: decode: %w", h.ID, err)
 	}
 	return pred, nil
 }

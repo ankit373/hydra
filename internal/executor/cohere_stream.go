@@ -63,7 +63,7 @@ func (e *HTTPExecutor) streamCohere(ctx context.Context, req Request, onDelta On
 	var finish string
 	var tools toolCallStream
 
-	sink, start, err := e.sseStream(ctx, req.Head.ID, httpReq, onDelta, func(payload string, sink *deltaSink) error {
+	sink, start, err := e.sseStream(ctx, req.Head, httpReq, onDelta, func(payload string, sink *deltaSink) error {
 		var ev cohereEvent
 		if err := json.Unmarshal([]byte(payload), &ev); err != nil {
 			return fmt.Errorf("decode event: %w", err)

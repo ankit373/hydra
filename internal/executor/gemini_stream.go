@@ -71,7 +71,7 @@ func (e *HTTPExecutor) streamGemini(ctx context.Context, req Request, onDelta On
 	var finish string
 	var tools toolCallStream
 
-	sink, start, err := e.sseStream(ctx, req.Head.ID, httpReq, onDelta, func(payload string, sink *deltaSink) error {
+	sink, start, err := e.sseStream(ctx, req.Head, httpReq, onDelta, func(payload string, sink *deltaSink) error {
 		var chunk geminiChunk
 		if err := json.Unmarshal([]byte(payload), &chunk); err != nil {
 			return fmt.Errorf("decode chunk: %w", err)

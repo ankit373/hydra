@@ -157,6 +157,19 @@ type Config struct {
 	ACP        []ACPAgent `toml:"acp,omitempty"`
 	Serve      Serve      `toml:"serve,omitempty"`
 	Idle       Idle       `toml:"idle,omitempty"`
+	Timeouts   Timeouts   `toml:"timeouts,omitempty"`
+}
+
+// Timeouts bounds how long a model reached over HTTP may stay silent. 0 takes the
+// built-in default and a negative value lifts the limit.
+type Timeouts struct {
+	// ConnectSeconds covers reaching the server; the default is 10.
+	ConnectSeconds int `toml:"connect_seconds,omitempty"`
+	// FirstTokenSeconds covers the wait for the answer to start, or for all of one
+	// that is not streamed. The default is 600, and 1800 for a local model.
+	FirstTokenSeconds int `toml:"first_token_seconds,omitempty"`
+	// StreamSilenceSeconds covers a gap inside a stream; the default is 300.
+	StreamSilenceSeconds int `toml:"stream_silence_seconds,omitempty"`
 }
 
 // Idle configures compaction while a conversation is idle. Off by default; it
