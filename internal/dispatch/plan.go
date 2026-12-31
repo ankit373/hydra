@@ -230,6 +230,15 @@ func (d *Dispatcher) order(p *plan) {
 	p.candidates, p.actProb = d.pick(p.candidates, p.opts)
 }
 
+// outside is every head in all that is not in in, in all's order.
+func outside(all, in []provider.Head) []provider.Head {
+	seen := make(map[string]bool, len(in))
+	for _, h := range in {
+		seen[h.ID] = true
+	}
+	return slices.DeleteFunc(all, func(h provider.Head) bool { return seen[h.ID] })
+}
+
 // preview is the answer to a dry run: what would be asked, and why in this
 // order. A reordering the user cannot see the evidence for is
 // indistinguishable from an arbitrary one.
