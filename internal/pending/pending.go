@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/ankit373/hydra/internal/config"
+	"github.com/ankit373/hydra/internal/store"
 )
 
 // MaxPending bounds the queue. Abandoned questions are never auto-discarded,
@@ -101,9 +102,6 @@ func Save(q Question) error {
 	if q.AskedAt.IsZero() {
 		q.AskedAt = time.Now().UTC()
 	}
-	if err := os.MkdirAll(Dir(), 0o700); err != nil {
-		return err
-	}
 	// Counted before writing, and only for a task not already parked, so
 	// re-parking an existing task cannot be refused by its own entry.
 	if _, statErr := os.Stat(path); os.IsNotExist(statErr) {
@@ -120,23 +118,7 @@ func Save(q Question) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(Dir(), "."+q.TaskID+".*.tmp")
-	if err != nil {
-		return err
-	}
-	name := tmp.Name()
-	defer func() { _ = os.Remove(name) }() // no-op once renamed
-	if _, err := tmp.Write(raw); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Chmod(name, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(name, path)
+	return store.Write(path, raw)
 }
 
 // Load reads one parked task.
