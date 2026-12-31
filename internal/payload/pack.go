@@ -5,12 +5,14 @@ package payload
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/ankit373/hydra/internal/store"
 )
 
 // packNumbers lists the store's pack files, oldest first. Pack numbers ascend
@@ -151,33 +153,17 @@ func (s *Store) evictLocked() error {
 }
 
 // rewriteIndexLocked replaces the append-only index with what survived
-// eviction. Temp-then-rename, so an interrupted rewrite leaves the old index
-// rather than a truncated one.
+// eviction.
 func (s *Store) rewriteIndexLocked() error {
-	tmp, err := os.CreateTemp(s.dir, "blobs-*.idx.tmp")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	for _, e := range s.index {
-		line, err := json.Marshal(e)
-		if err != nil {
-			tmp.Close()
-			return err
+	return store.WriteFrom(indexPath(s.dir), func(w io.Writer) error {
+		enc := json.NewEncoder(w)
+		for _, e := range s.index {
+			if err := enc.Encode(e); err != nil {
+				return err
+			}
 		}
-		if _, err := fmt.Fprintln(tmp, string(line)); err != nil {
-			tmp.Close()
-			return err
-		}
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), filepath.Join(s.dir, "blobs.idx"))
+		return nil
+	})
 }
 
 // reopenIndexLocked refreshes the in-memory index and pins from disk. Called while
