@@ -82,14 +82,13 @@ func DefaultScoreHistoryPath() string {
 // Unparseable lines are skipped, a corrupt trend log must never fail
 // `hyctl security` itself.
 func loadScoreHistory(path string) []scoreEntry {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil
-	}
-	defer f.Close()
+	raw, _ := os.ReadFile(path)
+	return parseScoreHistory(raw)
+}
 
+func parseScoreHistory(raw []byte) []scoreEntry {
 	var out []scoreEntry
-	sc := bufio.NewScanner(f)
+	sc := bufio.NewScanner(bytes.NewReader(raw))
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if line == "" {
@@ -113,22 +112,24 @@ func recordScore(path string, cov Coverage, now time.Time) error {
 			gaps = append(gaps, c.ID)
 		}
 	}
-	rows := append(loadScoreHistory(path), scoreEntry{
-		TS:             now.UTC().Format(time.RFC3339),
-		PercentCovered: cov.PercentCovered,
-		Applicable:     cov.Applicable,
-		Covered:        cov.Covered,
-		Gaps:           gaps,
-		Edition:        LLMEdition,
-	})
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	for _, r := range foldRepeats(rows) {
-		if err := enc.Encode(r); err != nil {
-			return err
+	return store.Update(path, func(old []byte) ([]byte, error) {
+		rows := append(parseScoreHistory(old), scoreEntry{
+			TS:             now.UTC().Format(time.RFC3339),
+			PercentCovered: cov.PercentCovered,
+			Applicable:     cov.Applicable,
+			Covered:        cov.Covered,
+			Gaps:           gaps,
+			Edition:        LLMEdition,
+		})
+		var buf bytes.Buffer
+		enc := json.NewEncoder(&buf)
+		for _, r := range foldRepeats(rows) {
+			if err := enc.Encode(r); err != nil {
+				return nil, err
+			}
 		}
-	}
-	return store.Write(path, buf.Bytes())
+		return buf.Bytes(), nil
+	})
 }
 
 // foldRepeats keeps the first and last row of each run that differs only in time.
