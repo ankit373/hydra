@@ -1,0 +1,227 @@
+// SPDX-License-Identifier: MIT
+
+package dispatch
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"strings"
+	"time"
+
+	"github.com/ankit373/hydra/internal/egress"
+	"github.com/ankit373/hydra/internal/executor"
+	"github.com/ankit373/hydra/internal/health"
+	"github.com/ankit373/hydra/internal/ledger"
+	"github.com/ankit373/hydra/internal/policy"
+	"github.com/ankit373/hydra/internal/provider"
+	"github.com/ankit373/hydra/internal/runid"
+)
+
+// Guard is what Dispatch decides before it sends one request anywhere, for a
+// caller that runs the heads itself: the policy, redaction, the ledger, the
+// egress gate and the breaker, through the same functions Dispatch calls.
+type Guard struct {
+	// LocalOnly is what the caller asked for, or the policy or a secret forced.
+	LocalOnly bool
+
+	d        *Dispatcher
+	agent    string
+	runID    string
+	resource string
+	full     outgoing
+	hosted   outgoing // what a remote head is sent; full unless redaction is on
+	vault    *policy.Vault
+	namePass string
+	rules    *egress.Rules
+	secret   []string // origins only a local head may see
+	forced   bool     // LocalOnly is the secret's doing alone
+}
+
+// Guard decides once for the request. A nil Dispatcher has no policy, config or
+// breaker of its own, and still runs the ledger and a strict egress gate.
+func (d *Dispatcher) Guard(ctx context.Context, agent, prompt string, opts Options) (*Guard, error) {
+	if d == nil {
+		d = &Dispatcher{policy: policy.New(nil)}
+	}
+	class := opts.Classification
+	if class == nil {
+		c := policy.Classify(prompt)
+		class = &c
+	}
+	action, vault, namePass, err := d.applyPolicy(ctx, prompt, opts, class, opts.TierHint)
+	if err != nil {
+		return nil, err
+	}
+	parts, rules, err := d.provenance(prompt, opts)
+	if err != nil {
+		return nil, fmt.Errorf("egress classification unavailable, refusing to route: %w", err)
+	}
+	g := &Guard{
+		LocalOnly: action.LocalOnly || opts.LocalOnly,
+		d:         d, agent: agent, runID: runid.ResolveRun(opts.RunID), resource: opts.Resource,
+		full:  outgoing{prompt: prompt, system: opts.System, parts: parts, class: class},
+		vault: vault, namePass: namePass, rules: rules,
+	}
+	g.hosted = g.full
+	if vault != nil {
+		g.hosted = redactOutgoing(g.full, vault, rules)
+	}
+	if g.secret = egress.Origins(g.hosted.parts); len(g.secret) > 0 && !g.LocalOnly {
+		g.LocalOnly, g.forced = true, true
+	}
+	return g, nil
+}
+
+// NoLocalHead is called when nothing local can run a request a secret keeps on
+// this machine. It refuses under strict egress, else lifts the limit and says so.
+func (g *Guard) NoLocalHead() error {
+	if !g.forced {
+		return nil
+	}
+	if err := secretNeedsLocal(g.secret, g.d.cfg.StrictEgress()); err != nil {
+		return err
+	}
+	g.LocalOnly, g.forced = false, false
+	return nil
+}
+
+// Parked is why the breaker is holding h back, "" when it is not.
+func (g *Guard) Parked(h provider.Head) string {
+	why, _ := g.d.health.Blocked(h.ID, time.Now())
+	return why
+}
+
+// Sent is what one head was cleared to receive.
+type Sent struct {
+	Prompt, System string
+	redacted       bool
+}
+
+// Clear asks the ledger and the egress gate whether h may have the request, and
+// returns the form it may have. A nil Guard clears nothing.
+func (g *Guard) Clear(h provider.Head) (Sent, error) {
+	if g == nil {
+		return Sent{}, fmt.Errorf("no policy decision was made for this request: head %s", h.ID)
+	}
+	out := g.full
+	if !h.LocalOnly {
+		out = g.hosted
+	}
+	decision, err := checkLedger(g.agent, g.resource, g.runID, out, h, g.vault, g.namePass)
+	switch {
+	case err != nil:
+		return Sent{}, fmt.Errorf("ledger policy check failed: %w: head %s", err, h.ID)
+	case decision == ledger.Ask:
+		// Not a denial: nobody can be asked while several heads run at once.
+		return Sent{}, fmt.Errorf("waiting on a human decision, so skipped in fan-out: head %s", h.ID)
+	case decision != ledger.Allow:
+		return Sent{}, fmt.Errorf("denied by ledger policy: head %s", h.ID)
+	}
+	if why := checkEgress(g.agent, g.resource, out, h, g.d.cfg.StrictEgress()); why != "" {
+		return Sent{}, fmt.Errorf("egress denied: %s: head %s", why, h.ID)
+	}
+	return Sent{Prompt: out.prompt, System: out.system, redacted: out.redacted}, nil
+}
+
+// Answered closes h's breaker and puts redacted values back into its answer.
+func (g *Guard) Answered(h provider.Head, sent Sent, resp *executor.Response) {
+	g.d.health.Pass(h.ID)
+	if sent.redacted {
+		before := g.vault.Restored()
+		restoreResponse(resp, g.vault)
+		recordRestored(h, g.runID, g.vault.Restored()-before)
+	}
+	recordOutputFinding(g.rules.ClassifyPart(egress.Part{
+		Content: resp.Output, Source: egress.SourceHead, Origin: h.ID,
+	}), h)
+}
+
+// Failed counts a failure towards h's breaker. ctx is the caller's own, so a head
+// stopped because another one won the race is not blamed for it.
+func (g *Guard) Failed(ctx context.Context, h provider.Head, err error) {
+	if ctx.Err() == nil && !errors.Is(err, executor.ErrUnaskable) {
+		g.d.recordFailure(h, err)
+	}
+}
+
+// Close writes the breaker's state, once per request.
+func (g *Guard) Close() { _ = g.d.health.Flush() }
+
+// applyPolicy evaluates the policy rules, and fills a vault when they or the
+// caller ask for redaction. One vault serves the request, so every head that
+// answers it sees the same placeholders.
+func (d *Dispatcher) applyPolicy(ctx context.Context, prompt string, opts Options, class *policy.Classification, tier string) (policy.Action, *policy.Vault, string, error) {
+	action := d.policy.Evaluate(policy.Request{Prompt: prompt, TierHint: tier, PII: &class.PII})
+	if action.Deny {
+		return action, nil, "", fmt.Errorf("dispatch denied by policy: %s", action.Reason)
+	}
+	if !opts.Redact && !action.Redact {
+		return action, nil, "", nil
+	}
+	vault := cmp.Or(opts.Vault, policy.NewVault())
+	if opts.DryRun || (!opts.RedactNames && !action.Names) {
+		return action, vault, "", nil
+	}
+	texts := []string{prompt, opts.System}
+	for _, m := range opts.Messages {
+		texts = append(texts, m.Content)
+		for _, c := range m.ToolCalls {
+			texts = append(texts, c.Function.Arguments)
+		}
+	}
+	namePass, err := d.namePass(ctx, texts, vault)
+	return action, vault, namePass, err
+}
+
+// secretNeedsLocal refuses a secret no local head can take, or, with
+// egress.strict off, warns that it is about to leave this machine.
+func secretNeedsLocal(origins []string, strict bool) error {
+	names := strings.Join(origins, ", ")
+	if strict {
+		return fmt.Errorf(
+			"%w: content classified secret (%s) and no local head is routable. "+
+				"Start one (`ollama serve`), or set egress.strict = false in config.toml to allow it out",
+			ErrNoHeads, names)
+	}
+	log.Printf("warning: egress.strict is off: secret content (%s) is going to a head that leaves this machine", names)
+	return nil
+}
+
+// checkLedger asks the ledger policy whether h may have out, and records it.
+func checkLedger(agent, resource, runID string, out outgoing, h provider.Head, v *policy.Vault, namePass string) (ledger.Decision, error) {
+	return ledger.CheckAndRecordDispatch(ledger.Dispatch{
+		Agent: agent, HeadID: h.ID, Resource: resource,
+		Content: out.prompt, Class: out.class,
+		Provenance: provenanceRecord(out, h, runID, v, namePass),
+	})
+}
+
+// checkEgress is the last gate before h is handed out: why it may not have it, or
+// "". Independent of the ledger, which answers who may act, not where content may
+// go. The local reroute should make a refusal here unreachable; it is recorded.
+func checkEgress(agent, resource string, out outgoing, h provider.Head, strict bool) string {
+	sink := egress.Sink{Kind: egress.SinkRemote, Head: h.ID}
+	if h.LocalOnly {
+		sink.Kind = egress.SinkLocal
+	}
+	v := egress.Guard(out.parts, sink, strict)
+	if v.Decision == egress.Allow {
+		return ""
+	}
+	_ = ledger.Record(ledger.DefaultPath(), ledger.Event{
+		Agent: agent, Tool: h.ID, Resource: resource,
+		Action: ledger.Exec, Decision: ledger.Deny, Reason: v.Reason,
+	})
+	return v.Reason
+}
+
+// recordFailure parks a head so the rest of this run, and the next one, skip it.
+// A missing binary or an unknown model opens the breaker at once; anything that
+// might not recur gets a second chance; a rate limit waits as long as it said.
+func (d *Dispatcher) recordFailure(h provider.Head, err error) {
+	stated, _ := health.StatedWait(err)
+	d.health.FailFor(h.ID, truncate(err.Error(), 120), health.Classify(err), time.Now(), stated)
+}

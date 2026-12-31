@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ankit373/hydra/internal/dispatch"
 	"github.com/ankit373/hydra/internal/executor"
 	"github.com/ankit373/hydra/internal/ledger"
 	"github.com/ankit373/hydra/internal/provider"
@@ -42,6 +43,15 @@ func writeLedgerPolicy(t *testing.T, p ledger.Policy) {
 	}
 }
 
+func guardFor(t *testing.T, prompt string) *dispatch.Guard {
+	t.Helper()
+	g, err := (*dispatch.Dispatcher)(nil).Guard(context.Background(), "hydra-swarm", prompt, dispatch.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
 // A ledger deny rule must stop executeHead before it ever calls the executor,
 // gating, not just logging after the fact.
 func TestExecuteHead_LedgerDenyBlocksExecution(t *testing.T) {
@@ -50,7 +60,7 @@ func TestExecuteHead_LedgerDenyBlocksExecution(t *testing.T) {
 	calls := 0
 	withStubExecutor(t, countingExecutor{&calls})
 
-	a := executeHead(context.Background(), registryHead("denied", "Denied", 90), "p", Options{}, nil)
+	a := executeHead(context.Background(), registryHead("denied", "Denied", 90), Options{guard: guardFor(t, "p")}, nil)
 	if a.Status != StatusFailed {
 		t.Errorf("Status = %q, want %q for a denied head", a.Status, StatusFailed)
 	}
@@ -65,7 +75,7 @@ func TestExecuteHead_DefaultLedgerPolicyAllowsExecution(t *testing.T) {
 	calls := 0
 	withStubExecutor(t, countingExecutor{&calls})
 
-	a := executeHead(context.Background(), registryHead("h1", "H1", 90), "p", Options{}, nil)
+	a := executeHead(context.Background(), registryHead("h1", "H1", 90), Options{guard: guardFor(t, "p")}, nil)
 	if a.Status != StatusOK {
 		t.Errorf("Status = %q, want %q", a.Status, StatusOK)
 	}
@@ -132,7 +142,7 @@ func TestRunAll_BoundsHangingHead(t *testing.T) {
 
 	done := make(chan []Attempt, 1)
 	go func() {
-		done <- runAll(context.Background(), heads, "p", Options{PerHeadTimeout: 50 * time.Millisecond}, nil)
+		done <- runAll(context.Background(), heads, Options{PerHeadTimeout: 50 * time.Millisecond, guard: guardFor(t, "p")}, nil)
 	}()
 
 	select {
@@ -157,7 +167,7 @@ func TestRunRace_BoundsHangingHeads(t *testing.T) {
 
 	done := make(chan []Attempt, 1)
 	go func() {
-		done <- runRace(context.Background(), heads, "p", Options{PerHeadTimeout: 50 * time.Millisecond}, nil)
+		done <- runRace(context.Background(), heads, Options{PerHeadTimeout: 50 * time.Millisecond, guard: guardFor(t, "p")}, nil)
 	}()
 
 	select {

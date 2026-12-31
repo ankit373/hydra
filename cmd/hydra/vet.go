@@ -93,6 +93,7 @@ func (r vetRouter) reviewEnsemble(ctx context.Context, prompt, domain, file stri
 		MaxEstCostUSD: r.maxCost,
 		Confidence:    bar.Target,
 		Domain:        domain,
+		Resource:      file,
 		PromptCache:   policy.ForPrompt(config.ScriptHome(), prompt).PromptCache,
 	})
 	if err != nil {

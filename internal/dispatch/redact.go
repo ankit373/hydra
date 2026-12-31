@@ -46,16 +46,7 @@ func redactOutgoing(o outgoing, v *policy.Vault, rules *egress.Rules) outgoing {
 		}
 		o.msgs = msgs
 	}
-	parts := make([]egress.Part, len(o.parts))
-	for i, p := range o.parts {
-		if p.Content != "" {
-			p = rules.ClassifyPart(egress.Part{
-				Content: policy.RedactReversible(p.Content, v), Source: p.Source, Origin: p.Origin,
-			})
-		}
-		parts[i] = p
-	}
-	o.parts = parts
+	o.parts = redactParts(o.parts, v, rules)
 	c := policy.Classify(o.prompt)
 	o.class, o.redacted = &c, true
 	return o
@@ -142,6 +133,20 @@ func mapJSONText(raw string, f func(key, text string) string) (string, bool) {
 		return "", false
 	}
 	return strings.TrimSuffix(b.String(), "\n"), true
+}
+
+// redactParts is parts as a hosted head would be sent them, classified again.
+func redactParts(parts []egress.Part, v *policy.Vault, rules *egress.Rules) []egress.Part {
+	out := make([]egress.Part, len(parts))
+	for i, p := range parts {
+		if p.Content != "" {
+			p = rules.ClassifyPart(egress.Part{
+				Content: policy.RedactReversible(p.Content, v), Source: p.Source, Origin: p.Origin,
+			})
+		}
+		out[i] = p
+	}
+	return out
 }
 
 // restoreResponse puts the vault's values back into the answer and any tool

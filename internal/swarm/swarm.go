@@ -5,7 +5,9 @@ package swarm
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/ankit373/hydra/internal/handoff"
 	"github.com/ankit373/hydra/internal/policy"
 	"github.com/ankit373/hydra/internal/provider"
+	"github.com/ankit373/hydra/internal/runid"
 	"github.com/ankit373/hydra/internal/trust"
 )
 
@@ -65,6 +68,9 @@ type Options struct {
 	// at all (#530).
 	HandoffFile string
 
+	// Resource is the file the prompt carries, so its path rules hold here too.
+	Resource string
+
 	// Judge (ModeBest only).
 	JudgeTierHint string        // "" → use config.Cortex head
 	JudgeTimeout  time.Duration // 0 → 30 s
@@ -89,6 +95,10 @@ type Options struct {
 	// it. Run/RunSPRT fill it in, like Classification below; Options is copied
 	// by value, so it has to be a pointer to survive the copy.
 	progress *progressSink
+
+	// guard is the policy, egress, redaction and breaker decision for this prompt,
+	// made once by admit. executeHead sends nothing without one.
+	guard *dispatch.Guard
 
 	// Classification is prompt's already-computed PII/injection verdict
 	// (policy.Classify), cmdDispatch computes this once and passes it here so
@@ -185,7 +195,7 @@ func (s *Swarm) Plan(prompt string, opts Options) (heads []provider.Head, estUSD
 	if err != nil {
 		return nil, 0, err
 	}
-	selected, err := resolveSelector(opts).Select(s.heads, opts)
+	selected, err := s.admit(context.Background(), prompt, &opts, true)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -222,22 +232,15 @@ func (s *Swarm) Run(ctx context.Context, prompt string, opts Options) (*SwarmRes
 
 	// 1. Head selection.
 	opts.progress = &progressSink{fn: opts.OnProgress}
-	selector := resolveSelector(opts)
-	selected, err := selector.Select(s.heads, opts)
+	selected, err := s.admit(ctx, prompt, &opts, false)
 	if err != nil {
 		return nil, err
 	}
+	defer opts.guard.Close()
 	if len(selected) == 0 {
 		return nil, fmt.Errorf("swarm: no heads available for the requested configuration")
 	}
 	opts.progress.emit(Progress{Kind: ProgressSelected, Heads: selected})
-
-	// Classify once, before any head fires, every concurrent executeHead call
-	// below reuses this instead of each re-scanning the same prompt (#522).
-	if opts.Classification == nil {
-		c := policy.Classify(prompt)
-		opts.Classification = &c
-	}
 
 	// 2. Pre-flight cost guard.
 	_, err = preflightCost(selected, prompt, s.pricing, opts.MaxEstCostUSD)
@@ -251,9 +254,9 @@ func (s *Swarm) Run(ctx context.Context, prompt string, opts Options) (*SwarmRes
 
 	switch opts.Mode {
 	case ModeRace:
-		attempts = runRace(ctx, selected, prompt, opts, s.pricing)
+		attempts = runRace(ctx, selected, opts, s.pricing)
 	case ModeBest, ModeAll:
-		attempts = runAll(ctx, selected, prompt, opts, s.pricing)
+		attempts = runAll(ctx, selected, opts, s.pricing)
 	}
 
 	wallDuration := time.Since(startedAt)
@@ -303,6 +306,66 @@ func (s *Swarm) Run(ctx context.Context, prompt string, opts Options) (*SwarmRes
 	logRunEvents(result.Attempts, result.Mode, opts)
 
 	return result, nil
+}
+
+// admit decides once what this prompt may be sent to, then picks the heads. It
+// sets opts.LocalOnly, so the judge is held to the same decision.
+func (s *Swarm) admit(ctx context.Context, prompt string, opts *Options, dryRun bool) ([]provider.Head, error) {
+	// Classified once for every head and the guard (#522).
+	if opts.Classification == nil {
+		c := policy.Classify(prompt)
+		opts.Classification = &c
+	}
+	opts.RunID = runid.ResolveRun(opts.RunID)
+	g, err := s.d.Guard(ctx, "hydra-swarm", prompt, dispatch.Options{
+		TierHint: opts.tier(), LocalOnly: opts.LocalOnly, System: opts.System, HandoffFile: opts.HandoffFile,
+		Resource: opts.Resource, RunID: opts.RunID, Classification: opts.Classification, DryRun: dryRun,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("swarm: %w", err)
+	}
+	opts.guard, opts.LocalOnly = g, g.LocalOnly
+	selected, err := s.pick(*opts)
+	if err != nil || len(selected) > 0 {
+		return selected, err
+	}
+	// Nothing local for a secret: refused, or with egress.strict off sent anyway.
+	if err := g.NoLocalHead(); err != nil {
+		return nil, fmt.Errorf("swarm: %w", err)
+	}
+	if g.LocalOnly == opts.LocalOnly {
+		return nil, nil
+	}
+	opts.LocalOnly = g.LocalOnly
+	return s.pick(*opts)
+}
+
+// pick selects among the heads the breaker is not holding back. Heads named one
+// by one are looked up first, so a parked one is not reported as unknown.
+func (s *Swarm) pick(opts Options) ([]provider.Head, error) {
+	var parked []string
+	live := func(heads []provider.Head) []provider.Head {
+		return slices.DeleteFunc(slices.Clone(heads), func(h provider.Head) bool {
+			why := opts.guard.Parked(h)
+			if why != "" {
+				parked = append(parked, h.ID+": "+why)
+			}
+			return why != ""
+		})
+	}
+	var selected []provider.Head
+	var err error
+	if len(opts.HeadIDs) > 0 {
+		if selected, err = resolveSelector(opts).Select(s.heads, opts); err == nil {
+			selected = live(selected)
+		}
+	} else {
+		selected, err = resolveSelector(opts).Select(live(s.heads), opts)
+	}
+	if len(selected) == 0 && len(parked) > 0 {
+		return nil, fmt.Errorf("%w: every head this could use is parked (%s)", dispatch.ErrNoHeads, strings.Join(parked, "; "))
+	}
+	return selected, err
 }
 
 // ── private helpers ───────────────────────────────────────────────────────────

@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/ankit373/hydra/internal/dispatch"
-	"github.com/ankit373/hydra/internal/policy"
 	"github.com/ankit373/hydra/internal/provider"
 	"github.com/ankit373/hydra/internal/rank"
 	"github.com/ankit373/hydra/internal/runid"
@@ -75,10 +74,11 @@ func (s *Swarm) RunSPRT(ctx context.Context, prompt string, opts Options) (*SPRT
 	opts.TaskID = runid.ResolveTask(opts.TaskID)
 
 	opts.progress = &progressSink{fn: opts.OnProgress}
-	selected, err := resolveSelector(opts).Select(s.heads, opts)
+	selected, err := s.admit(ctx, prompt, &opts, false)
 	if err != nil {
 		return nil, err
 	}
+	defer opts.guard.Close()
 	if len(selected) == 0 {
 		// Wrapped so a caller can tell "this machine has no head" from a
 		// failure about one task: it is the same condition dispatch reports,
@@ -86,13 +86,6 @@ func (s *Swarm) RunSPRT(ctx context.Context, prompt string, opts Options) (*SPRT
 		return nil, fmt.Errorf("%w: swarm sprt: no heads available", dispatch.ErrNoHeads)
 	}
 	opts.progress.emit(Progress{Kind: ProgressSelected, Heads: selected})
-
-	// Classify once, before any head is sampled, every executeHead call the
-	// adapter makes below reuses this instead of each re-scanning prompt (#522).
-	if opts.Classification == nil {
-		c := policy.Classify(prompt)
-		opts.Classification = &c
-	}
 
 	domain := trust.Domain(opts.Domain)
 
@@ -107,7 +100,7 @@ func (s *Swarm) RunSPRT(ctx context.Context, prompt string, opts Options) (*SPRT
 		byID[h.ID] = h
 	}
 
-	adapter := &sprtExecutor{swarm: s, prompt: prompt, opts: opts, byID: byID}
+	adapter := &sprtExecutor{swarm: s, opts: opts, byID: byID}
 
 	// Behavior-based agreement: two independently-correct answers that differ only
 	// in wording must count as agreement, not disagreement, the effect that capped
@@ -166,7 +159,6 @@ func (s *Swarm) RunSPRT(ctx context.Context, prompt string, opts Options) (*SPRT
 // interface and records every attempt it makes.
 type sprtExecutor struct {
 	swarm    *Swarm
-	prompt   string
 	opts     Options
 	byID     map[string]provider.Head
 	attempts []Attempt
@@ -179,7 +171,7 @@ func (e *sprtExecutor) Execute(ctx context.Context, src trust.Source, _ trust.Ta
 	}
 	// executeHead prices the attempt, so cost logging and the budget guard see
 	// the same number the panel already showed.
-	a := executeHead(ctx, h, e.prompt, e.opts, e.swarm.pricing)
+	a := executeHead(ctx, h, e.opts, e.swarm.pricing)
 	a.FinishedAt = time.Now()
 	e.attempts = append(e.attempts, a)
 

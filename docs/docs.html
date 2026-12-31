@@ -1457,6 +1457,8 @@ config.toml to allow it out</pre>
       </div>
       <div class="sub"><div class="lbl">What it guarantees</div>
         <p>No file matching a rule reaches a model that leaves the machine, errors deny rather than allow, and a payload that declares no origin is refused, so a new code path that forgets the gate breaks loudly instead of leaking quietly. Every decision is recorded in the ledger with the rule that made it.</p>
+        <p>A run on several models (<span class="fx">--swarm</span>, <span class="fx">--confidence</span>) passes the same policy, redaction, ledger and egress checks as a single request, and skips a model that keeps failing.</p>
+        <p>A tool result sent back through <span class="fx">hyctl serve</span> is not treated as your own words. A credential in it (a key, a token, a password) keeps the request on a local model. With redaction on, it is replaced first and the request may go to a hosted one. Personal data in a tool result follows <span class="fx">[policies.pii]</span>, like the rest of the conversation.</p>
         <p><b>Where the boundary is.</b> CLI agents have their own file access. Hydra guarantees what <i>it</i> sends; it cannot control what <span class="fx">agy</span> or <span class="fx">codex</span> decides to read once handed a task. The guarantee is total only when the work runs on a local model, which is exactly what the gate reroutes to.</p>
       </div>
       <div class="sub"><div class="lbl">The lethal trifecta</div>
