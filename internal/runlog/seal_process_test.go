@@ -23,17 +23,40 @@ func TestSealChildProcess(t *testing.T) {
 		return
 	}
 	fmt.Println("ready")
+	if os.Getenv(sealChildEnv) == "loop" {
+		sealUntilClosed(t)
+		return
+	}
 	_, _ = io.Copy(io.Discard, os.Stdin)
 	if _, err := Seal(24 * time.Hour); err != nil {
 		t.Fatal(err)
 	}
 }
 
+// sealUntilClosed seals everything, over and over, until the gate opens.
+func sealUntilClosed(t *testing.T) {
+	stop := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		close(stop)
+	}()
+	for {
+		if _, err := Seal(0); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-stop:
+			return
+		default:
+		}
+	}
+}
+
 // startSealer launches a contender and returns once it is waiting at the gate.
-func startSealer(t *testing.T) (open func(), wait func() error) {
+func startSealer(t *testing.T, mode string) (open func(), wait func() error) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestSealChildProcess$")
-	cmd.Env = append(os.Environ(), sealChildEnv+"=1")
+	cmd.Env = append(os.Environ(), sealChildEnv+"="+mode)
 	cmd.Stderr = os.Stderr
 	gate, err := cmd.StdinPipe()
 	if err != nil {
@@ -78,7 +101,7 @@ func TestSealsInSeparateProcessesKeepEveryRun(t *testing.T) {
 	var opens []func()
 	var waits []func() error
 	for range contenders {
-		open, wait := startSealer(t)
+		open, wait := startSealer(t, "once")
 		opens, waits = append(opens, open), append(waits, wait)
 	}
 	for _, open := range opens {
@@ -108,5 +131,40 @@ func TestSealsInSeparateProcessesKeepEveryRun(t *testing.T) {
 	}
 	if left, _ := filepath.Glob(filepath.Join(Dir(), "*.jsonl")); len(left) > 0 {
 		t.Errorf("%d loose files left after sealing", len(left))
+	}
+}
+
+// A verdict can arrive while another process is folding its run away. None may
+// go with the loose file that seal deletes (#2345).
+func TestScoresSurviveASealRunningInAnotherProcess(t *testing.T) {
+	t.Setenv("HYDRA_HOME", t.TempDir())
+	id := runID("202601", 1)
+	span := NewSpanID()
+	if err := New(id).Append(Event{Kind: KindDispatchFinished, TaskID: "t", SpanID: span}); err != nil {
+		t.Fatal(err)
+	}
+	stop, wait := startSealer(t, "loop")
+	const scores = 150
+	for i := range scores {
+		if err := AppendScore(id, span, Score{Name: fmt.Sprint(i), Value: 1}); err != nil {
+			t.Errorf("score %d: %v", i, err)
+		}
+	}
+	stop()
+	if err := wait(); err != nil {
+		t.Errorf("seal failed: %v", err)
+	}
+	events, err := Load(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := ScoresBySpan(events)[span]
+	if len(got) != scores {
+		t.Fatalf("%d of %d scores left", len(got), scores)
+	}
+	for i, sc := range got {
+		if sc.Name != fmt.Sprint(i) {
+			t.Fatalf("score %d is %q: order or content changed", i, sc.Name)
+		}
 	}
 }
