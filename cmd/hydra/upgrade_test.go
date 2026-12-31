@@ -108,6 +108,31 @@ func TestRunUpgrade_ManagedInstallFetchesNothing(t *testing.T) {
 	}
 }
 
+// The notice named brew whatever had installed hyctl (#2374).
+func TestUpgradeCommand_FollowsTheInstall(t *testing.T) {
+	standalone := "hyctl upgrade"
+	if runtime.GOOS == "windows" {
+		standalone = windowsUpgrade
+	}
+	orig := executablePath
+	t.Cleanup(func() { executablePath = orig })
+	for exe, want := range map[string]string{
+		"/opt/homebrew/Cellar/hydra/1.2.0/bin/hyctl":  "brew upgrade hyctl",
+		"/usr/local/lib/node_modules/hyctl/bin/hyctl": "npm install -g hyctl@latest",
+		"/home/user/.cache/hyctl/1.10.0/hyctl":        "pip install -U hyctl",
+		"/usr/local/bin/hyctl":                        standalone,
+	} {
+		executablePath = func() (string, error) { return exe, nil }
+		if got := upgradeCommand(); got != want {
+			t.Errorf("%s: upgradeCommand() = %q, want %q", exe, got, want)
+		}
+	}
+	executablePath = func() (string, error) { return "", os.ErrNotExist }
+	if got := upgradeCommand(); got != standalone {
+		t.Errorf("unknown path: upgradeCommand() = %q, want %q", got, standalone)
+	}
+}
+
 // The binary next to the running one is replaced from the verified archive.
 func TestRunUpgrade_ReplacesTheRunningBinary(t *testing.T) {
 	fakeUpgradeRelease(t, true)
