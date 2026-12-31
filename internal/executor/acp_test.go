@@ -8,7 +8,9 @@ import (
 	"errors"
 	"os"
 	"testing"
+	"time"
 
+	"github.com/ankit373/hydra/internal/acp"
 	"github.com/ankit373/hydra/internal/acp/acptest"
 	"github.com/ankit373/hydra/internal/provider"
 	acpprov "github.com/ankit373/hydra/internal/provider/acp"
@@ -58,5 +60,55 @@ func TestACPExecutor_ProtocolErrorFails(t *testing.T) {
 	var ce *CLIError
 	if err == nil || !errors.As(err, &ce) {
 		t.Errorf("err = %v, want a CLIError", err)
+	}
+}
+
+func TestACPExecutor_LogsToolCallsAndEdits(t *testing.T) {
+	testutil.NewSandbox(t)
+	resp, err := (&ACPExecutor{}).Execute(context.Background(), Request{Head: acpHead(t, acptest.Basic), Prompt: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev := resp.AgentEvents
+	if len(ev) != 2 {
+		t.Fatalf("AgentEvents = %+v, want the edit call and its file edit", ev)
+	}
+	if c := ev[0]; c.Kind != AgentToolCall || c.Tool != "edit" || c.Args != "/w/notes.md" || c.Status != "completed" {
+		t.Errorf("tool call = %+v, want the completed edit of notes.md", c)
+	}
+	if e := ev[1]; e.Kind != AgentEdit || e.File != "/w/notes.md" || e.Change != "update" || e.Added != 1 || e.Removed != 0 {
+		t.Errorf("edit = %+v, want notes.md updated +1/-0", e)
+	}
+}
+
+func TestACPEvents_FoldsUpdatesAndTimesTheCall(t *testing.T) {
+	e := newACPEvents()
+	clock := time.Unix(0, 0)
+	e.now = func() time.Time { clock = clock.Add(time.Second); return clock }
+	e.OnUpdate(acp.Update{ToolCall: &acp.ToolCall{ID: "1", Title: "Run tests", Kind: "execute", Status: "pending",
+		RawInput: json.RawMessage(`{"command":"go test ./..."}`)}})
+	e.OnUpdate(acp.Update{ToolCall: &acp.ToolCall{ID: "1", Status: "in_progress"}})
+	e.OnUpdate(acp.Update{ToolCall: &acp.ToolCall{ID: "1", Status: "failed"}})
+	e.OnUpdate(acp.Update{Kind: acp.UpdateAgentMessage, Text: "x"})
+	ev := e.Events()
+	if len(ev) != 1 || ev[0].Args != "go test ./..." || ev[0].Status != "failed" || ev[0].Duration != time.Second {
+		t.Errorf("events = %+v, want one failed go test call that took 1s", ev)
+	}
+}
+
+func TestLineDelta(t *testing.T) {
+	cases := []struct {
+		before, after  string
+		added, removed int
+	}{
+		{"", "a\nb\n", 2, 0},
+		{"a\nb\n", "a\nc\n", 1, 1},
+		{"a\na\n", "a\n", 0, 1},
+		{"a\n", "a\n", 0, 0},
+	}
+	for _, c := range cases {
+		if a, r := lineDelta(c.before, c.after); a != c.added || r != c.removed {
+			t.Errorf("lineDelta(%q, %q) = +%d/-%d, want +%d/-%d", c.before, c.after, a, r, c.added, c.removed)
+		}
 	}
 }
