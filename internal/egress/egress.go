@@ -18,6 +18,7 @@ import (
 
 	"github.com/ankit373/hydra/internal/glob"
 	"github.com/ankit373/hydra/internal/policy"
+	"github.com/ankit373/hydra/internal/workspace"
 	"github.com/ankit373/hydra/registry"
 	"gopkg.in/yaml.v3"
 )
@@ -146,20 +147,23 @@ func LoadRules(home string) (*Rules, error) {
 
 // ClassifyPath rates a file by where it is rather than what is in it. This is
 // the rule that closes a category: a `.env` is refused whether or not anything
-// inside it matches a detector.
+// inside it matches a detector. Secret names match in any case on every platform,
+// since a false match only keeps a file local. An allow entry lets one out, so it
+// ignores case only where the file system is seen to.
 func (r *Rules) ClassifyPath(path string) (Sensitivity, []string) {
 	if path == "" {
 		return Public, nil
 	}
 	// Patterns are "/"-separated, and a Windows path is not.
 	p := filepath.ToSlash(strings.TrimSpace(path))
+	folded := workspace.FoldCase(p)
 	for _, pat := range r.Allow {
-		if glob.Match(pat, p) {
+		if glob.Match(pat, p) || glob.Match(workspace.FoldCase(pat), folded) && workspace.SameInAnyCase(p) {
 			return Public, nil
 		}
 	}
 	for _, pat := range r.Secret {
-		if glob.Match(pat, p) {
+		if glob.Match(pat, p) || glob.Match(workspace.FoldCase(pat), folded) {
 			return Secret, []string{"path:" + pat}
 		}
 	}
