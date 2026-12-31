@@ -8,10 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 )
 
 // MaxSnapshotBytes caps one side of one edit snapshot.
@@ -39,13 +39,17 @@ func EditsDir(runID string) string { return filepath.Join(Dir(), runID+".edits")
 // atomicity guarantee is per write() call, so entries must stay small.
 //
 // ref is caller-chosen and must be filesystem-safe; SaveEdit rejects anything
-// containing a separator so a ref can never escape the run's directory.
+// containing a separator so a ref can never escape the run's directory. A ref
+// that is taken, sealed or not, is fs.ErrExist and keeps what it has.
 func SaveEdit(runID, ref string, before, after []byte) error {
 	if err := validRef(ref); err != nil {
 		return err
 	}
 	if len(before) > MaxSnapshotBytes || len(after) > MaxSnapshotBytes {
 		return ErrSnapshotTooLarge
+	}
+	if _, _, err := loadSealedEdit(runID, ref); err == nil {
+		return fmt.Errorf("runlog: edit snapshot %s: %w", ref, fs.ErrExist)
 	}
 	dir := EditsDir(runID)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -58,15 +62,30 @@ func SaveEdit(runID, ref string, before, after []byte) error {
 	// no-op, the protection there is the ACL on the user's profile directory,
 	// which is why these live under Dir() and not a temp path (#273). Stated
 	// rather than assumed: the mode is not a guarantee on every platform.
-	if err := os.WriteFile(filepath.Join(dir, ref+".before"), before, 0o600); err != nil {
+	base := filepath.Join(dir, ref)
+	if err := writeNew(base+".before", before); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, ref+".after"), after, 0o600)
+	if err := writeNew(base+".after", after); err != nil {
+		_ = os.Remove(base + ".before")
+		return err
+	}
+	return nil
 }
 
-// editSeq numbers snapshots across the process so two edits sharing one run
-// cannot overwrite each other's before/after content.
-var editSeq atomic.Uint64
+// writeNew writes a file that must not exist yet, and removes it again when it
+// cannot be written whole.
+func writeNew(path string, body []byte) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(body)
+	if err = errors.Join(err, f.Close()); err != nil {
+		_ = os.Remove(path)
+	}
+	return err
+}
 
 // LogEdit records one applied edit as a KindEdit event: content saved via
 // SaveEdit and referenced by Ref, Detail formatted as "+N/-M". Shared by every
@@ -75,7 +94,8 @@ var editSeq atomic.Uint64
 // Best-effort: a successful edit must not be reported as failed because its
 // observability record could not be written.
 func LogEdit(runID, taskID, file string, before, after []byte, added, removed int) {
-	ref := fmt.Sprintf("%06d", editSeq.Add(1))
+	// Random, not counted: other processes write to the same run (#2480).
+	ref := NewSpanID()
 	detail := fmt.Sprintf("+%d/-%d", added, removed)
 	if err := SaveEdit(runID, ref, before, after); err != nil {
 		ref = ""
