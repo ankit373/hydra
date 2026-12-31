@@ -460,6 +460,11 @@ Nothing refreshes it, so `.github/workflows/registry-drift.yml` checks it weekly
 and keeps one `registry-drift` issue open while a model is gone or retiring, a price moved more than
 25%, or the "as of" date is over 90 days old, reopening it if it was closed by hand. It reports only,
 never edits the file.
+It also watches the model each keyed provider falls back to (`modelSpecs`, `internal/executor/models.go`):
+gone, retiring, or no longer served by that provider. A new fallback needs its line under `fallbacks:` in
+that file, and a test fails without it. When a provider says a model is gone, the error names the setting
+that changes it (#2413). Bedrock falls back only in US, EU, Japan and Australia Regions; the rest have no
+profile that keeps a request in place, so they need `BEDROCK_MODEL_ID`.
 `HYDRA_PRICING_TTL_HOURS` overrides the 24h TTL.
 `hyctl pricing refresh` forces a synchronous fetch.
 `hyctl pricing list [filter] [--json]` shows all known models.

@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ankit373/hydra/internal/executor"
 )
 
 // Every check here is driven to both verdicts against a fixture catalog, so
@@ -121,6 +123,53 @@ func TestCheck_UnknownTierIsAnError(t *testing.T) {
 	}
 }
 
+// A fallback is reported when OpenRouter drops it, dates its end, or no longer lists
+// its host. One the watchlist does not know is an error.
+func TestCheckFallbacks(t *testing.T) {
+	opts := options{watchlist: "w.yaml", hosts: func(model string) ([]string, error) {
+		return map[string][]string{
+			"anthropic/claude-sonnet-4.6": {"Google", "Anthropic"},
+			"anthropic/claude-opus-4.6":   {"Google"},
+		}[model], nil
+	}}
+	watched := map[string]watchedFallback{
+		"dated":   {"flash", "google/gemini-3.8-flash", ""},
+		"dropped": {"opus", "anthropic/claude-opus-4.6", "Anthropic"},
+		"gone":    {"old", "openai/gpt-retired", "OpenAI"},
+		"served":  {"sonnet", "anthropic/claude-sonnet-4.6", "Anthropic"},
+	}
+	opts.fallbacks = map[string]string{"dated": "flash", "dropped": "opus", "gone": "old", "served": "sonnet"}
+
+	var rep report
+	if err := rep.checkFallbacks(opts, fixtureCatalog(t), watched); err != nil {
+		t.Fatal(err)
+	}
+	want := []missing{
+		{Source: "w.yaml: dated", Model: "google/gemini-3.8-flash", Status: "retiring", Expires: "2026-12-31"},
+		{Source: "w.yaml: dropped", Model: "anthropic/claude-opus-4.6", Status: "not served by Anthropic"},
+		{Source: "w.yaml: gone", Model: "openai/gpt-retired", Status: "missing"},
+	}
+	if !reflect.DeepEqual(rep.Missing, want) {
+		t.Errorf("missing =\n%+v\nwant\n%+v", rep.Missing, want)
+	}
+
+	opts.fallbacks["served"] = "haiku"
+	if err := rep.checkFallbacks(opts, fixtureCatalog(t), watched); err == nil || !strings.Contains(err.Error(), `"haiku"`) {
+		t.Errorf("err = %v, want one naming the fallback the watchlist lacks", err)
+	}
+}
+
+func TestFetchHosts(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"data":{"endpoints":[{"provider_name":"OpenAI"},{"provider_name":"Azure"}]}}`)
+	}))
+	defer srv.Close()
+	hosts, err := fetchHosts(srv.URL)
+	if err != nil || !reflect.DeepEqual(hosts, []string{"OpenAI", "Azure"}) {
+		t.Errorf("hosts = %v, err = %v", hosts, err)
+	}
+}
+
 func TestStaleAsOf(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -176,11 +225,13 @@ func TestMarkdown_DefangsUpstreamText(t *testing.T) {
 	}
 }
 
-// A tier renamed in registry/pricing.yaml must fail here, not in the weekly run on main.
+// A tier renamed in registry/pricing.yaml, or a fallback changed in the executor,
+// must fail here, not in the weekly run on main.
 func TestWatchlist_NamesRealTiers(t *testing.T) {
 	opts := fixtureOptions()
 	opts.registryDir = filepath.Join("..", "..", "registry")
 	opts.watchlist = filepath.Join("..", "registry-drift.yaml")
+	opts.fallbacks = executor.FallbackModels()
 	if _, err := check(opts, catalog{}); err != nil {
 		t.Fatal(err)
 	}

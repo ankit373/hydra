@@ -1,5 +1,7 @@
-# The OpenRouter model each registry/pricing.yaml tier stands for, read by
-# `go run ./ci/registrydrift`. The registry records a price but not its source.
+# What the weekly drift check watches, read by `go run ./ci/registrydrift`.
+#
+# upstream: the OpenRouter model each registry/pricing.yaml tier stands for. The
+# registry records a price but not its source.
 #
 # A tier left out has no upstream twin: tier 10 is local, and pro-low,
 # flash-med and flash-low are discounted effort levels of a model listed here,
@@ -14,3 +16,21 @@ upstream:
   pro-high: google/gemini-3.1-pro-preview    # models.yaml: Gemini 3.1 Pro
   flash-high: google/gemini-3.8-flash        # models.yaml: Gemini 3.8 Flash
   flash-thinking: google/gemini-3.8-flash    # priced at the Flash (High) rate
+
+# fallbacks: the model each provider's head uses when nothing names one
+# (internal/executor/models.go), what OpenRouter calls it, and the host that has
+# to serve it. A withdrawal OpenRouter does not publish is not seen here.
+fallbacks:
+  anthropic:  {fallback: claude-sonnet-4-6, model: anthropic/claude-sonnet-4.6, host: Anthropic}
+  bedrock:    {fallback: anthropic.claude-sonnet-4-6, model: anthropic/claude-sonnet-4.6, host: Amazon Bedrock}
+  cohere:     {fallback: command-a-plus-05-2026, model: cohere/command-a-plus, host: Cohere}
+  deepseek:   {fallback: deepseek-flash, model: deepseek/deepseek-v4.1-flash-1214, host: DeepSeek}
+  fireworks:  {fallback: accounts/fireworks/models/glm-5p3-flash, model: z-ai/glm-5.3-flash, host: Fireworks}
+  google:     {fallback: gemini-3.5-flash-lite, model: google/gemini-3.5-flash-lite, host: Google AI Studio}
+  groq:       {fallback: openai/gpt-oss-120b, model: openai/gpt-oss-120b, host: Groq}
+  mistral:    {fallback: mistral-large-latest, model: mistralai/mistral-large-4-0, host: Mistral}
+  openai:     {fallback: gpt-6-luna, model: openai/gpt-6-luna, host: OpenAI}
+  openrouter: {fallback: anthropic/claude-sonnet-4.6, model: anthropic/claude-sonnet-4.6}
+  perplexity: {fallback: sonar-pro, model: perplexity/sonar-pro, host: Perplexity}
+  together:   {fallback: zai-org/GLM-5.3-Flash, model: z-ai/glm-5.3-flash, host: Together}
+  xai:        {fallback: grok-4.3, model: x-ai/grok-4.3, host: xAI}
