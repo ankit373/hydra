@@ -70,3 +70,10 @@ func isLoopback(host string) bool {
 	}
 	return false
 }
+
+// IsLoopbackURL reports whether a base URL names this machine, the test a
+// discovered head's LocalOnly flag rests on.
+func IsLoopbackURL(base string) bool {
+	u, err := url.Parse(base)
+	return err == nil && isLoopback(u.Hostname())
+}

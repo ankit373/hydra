@@ -738,7 +738,7 @@ cd desktop &amp;&amp; wails build                <span class="c"># → desktop/b
       <div class="chan-flow">
         <div class="chan"><span class="cnt">3</span><h3>PATH scan</h3><div class="how">executables on $PATH</div><p>Finds installed CLI agents: Claude Code, Codex and Antigravity. <a href="https://github.com/ankit373/hydra/blob/main/CONTRIBUTING.md#ways-to-contribute">Others can be added</a>.</p></div>
         <div class="chan"><span class="cnt">14</span><h3>Env vars</h3><div class="how">provider API keys</div><p>Detects keys for the major API providers and registers each as a routable model.</p></div>
-        <div class="chan"><span class="cnt">2</span><h3>Port scan</h3><div class="how">localhost servers</div><p>Queries Ollama (11434), LM Studio (1234), a LiteLLM proxy (4000) and a llama.cpp server (8080), and enumerates every model each one serves.</p></div>
+        <div class="chan"><span class="cnt">2</span><h3>Port scan</h3><div class="how">localhost servers</div><p>Queries Ollama (11434), LM Studio (1234), a LiteLLM proxy (4000), a llama.cpp server (8080) and a vLLM server (8000), and enumerates every model each one serves.</p></div>
       </div>
     </section>
 
@@ -778,6 +778,7 @@ models = ["anthropic/claude-sonnet-4.5", "google/gemini-2.5-pro"]</pre><p><span 
         <div class="intg"><div class="nm"><span class="glyph" aria-hidden="true">LM</span>LM Studio</div><div class="meta">port 1234 · <span class="tier">simple-local</span></div><div class="desc">Local server; models discovered and routed.</div></div>
         <div class="intg"><div class="nm"><span class="glyph" aria-hidden="true">Li</span>LiteLLM</div><div class="meta">port 4000 · <span class="tier">per-model</span></div><div class="desc">One entry per model the proxy fronts. Local only where the upstream itself is local, so a proxy forwarding to OpenAI is never priced or governed as local.</div></div>
         <div class="intg"><div class="nm"><span class="glyph" aria-hidden="true">Lc</span>llama.cpp</div><div class="meta">port 8080 · <span class="tier">simple-local</span></div><div class="desc">One entry per loaded model, and the server is identified by its own <span class="fx">build_info</span> rather than assumed from the port, so an unrelated service on 8080 is never offered to the router.</div></div>
+        <div class="intg"><div class="nm"><span class="glyph" aria-hidden="true">Vl</span>vLLM</div><div class="meta">port 8000 · <span class="tier">simple-local</span></div><div class="desc">One entry per served model, with the window from <span class="fx">max_model_len</span>. The server must answer <span class="fx">/version</span> and list its models as owned by vllm, so another dev server on 8000 is ignored. Move it with <span class="fx">HYDRA_VLLM_HOST</span>; a server started with <span class="fx">--api-key</span> needs <span class="fx">VLLM_API_KEY</span>.</div></div>
       </div>
       <div class="sub" id="hardware"><div class="lbl">Picked for your memory</div>
         <p>With Ollama installed, <span class="fx">hyctl init</span> recommends a model for the memory you actually have free, not your total RAM. It reads 7 days of memory history and uses the 75th-percentile free reading, so the advice fits how the machine runs under normal load rather than one lucky moment.</p>
@@ -829,7 +830,7 @@ $ hyctl dispatch <span class="fl">--dry-run</span> <span class="fl">--enum</span
           <thead><tr><th>Channel</th><th>What it finds</th></tr></thead>
           <tbody>
             <tr><td class="k">PATH scan</td><td>CLI agents: Claude Code, Codex and Antigravity. <a href="https://github.com/ankit373/hydra/blob/main/CONTRIBUTING.md#ways-to-contribute">Others can be added</a>.</td></tr>
-            <tr><td class="k">Port scan</td><td>Ollama (11434), LM Studio (1234), LiteLLM (4000), llama.cpp (8080). It asks each server and lists every installed model. Move one with <span class="fx">OLLAMA_HOST</span>, <span class="fx">HYDRA_LMSTUDIO_HOST</span>, <span class="fx">LITELLM_PROXY_URL</span> or <span class="fx">LLAMA_ARG_HOST</span>/<span class="fx">LLAMA_ARG_PORT</span>.</td></tr>
+            <tr><td class="k">Port scan</td><td>Ollama (11434), LM Studio (1234), LiteLLM (4000), llama.cpp (8080), vLLM (8000). It asks each server and lists every installed model. Move one with <span class="fx">OLLAMA_HOST</span>, <span class="fx">HYDRA_LMSTUDIO_HOST</span>, <span class="fx">LITELLM_PROXY_URL</span> <span class="fx">LLAMA_ARG_HOST</span>/<span class="fx">LLAMA_ARG_PORT</span> or <span class="fx">HYDRA_VLLM_HOST</span>.</td></tr>
             <tr><td class="k">Env vars</td><td>14 API providers: Anthropic, OpenAI, Google, xAI, Groq, Together, Fireworks, Mistral, DeepSeek, Bedrock, Azure, Perplexity, Cohere, Replicate.</td></tr>
           </tbody>
         </table>

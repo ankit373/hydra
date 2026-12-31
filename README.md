@@ -34,7 +34,7 @@
 
 ![A terminal: hyctl oracle ground --by-sentence marks a summary that says 1.9 hours, when the report says 1.4, NOT SUPPORTED and exits 1; the corrected summary is supported by report lines 2 to 3 and exits 0](docs/demo/ground.gif)
 
-You probably have several models to hand: hosted APIs (OpenAI, Anthropic, Gemini, Bedrock, Mistral and others), local models through Ollama or llama.cpp, and CLI agents. Each is good at different work, and none of them tells you when its answer is wrong. Hydra sits in front of all of them.
+You probably have several models to hand: hosted APIs (OpenAI, Anthropic, Gemini, Bedrock, Mistral and others), local models through Ollama, llama.cpp or vLLM, and CLI agents. Each is good at different work, and none of them tells you when its answer is wrong. Hydra sits in front of all of them.
 
 - **It finds your models.** API keys, local model servers and CLI agents, with no configuration.
 - **It picks by measured record.** Each model is ranked on how often its answers have passed for that kind of work on your machine, after allowing for luck. A model that cannot do the job is never ranked: a prompt longer than it reliably reads, strict JSON it cannot promise, or tools it cannot call.

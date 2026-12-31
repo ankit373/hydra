@@ -34,6 +34,7 @@ var identityPath = map[string]struct {
 	"llamacpp": {"/props", "build_info"},
 	"lmstudio": {"/v1/models", ""},
 	"litellm":  {"/health/liveliness", ""},
+	"vllm":     {"/version", "version"},
 }
 
 // ScanLocalServers asks each local model server behind the discovered heads
