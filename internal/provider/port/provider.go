@@ -56,6 +56,7 @@ func (p *Provider) Discover(ctx context.Context) ([]provider.Head, error) {
 		newLMStudioService(),
 		newLiteLLMService(),
 		newLlamaCppService(),
+		newVLLMService(),
 	}), nil
 }
 

@@ -109,6 +109,7 @@ var tuningVars = []string{
 	"LLAMA_ARG_PORT",
 	"HYDRA_LMSTUDIO_HOST",
 	"HYDRA_SGLANG_HOST",
+	"HYDRA_VLLM_HOST",
 }
 
 // decisionVars are a decision API's key and model. Kept apart from APIKeyVars,
@@ -130,6 +131,7 @@ var DeadAddressVars = map[string]string{
 	// developer's machine (#988).
 	"HYDRA_LMSTUDIO_HOST": "http://127.0.0.1:1",
 	"HYDRA_SGLANG_HOST":   "http://127.0.0.1:1",
+	"HYDRA_VLLM_HOST":     "http://127.0.0.1:1",
 }
 
 // Blocking outbound HTTP has to happen at package load, not per test.
