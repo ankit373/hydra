@@ -628,6 +628,7 @@ hyctl dispatch --check ground --source-file report.txt "summarise this"
 hyctl dispatch --kind answer --check links "what did the regulator decide? cite your sources"
 # Certified or not verified, with the reason: bounds the chance of accepting a wrong answer, per task
 hyctl dispatch --certify 0.05 --check match:labels=labels.txt "label this ticket: ..."
+# Or per kind of work, no flag: policy.yaml rule `when: {task_type: extraction}` `apply: {certify_alpha: 0.05}`
 # Gate a script on it: 0 passed, 1 a check failed, 2 a check could not run
 hyctl dispatch --check ground --require-pass --source-file report.txt "summarise this"
 # Reply only from the fenced docs: every sentence checked, else "the documents given do not cover this", exit 1
