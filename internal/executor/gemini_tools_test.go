@@ -258,6 +258,7 @@ func TestStreamGemini_KeepsTwoCallsApartWithNoIndexOnTheWire(t *testing.T) {
 		`{"candidates":[{"content":{"parts":[` +
 			`{"functionCall":{"name":"file_read","args":{"path":"a.go"}}},` +
 			`{"functionCall":{"name":"file_find","args":{"glob":"*.go"}}}]}}]}`,
+		geminiStop,
 	})
 
 	resp, err := (&HTTPExecutor{}).ExecuteStream(context.Background(),
@@ -279,6 +280,7 @@ func TestStreamGemini_KeepsTwoCallsApartWithNoIndexOnTheWire(t *testing.T) {
 func TestStreamGemini_AToolOnlyAnswerIsNotEmpty(t *testing.T) {
 	newGeminiStub(t, []string{
 		`{"candidates":[{"content":{"parts":[{"functionCall":{"name":"task_done","args":{}}}]}}]}`,
+		geminiStop,
 	})
 
 	resp, err := (&HTTPExecutor{}).ExecuteStream(context.Background(),
@@ -295,6 +297,7 @@ func TestGemini_StreamedAndBufferedAgreeOnTheSameCall(t *testing.T) {
 	newGeminiStub(t, []string{
 		`{"candidates":[{"content":{"parts":[{"text":"looking"},` +
 			`{"functionCall":{"name":"file_read","args":{"path":"a.go"}}}]}}]}`,
+		geminiStop,
 	})
 	streamed, err := (&HTTPExecutor{}).ExecuteStream(context.Background(),
 		Request{Prompt: "p", Head: geminiHead()}, func(string) {})

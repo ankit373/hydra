@@ -102,6 +102,7 @@ func (e *HTTPExecutor) streamCohere(ctx context.Context, req Request, onDelta On
 				return err
 			}
 			finish = done
+			sink.markDone()
 		}
 		return nil
 	})

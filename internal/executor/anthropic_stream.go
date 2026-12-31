@@ -124,7 +124,10 @@ func (e *HTTPExecutor) streamAnthropic(ctx context.Context, req Request, onDelta
 			readAnthropicUsage(ev.Usage, &usage)
 			if ev.Delta != nil && ev.Delta.StopReason != "" {
 				finish = anthropicFinish(ev.Delta.StopReason)
+				sink.markDone()
 			}
+		case "message_stop":
+			sink.markDone()
 		case "error":
 			// Arrives on a 200 mid-stream, so without this an overload reads as
 			// a short answer rather than as the failure it is.

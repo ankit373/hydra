@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -31,9 +32,12 @@ type openAIChatChunk struct {
 			Content   string     `json:"content"`
 			ToolCalls []ToolCall `json:"tool_calls"`
 		} `json:"delta"`
-		FinishReason *string `json:"finish_reason"`
+		FinishReason *string         `json:"finish_reason"`
+		Error        json.RawMessage `json:"error"`
 	} `json:"choices"`
 	Usage *openAIUsage `json:"usage"`
+	// Arrives on a 200 partway through, when the server fails after it started.
+	Error json.RawMessage `json:"error"`
 }
 
 // ExecuteStream streams the OpenAI-compatible and Azure paths, which share a
@@ -120,6 +124,9 @@ func (e *HTTPExecutor) streamOpenAILike(ctx context.Context, req Request, onDelt
 		if err := json.Unmarshal([]byte(payload), &chunk); err != nil {
 			return fmt.Errorf("decode chunk: %w", err)
 		}
+		if err := openAIError(chunk.Error); err != nil {
+			return err
+		}
 		if chunk.Model != "" {
 			gotModel = chunk.Model
 		}
@@ -136,13 +143,17 @@ func (e *HTTPExecutor) streamOpenAILike(ctx context.Context, req Request, onDelt
 			}
 			if c.FinishReason != nil && *c.FinishReason != "" {
 				finish = *c.FinishReason
+				if err := openAIFinishError(finish, c.Error); err != nil {
+					return err
+				}
+				sink.markDone()
 			}
 		}
 		return nil
 	}
 
 	sink, start, err := e.streamRequest(ctx, req.Head.ID, httpReq, onDelta, func(body io.Reader, sink *deltaSink) error {
-		err := scanSSE(body, func(payload string) error { return readChunk(payload, sink) })
+		err := readSSE(body, sink, readChunk)
 		// Settled here, or streamRequest reads an answer still held as empty.
 		recovered = hold.finish(sink, err == nil && ctx.Err() == nil)
 		return err
@@ -173,13 +184,22 @@ func (e *HTTPExecutor) sseStream(ctx context.Context, headID string, httpReq *ht
 	onData func(payload string, sink *deltaSink) error) (*deltaSink, time.Time, error) {
 
 	return e.streamRequest(ctx, headID, httpReq, onDelta, func(body io.Reader, sink *deltaSink) error {
-		return scanSSE(body, func(payload string) error { return onData(payload, sink) })
+		return readSSE(body, sink, onData)
 	})
 }
 
+// readSSE folds an event stream into sink, noting a [DONE] as its proper end.
+func readSSE(body io.Reader, sink *deltaSink, onData func(payload string, sink *deltaSink) error) error {
+	done, err := scanSSE(body, func(payload string) error { return onData(payload, sink) })
+	if done {
+		sink.markDone()
+	}
+	return err
+}
+
 // streamRequest is the transport half every streaming dialect shares: issue the
-// request without a whole-request timeout, fail on a status, fold the body
-// through read, and keep what a cancelled stream had already delivered.
+// request without a whole-request timeout, fail on a status, and fold the body
+// through read. An answer that stopped partway is an error, never a short answer.
 //
 // It returns the sink rather than a Response because each dialect carries its
 // model and its token counts in events of its own shape, which is the whole of
@@ -206,19 +226,51 @@ func (e *HTTPExecutor) streamRequest(ctx context.Context, headID string, httpReq
 
 	sink := newDeltaSink(onDelta, start)
 	err = read(resp.Body, sink)
-	// A cancelled stream keeps whatever arrived: the caller stopped it, and the
-	// partial is what a surface has already rendered.
-	if err != nil && ctx.Err() == nil {
-		return nil, start, fmt.Errorf("http exec %s: %w", headID, err)
+	if ctxErr := ctx.Err(); err != nil && ctxErr != nil {
+		err = ctxErr // the read's own error only says the connection closed
 	}
-
-	if sink.empty() {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, start, fmt.Errorf("http exec %s: %w", headID, ctxErr)
-		}
+	switch {
+	case err != nil && sink.empty():
+		return nil, start, fmt.Errorf("http exec %s: %w", headID, err)
+	case err != nil:
+		return nil, start, fmt.Errorf("http exec %s: %w: %w", headID, ErrIncomplete, err)
+	case sink.empty():
 		return nil, start, fmt.Errorf("http exec %s: empty response", headID)
+	case !sink.finished():
+		return nil, start, fmt.Errorf("http exec %s: %w: the stream ended with no finish reason", headID, ErrIncomplete)
 	}
 	return sink, start, nil
+}
+
+// ErrIncomplete marks an answer that stopped partway. What arrived has already
+// been streamed, but it is not an answer to store or to serve again.
+var ErrIncomplete = errors.New("the answer is incomplete")
+
+// openAIError reads the error a server sent inside a 200, nil when raw holds
+// none. It is an object from OpenAI and most servers, a bare string from some.
+func openAIError(raw json.RawMessage) error {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	var body struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(raw, &body) == nil && body.Message != "" {
+		return fmt.Errorf("the server reported: %s", body.Message)
+	}
+	return fmt.Errorf("the server reported: %s", raw)
+}
+
+// openAIFinishError is the failure behind finish_reason "error", which OpenRouter
+// sends when the provider it called broke off.
+func openAIFinishError(reason string, raw json.RawMessage) error {
+	if reason != "error" {
+		return nil
+	}
+	if err := openAIError(raw); err != nil {
+		return err
+	}
+	return errors.New(`the server gave finish_reason "error"`)
 }
 
 // azureStreamTarget mirrors executeAzureOpenAI's endpoint construction. Azure

@@ -66,6 +66,9 @@ func quoteJSON(s string) string {
 	return `"` + strings.NewReplacer(`"`, `\"`, "\n", `\n`).Replace(s) + `"`
 }
 
+var bedrockStop = encodeEventFrame(
+	map[string]string{":message-type": "event", ":event-type": "messageStop"}, []byte(`{"stopReason":"end_turn"}`))
+
 var bedrockMetadata = encodeEventFrame(
 	map[string]string{":message-type": "event", ":event-type": "metadata"},
 	[]byte(`{"usage":{"inputTokens":44,"outputTokens":13,"totalTokens":57},"metrics":{"latencyMs":812}}`))
@@ -78,8 +81,7 @@ func TestBedrockStream_ReassemblesDeltasAndReportsMetadataCounts(t *testing.T) {
 		bedrockDelta("streams."),
 		encodeEventFrame(map[string]string{":message-type": "event", ":event-type": "contentBlockStop"},
 			[]byte(`{"contentBlockIndex":0}`)),
-		encodeEventFrame(map[string]string{":message-type": "event", ":event-type": "messageStop"},
-			[]byte(`{"stopReason":"end_turn"}`)),
+		bedrockStop,
 		bedrockMetadata,
 	})
 
@@ -119,7 +121,7 @@ func TestBedrockStream_ReassemblesDeltasAndReportsMetadataCounts(t *testing.T) {
 }
 
 func TestBedrockStream_NoMetadataIsEstimatedAndLabelled(t *testing.T) {
-	newBedrockStub(t, [][]byte{bedrockDelta("an answer with no metadata frame")})
+	newBedrockStub(t, [][]byte{bedrockDelta("an answer with no metadata frame"), bedrockStop})
 
 	resp, err := (&HTTPExecutor{}).ExecuteStream(context.Background(),
 		Request{Prompt: "ask", Head: bedrockHead()}, func(string) {})
@@ -160,6 +162,7 @@ func TestBedrockStream_ToolUseAndReasoningAreNotTheAnswer(t *testing.T) {
 		encodeEventFrame(map[string]string{":message-type": "event", ":event-type": "contentBlockDelta"},
 			[]byte(`{"contentBlockIndex":1,"delta":{"toolUse":{"input":"{\"q\":1}"}}}`)),
 		bedrockDelta("42"),
+		bedrockStop,
 		bedrockMetadata,
 	})
 
@@ -189,6 +192,7 @@ func TestBedrock_CacheTokensRead(t *testing.T) {
 	t.Run("stream", func(t *testing.T) {
 		newBedrockStub(t, [][]byte{
 			bedrockDelta("ok"),
+			bedrockStop,
 			encodeEventFrame(map[string]string{":message-type": "event", ":event-type": "metadata"},
 				[]byte(`{"usage":`+usage+`}`)),
 		})

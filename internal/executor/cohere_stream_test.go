@@ -99,7 +99,8 @@ func TestCohereStream_ReassemblesDeltasAndReportsTheTokenCounts(t *testing.T) {
 }
 
 func TestCohereStream_NoUsageIsEstimatedAndLabelled(t *testing.T) {
-	newCohereStub(t, []string{cohereText("an answer with no counts")})
+	newCohereStub(t, []string{cohereText("an answer with no counts"),
+		`{"type":"message-end","delta":{"finish_reason":"COMPLETE"}}`})
 
 	resp, err := (&HTTPExecutor{}).ExecuteStream(context.Background(),
 		Request{Prompt: "ask", Head: cohereHead()}, func(string) {})
