@@ -21,7 +21,7 @@ func TestDispatch_NoticeOnRecentChange(t *testing.T) {
 	// a, the cheaper head, drops from 380 of 400 to 1 in 3: dated today.
 	recordN(t, cal, "litellm/a", "summary.general", 100, 300)
 
-	out, cobraOut, err := run(t, "dispatch", "--no-stream", "--kind", "summary", "summarise this invoice")
+	out, cobraOut, err := runTTY(t, "dispatch", "--no-stream", "--kind", "summary", "summarise this invoice")
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
 	}

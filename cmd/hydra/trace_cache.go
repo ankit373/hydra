@@ -120,6 +120,6 @@ func printCacheHit(r *dispatch.Result) {
 	fmt.Fprintf(stdout, "  %s %s\n", cortexStyle.Render("from cache"), dimStyle.Render(cacheLabel(r.Cache)))
 	fmt.Fprintln(stdout, dimStyle.Render("  "+strings.Repeat("─", 56)))
 	fmt.Fprintln(stdout)
-	fmt.Fprintln(stdout, r.Output)
+	fmt.Fprintln(answerOut, r.Output)
 	fmt.Fprintln(stdout)
 }

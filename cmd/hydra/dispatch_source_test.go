@@ -36,7 +36,7 @@ func TestDispatch_SourceOnlyNeedsAFence(t *testing.T) {
 func TestDispatch_SourceOnlyRefusesUnsupportedReply(t *testing.T) {
 	first, second := "You can ask for a refund within 90 days.", "You can ask for a refund within 60 days."
 	f := supportHeads(t, first, second)
-	out, _, err := run(t, "dispatch", "--no-stream", "--kind", "writing.support", "--source-only", refundQuestion)
+	out, _, err := runTTY(t, "dispatch", "--no-stream", "--kind", "writing.support", "--source-only", refundQuestion)
 	var status exitStatus
 	if !errors.As(err, &status) || int(status) != groundUnsupported {
 		t.Fatalf("err = %v, want exit %d", err, groundUnsupported)
@@ -57,7 +57,7 @@ func TestDispatch_SourceOnlyRefusesUnsupportedReply(t *testing.T) {
 func TestDispatch_SourceOnlyPassesSupportedReply(t *testing.T) {
 	reply := "Refunds are given within 30 days of purchase."
 	f := supportHeads(t, reply, "Refunds are given within 90 days.")
-	out, cobraOut, err := run(t, "dispatch", "--no-stream", "--kind", "writing.support", "--source-only", refundQuestion)
+	out, cobraOut, err := runTTY(t, "dispatch", "--no-stream", "--kind", "writing.support", "--source-only", refundQuestion)
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
 	}

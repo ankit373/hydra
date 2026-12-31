@@ -961,13 +961,34 @@ func cmdDispatch() *cobra.Command {
 		requirePass  bool
 		sourceOnly   bool
 		sourceFiles  []string
+		jsonOut      bool
 	)
 
 	cmd := &cobra.Command{
 		Use:   "dispatch <prompt>",
 		Short: "Route a prompt to the best available Head",
 		Args:  cobra.MinimumNArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) (err error) {
+			if jsonOut && dryRun {
+				return errors.New("--json reports an answer, and --dry-run asks no model for one")
+			}
+			// Piped, stdout holds the answer alone (#2373). A dry run's plan is
+			// what was asked for, so it stays on stdout.
+			alone := jsonOut || (!dryRun && !stdoutIsTerminal())
+			rep := &dispatchReport{Verdict: verdictNotChecked}
+			if alone {
+				to := answerOut
+				if jsonOut {
+					to = io.Discard
+				}
+				restore := answerAlone(to)
+				defer func() {
+					restore()
+					if jsonOut {
+						err = rep.finish(err)
+					}
+				}()
+			}
 			// An unrecognized --enum must fail here, before anything routes: its
 			// zero value is byte-identical to "no enum given" everywhere else in
 			// this function, so a typo silently routed to the single strongest
@@ -1060,6 +1081,7 @@ func cmdDispatch() *cobra.Command {
 			// silently outranked HYDRA_RUN_ID and made it dead at the only entry
 			// point that matters (#204).
 			runID, taskID := runid.ResolveRun(""), runid.ResolveTask("")
+			rep.RunID = runID
 
 			// Mark the run live for its whole duration. Without this
 			// runlog.LiveRuns() is always empty and nothing, cockpit or desktop
@@ -1295,7 +1317,7 @@ func cmdDispatch() *cobra.Command {
 
 			if effectiveConf > 0 {
 				sw := swarm.New(d, d.Heads(), d)
-				panel := newEnsemblePanelIf(!noStream,
+				panel := newEnsemblePanelIf(!noStream && !jsonOut,
 					fmt.Sprintf("ensemble · target %.1f%% confidence", effectiveConf*100))
 				res, err := sw.RunSPRT(ctx, prompt, swarm.Options{
 					TierHint:      tier,
@@ -1335,6 +1357,7 @@ func cmdDispatch() *cobra.Command {
 					return err
 				}
 				printSPRTResult(res)
+				rep.sprt(res)
 				logTrustRun(res, prompt, domain)
 				writeFanoutHandoff("hydra-ensemble", "SPRT ensemble", prompt,
 					res.Trust.Candidate, file, res.Attempts)
@@ -1348,7 +1371,7 @@ func cmdDispatch() *cobra.Command {
 					mode = swarm.ModeBest
 				}
 				sw := swarm.New(d, d.Heads(), d)
-				panel := newEnsemblePanelIf(!noStream, "swarm · "+string(mode))
+				panel := newEnsemblePanelIf(!noStream && !jsonOut, "swarm · "+string(mode))
 				result, err := sw.Run(ctx, prompt, swarm.Options{
 					Mode:           mode,
 					TierHint:       tier,
@@ -1372,6 +1395,7 @@ func cmdDispatch() *cobra.Command {
 					return err
 				}
 				printSwarmResult(result)
+				rep.swarm(result)
 				var winner string
 				if result.Winner != nil {
 					winner = result.Winner.Output
@@ -1417,9 +1441,8 @@ func cmdDispatch() *cobra.Command {
 				CertifyFrom:  certifyFrom,
 			}
 
-			// Streamed on a terminal only. A pipe keeps the buffered rendering
-			// below byte for byte, so nothing that parses hyctl's output can be
-			// broken by an interactive nicety. --dry-run runs no head at all.
+			// Streamed on a terminal only. A pipe gets the answer in one block,
+			// once it is known. --dry-run runs no head at all.
 			// Every --check judges inside dispatch, so a failed one can ask a stronger head.
 			if !cmd.Flags().Changed("max-escalations") {
 				maxEsc = policy.Escalations(fp)
@@ -1459,7 +1482,7 @@ func cmdDispatch() *cobra.Command {
 			// A streamed answer cannot be taken back once a check rejects it.
 			// Nor can a redacted one, whose placeholders are restored only at the end.
 			streamable := opts.Retry == nil && !sourceOnly && redact == ""
-			if !dryRun && !noStream && streamable && !chunked && isatty.IsTerminal(os.Stdout.Fd()) {
+			if !dryRun && !noStream && streamable && !chunked && !alone {
 				w, h := terminalSize()
 				sr = newStreamRenderer(stdout, runID, w, h, d.CapturesPayloads())
 				opts.OnStream = sr.Handle
@@ -1518,6 +1541,7 @@ func cmdDispatch() *cobra.Command {
 				return nil
 			}
 
+			rep.single(result)
 			// The answer is already on screen, delta by delta, so reprinting
 			// Output would show it twice. Only the numbers are still missing,
 			// since they do not exist until the call returns.
@@ -1534,6 +1558,7 @@ func cmdDispatch() *cobra.Command {
 			}
 			// settle prints why the answer is not passed, and with --require-pass exits on it.
 			settle := func(v *verified) error {
+				rep.checked(v, esc)
 				v.report()
 				if requirePass && v.status() != 0 {
 					return v.status()
@@ -1542,7 +1567,8 @@ func cmdDispatch() *cobra.Command {
 			}
 			certified := func() {
 				if certify > 0 {
-					walk.finish(result, runID, taskID)
+					ok := walk.finish(result, runID, taskID).Certified()
+					rep.Certified = &ok
 				}
 			}
 			finish := func() error {
@@ -1559,10 +1585,14 @@ func cmdDispatch() *cobra.Command {
 				var v verified
 				runChecks(ctx, answerChecks, esc, result, prompt, enumKey, domain, runID, &v)
 				certified()
-				if err := refuseUncovered(answerChecks, esc); err != nil {
+				if reply, err := refuseUncovered(answerChecks, esc); err != nil {
+					rep.checked(&v, esc)
+					rep.Answer = reply
 					return err
 				}
-				fmt.Fprintf(stdout, "\n%s\n\n", result.Output)
+				fmt.Fprintln(stdout)
+				fmt.Fprintln(answerOut, result.Output)
+				fmt.Fprintln(stdout)
 				runGen(&v)
 				return settle(&v)
 			}
@@ -1592,7 +1622,7 @@ func cmdDispatch() *cobra.Command {
 			printDriftNotice(result, domain)
 			fmt.Fprintln(stdout, dimStyle.Render("  "+strings.Repeat("─", 56)))
 			fmt.Fprintln(stdout)
-			fmt.Fprintln(stdout, result.Output)
+			fmt.Fprintln(answerOut, result.Output)
 			fmt.Fprintln(stdout)
 			printRedaction(result)
 			return finish()
@@ -1614,6 +1644,7 @@ func cmdDispatch() *cobra.Command {
 	cmd.Flags().Float64Var(&maxUSD, "max-usd", 0, "spend cap for the request in USD: once the answer and its generated checks have spent it, the remaining checks are not checked (0 = none)")
 	cmd.Flags().StringVar(&redact, "redact", "", "send a hosted model placeholders for detected emails, keys and numbers, and restore them in the answer locally; --redact=names also has a local model measured by `hyctl policy ner` mark names and addresses")
 	cmd.Flags().Lookup("redact").NoOptDefVal = "on"
+	cmd.Flags().BoolVar(&jsonOut, "json", false, "print one JSON object on stdout: answer, model, cost_usd and verdict (passed, failed or not_checked)")
 	cmd.Flags().BoolVar(&noStream, "no-stream", false, "print the answer in one block instead of as it arrives, and draw no fan-out panel (piped output never streams)")
 	// swarm flags
 	cmd.Flags().BoolVar(&doSwarm, "swarm", false, "fan prompt out to multiple heads simultaneously")
@@ -4535,7 +4566,7 @@ func printSPRTResult(r *swarm.SPRTResult) {
 		"why: hyctl trust explain "+trust.TaskHash(r.Prompt)))
 	fmt.Fprintln(stdout)
 	if t.Candidate != "" {
-		fmt.Fprintln(stdout, t.Candidate)
+		fmt.Fprintln(answerOut, t.Candidate)
 		fmt.Fprintln(stdout)
 	}
 }
@@ -4804,7 +4835,7 @@ func printSwarmResult(r *swarm.SwarmResult) {
 
 	// Winner output.
 	if r.Winner != nil && r.Winner.Output != "" {
-		fmt.Fprintln(stdout, r.Winner.Output)
+		fmt.Fprintln(answerOut, r.Winner.Output)
 		fmt.Fprintln(stdout)
 	}
 }
