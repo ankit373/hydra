@@ -33,6 +33,10 @@ import (
 	"time"
 )
 
+// readHeaderTimeout cuts off a client that never finishes its request headers,
+// which would otherwise hold a connection and a goroutine open (gosec G112).
+var readHeaderTimeout = 10 * time.Second
+
 // errDenied is the one reason the gate refuses a destination.
 var errDenied = errors.New("destination is not loopback or an allowed address")
 
@@ -89,7 +93,7 @@ func Start(ctx context.Context, allow []netip.Prefix) (*Gateway, error) {
 	}
 	g := &Gateway{l: l, allow: allow, tunnels: make(map[net.Conn]struct{})}
 	g.tr = newTransport(allow)
-	g.srv = &http.Server{Handler: http.HandlerFunc(g.serve)}
+	g.srv = &http.Server{Handler: http.HandlerFunc(g.serve), ReadHeaderTimeout: readHeaderTimeout}
 	go g.srv.Serve(l)
 	go func() {
 		<-ctx.Done()

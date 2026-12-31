@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -397,5 +398,35 @@ func TestParseAllow_RefusesNamesAndJunk(t *testing.T) {
 		if _, err := ParseAllow([]string{h}); err == nil {
 			t.Errorf("ParseAllow(%q) gave no error", h)
 		}
+	}
+}
+
+// A client that sends half a request line and stops must be cut off, not held
+// open for as long as it likes (#2301).
+func TestGateway_StalledHeadersAreCutOff(t *testing.T) {
+	old := readHeaderTimeout
+	readHeaderTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { readHeaderTimeout = old })
+
+	g, err := Start(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { g.Close() })
+
+	conn, err := net.Dial("tcp", g.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	if _, err := conn.Write([]byte("GET http://127.0.0.1/ HTTP/1.1\r\nHost: 127.0.0.1\r\n")); err != nil {
+		t.Fatal(err)
+	}
+
+	conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_, err = io.Copy(io.Discard, conn)
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		t.Fatal("gateway still held the stalled connection after 5s")
 	}
 }
