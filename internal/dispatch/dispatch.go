@@ -2151,7 +2151,7 @@ const (
 // own loop, so it is its binary whoever called; otherwise the served client's, else direct.
 func Harness(h provider.Head, served string) string {
 	switch {
-	case h.Source == "cli":
+	case h.Source == "cli" || h.Source == "acp":
 		return h.ID
 	case h.Source == "registry":
 		return "agy" // every registry head runs through the agy binary

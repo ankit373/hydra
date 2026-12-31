@@ -149,6 +149,7 @@ type Result struct {
 	StopReason  string
 	ToolCalls   []ToolCall // in the order reported, updates included
 	Permissions []PermissionRequest
+	Stderr      string // what the agent logged, capped at 64 KiB
 }
 
 // Run starts the agent, runs one prompt in a new session rooted at cwd and
@@ -194,6 +195,7 @@ func Run(ctx context.Context, cfg Config, cwd, prompt string, h Handler) (res Re
 	stop, err := runTurn(ctx, c, cwd, prompt)
 	_ = c.Close() // after this no callback runs, so res is ours alone
 	res.StopReason, res.Text, res.Truncated = stop, text.String(), text.Truncated()
+	res.Stderr = c.Stderr()
 	return res, err
 }
 

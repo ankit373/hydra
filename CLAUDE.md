@@ -68,7 +68,9 @@ internal/executor/      ← Native executors: agy, HTTP (API providers and local
 internal/acp/           ← Agent Client Protocol v1 client: JSON-RPC over an agent's stdin/stdout, one line per
                           message. initialize, session/new, session/prompt with streamed updates, session/cancel
                           then a group kill, permission requests answered by a callback (none = reject). Imports
-                          only sandbox and util. `acp/acptest` is a scripted fake agent for tests (#1903).
+                          only sandbox and util. `acp/acptest` is a scripted fake agent for tests (#1903). `[[acp]]` entries
+                          in config.toml (`id`, `command`, `args`, `provider`) become heads with `Source: "acp"`
+                          through `provider/acp`, and `executor.ACPExecutor` runs one session per request (#1904).
 internal/decision/      ← What a decision source is asked and answers, both wire codecs, and `Check`,
                           the one test that refuses a distribution off 1 by more than 1e-6.
 internal/provider/      ← Discovery: cli / env (API keys, plus the OpenRouter model allowlist) / port / agy.
