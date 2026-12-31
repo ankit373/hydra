@@ -5,6 +5,7 @@ package api
 import (
 	"time"
 
+	"github.com/ankit373/hydra/internal/runid"
 	"github.com/ankit373/hydra/internal/runlog"
 	"github.com/ankit373/hydra/internal/tree"
 )
@@ -77,13 +78,15 @@ func (a *API) GetSession(runID string) (*Session, error) {
 	// Slices start empty, never nil: a nil slice marshals to null, and the
 	// frontend iterates these directly. "No edges" and "no session" are
 	// different facts, and Found already carries the second one.
-	s := &Session{
-		RunID: runID, Live: runlog.IsAlive(runID),
-		Timeline: []TimelineEntry{}, Agents: []Agent{}, Edges: []Edge{},
-	}
+	s := &Session{RunID: runID, Timeline: []TimelineEntry{}, Agents: []Agent{}, Edges: []Edge{}}
 	if runID == "" {
 		return s, nil
 	}
+	if !runid.Valid(runID) {
+		s.Error = errInvalidRunID.Error()
+		return s, nil
+	}
+	s.Live = runlog.IsAlive(runID)
 
 	events, err := runlog.Load(runID)
 	if err != nil {
