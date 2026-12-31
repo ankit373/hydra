@@ -143,6 +143,10 @@ const (
 	// result and saved bytes in Meta.
 	KindLoopStep Kind = "loop_step"
 
+	// KindRequest is a request's usage and cost record, written once when it
+	// ends (internal/usage). Derived, so a run without one can still be folded.
+	KindRequest Kind = "request"
+
 	KindError Kind = "error"
 )
 
@@ -231,6 +235,10 @@ type Event struct {
 	// Route is set only on a KindRoute event. Typed rather than Meta, which is
 	// the field shed past MaxEventBytes.
 	Route *Route `json:"route,omitempty"`
+
+	// Request is set only on a KindRequest event: internal/usage's record, kept
+	// raw so this package does not depend on its reader. Not Meta, which is shed.
+	Request json.RawMessage `json:"request,omitempty"`
 
 	// Ref points at bulk content held elsewhere (a path, a hash). Detail is a
 	// short human string. Neither may carry a diff or a full model response.

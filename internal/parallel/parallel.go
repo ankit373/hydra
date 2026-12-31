@@ -26,9 +26,11 @@ import (
 	"github.com/ankit373/hydra/internal/embed"
 	"github.com/ankit373/hydra/internal/evalset"
 	"github.com/ankit373/hydra/internal/policy"
+	"github.com/ankit373/hydra/internal/pricing"
 	"github.com/ankit373/hydra/internal/runid"
 	"github.com/ankit373/hydra/internal/runlog"
 	"github.com/ankit373/hydra/internal/sandbox"
+	"github.com/ankit373/hydra/internal/usage"
 	"github.com/ankit373/hydra/internal/util"
 	"github.com/ankit373/hydra/internal/workspace"
 )
@@ -145,12 +147,7 @@ func Run(ctx context.Context, tasks []Task, opts Options) ([]Result, error) {
 	// package emitted, so an N-task batch had no structure at all in the run log.
 	// Appends are best-effort throughout, a lost event must never fail a task.
 	rl := runlog.New(runID)
-	_ = rl.Append(runlog.Event{
-		Kind:   runlog.KindTaskStarted,
-		Agent:  batchAgent,
-		SpanID: runlog.RequestSpanID(runID),
-		Detail: fmt.Sprintf("parallel batch · %d tasks", len(tasks)),
-	})
+	closeRequest := usage.Open(rl, batchAgent, fmt.Sprintf("parallel batch · %d tasks", len(tasks)))
 
 	g, gctx := errgroup.WithContext(ctx)
 
@@ -187,7 +184,11 @@ func Run(ctx context.Context, tasks []Task, opts Options) ([]Result, error) {
 
 	_ = g.Wait()
 
-	_ = rl.Append(runlog.Event{Kind: runlog.KindTaskFinished, Agent: batchAgent, SpanID: runlog.RequestSpanID(runID)})
+	var db *pricing.DB
+	if dispatchErr == nil {
+		db = d.Pricing()
+	}
+	closeRequest(usage.PriceFrom(db))
 
 	_ = persistResults(results)
 	return results, nil

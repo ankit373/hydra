@@ -241,7 +241,11 @@ func TestEscalate_ExhaustedReturnsLastAnswerNotError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The request record follows the task's close; the close is what is asserted.
 	last := events[len(events)-1]
+	if last.Kind == runlog.KindRequest {
+		last = events[len(events)-2]
+	}
 	if last.Kind != runlog.KindTaskFinished || last.Status != "ok" {
 		t.Errorf("the task closed as %s/%s, want task_finished ok: it was answered", last.Kind, last.Status)
 	}

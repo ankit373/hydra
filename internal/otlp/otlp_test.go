@@ -12,6 +12,7 @@ import (
 
 	"github.com/ankit373/hydra/internal/cost"
 	"github.com/ankit373/hydra/internal/runlog"
+	"github.com/ankit373/hydra/internal/usage"
 	"github.com/ankit373/hydra/internal/waterfall"
 )
 
@@ -359,5 +360,41 @@ func TestExport_CacheTokenAttributes(t *testing.T) {
 	}
 	if _, ok := a[write]; ok {
 		t.Error("a span with no cache writes exports a write count")
+	}
+}
+
+// A request's totals ride on its root span under hydra.request.*, not
+// gen_ai.usage.*, so a collector summing usage over spans counts them once.
+func TestBuild_RequestTotalsOnTheRootSpan(t *testing.T) {
+	root := runlog.SpanIDFor("task-otlp")
+	call := runlog.Event{RunID: "run-otlp", TaskID: "task-otlp", Kind: runlog.KindDispatchFinished,
+		SpanID: "0102030405060708", ParentSpanID: root, Model: "m", InputTokens: 300, OutputTokens: 40, CostUSD: 0.002}
+	rec := usage.Fold([]runlog.Event{call})
+	req, err := usage.RequestEvent(rec, usage.Baseline{}, runlog.Event{RunID: "run-otlp", TaskID: "task-otlp", SpanID: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened := runlog.Event{RunID: "run-otlp", TaskID: "task-otlp", Kind: runlog.KindTaskStarted, SpanID: root}
+	p, err := Build([]*waterfall.Trace{waterfall.Build([]runlog.Event{opened, call, req})}, nil, "hydra", "1.9.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range p.ResourceSpans[0].ScopeSpans[0].Spans {
+		attrs := map[string]Value{}
+		for _, a := range s.Attributes {
+			attrs[a.Key] = a.Value
+		}
+		_, onRoot := attrs["hydra.request.input_tokens"]
+		if isRoot := s.ParentSpanID == ""; isRoot != onRoot {
+			t.Errorf("span %s (root %v) carries request totals: %v", s.Name, isRoot, onRoot)
+		}
+		if onRoot {
+			if _, ok := attrs["gen_ai.usage.input_tokens"]; ok {
+				t.Error("request totals were exported as the root span's own usage")
+			}
+			if v := attrs["hydra.request.input_tokens"].IntValue; v == nil || *v != "300" {
+				t.Errorf("hydra.request.input_tokens = %v, want 300", v)
+			}
+		}
 	}
 }
