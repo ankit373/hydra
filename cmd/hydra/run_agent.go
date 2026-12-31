@@ -368,7 +368,7 @@ func startServe(ctx context.Context, localOnly bool) (*loop.Client, func(), erro
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = serve.Serve(ctx, ln, serve.Handler(r, nil, nil, token))
+		_ = serve.Serve(ctx, ln, serve.Handler(r, nil, nil, token), token)
 	}()
 	stop := func() {
 		cancel()
