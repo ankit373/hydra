@@ -304,6 +304,10 @@ func SpanIDFor(seed string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
+// RequestSpanID is the span a split request's parts nest under: workflow steps
+// and parallel tasks. Derived from the run, so a resumed workflow keeps it.
+func RequestSpanID(runID string) string { return SpanIDFor(runID + "/request") }
+
 // ParentSpan resolves an event's parent, falling back to the task's derived
 // span, which is what Append elides. A span with neither is a root.
 func (e Event) ParentSpan() string {

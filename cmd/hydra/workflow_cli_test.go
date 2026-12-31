@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -11,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ankit373/hydra/internal/dispatch"
+	"github.com/ankit373/hydra/internal/runlog"
 	"github.com/ankit373/hydra/internal/testutil"
 	"github.com/ankit373/hydra/internal/workflow"
 )
@@ -498,5 +501,27 @@ func TestWorkflowRun_ContextIsReadByTheStepsThatNameIt(t *testing.T) {
 		if _, _, err := run(t, tc.args...); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%v: err = %v, want %q", tc.args, err, tc.want)
 		}
+	}
+}
+
+// Every step of one workflow is one request: same run, each its own task, all
+// nested under the run's request span so a fold and a waterfall see one request.
+func TestWorkflow_StepsShareRequestKey(t *testing.T) {
+	testutil.NewSandbox(t)
+	var got dispatch.Options
+	var seen context.Context
+	r := dispatchRouter{runID: "run-wf", dispatchFn: capturedDispatch(&got, &seen)}
+	tasks := map[string]bool{}
+	for _, kind := range []string{"summary", "code.go", "review"} {
+		if _, err := r.Route(context.Background(), "step", workflow.Step{Kind: kind}); err != nil {
+			t.Fatal(err)
+		}
+		if got.RunID != "run-wf" || got.ParentSpan != runlog.RequestSpanID("run-wf") {
+			t.Errorf("%s step: run %q parent %q, want run-wf under its request span", kind, got.RunID, got.ParentSpan)
+		}
+		tasks[got.TaskID] = true
+	}
+	if len(tasks) != 3 {
+		t.Errorf("%d distinct task ids over 3 steps, want 3", len(tasks))
 	}
 }

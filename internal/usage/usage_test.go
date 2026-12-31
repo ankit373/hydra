@@ -109,3 +109,64 @@ func TestFold_RecordedRun(t *testing.T) {
 		}
 	}
 }
+
+func step(task, span, kind, model string, usd float64) []runlog.Event {
+	return []runlog.Event{
+		{RunID: "r1", TaskID: task, Kind: runlog.KindRoute, Domain: kind},
+		{RunID: "r1", TaskID: task, Kind: runlog.KindDispatchFinished, SpanID: span, Model: model,
+			InputTokens: 100, OutputTokens: 10, CostUSD: usd},
+	}
+}
+
+// A workflow mixing a summary step and a code step folds into one record, and
+// each part keeps its own kind of work and check.
+func TestFold_WorkflowStepsAreOneRequest(t *testing.T) {
+	var events []runlog.Event
+	events = append(events, step("s1", "a", "summary", "m1", 0.001)...)
+	events = append(events, step("s2", "b", "code.go", "m2", 0.002)...)
+	events = append(events, step("s3", "c", "review", "m1", 0.003)...)
+	events = append(events, runlog.Event{RunID: "r1", TaskID: "s2", Kind: runlog.KindScore, SpanID: "b",
+		Score: &runlog.Score{Name: "tests", Value: 1, Source: "go test"}})
+	rec := Fold(events)
+
+	if len(rec.Parts) != 3 || rec.TaskID != "" || rec.RunID != "r1" {
+		t.Fatalf("record = %+v, want 3 parts of run r1 under no single task", rec)
+	}
+	kinds := []string{"summary", "code.go", "review"}
+	checks := []string{NotChecked, "go test", NotChecked}
+	for i, p := range rec.Parts {
+		if p.KindOfWork != kinds[i] || p.Check != checks[i] {
+			t.Errorf("part %d = %s/%s, want %s/%s", i, p.KindOfWork, p.Check, kinds[i], checks[i])
+		}
+	}
+	if rec.ByModel["m1"].Calls != 2 || !near(rec.Total.USD, 0.006) {
+		t.Errorf("totals = %+v by model %+v", rec.Total, rec.ByModel)
+	}
+}
+
+func TestFold_ParallelTasksAreOneRequest(t *testing.T) {
+	batch := runlog.Event{RunID: "r1", Kind: runlog.KindTaskStarted, Agent: "parallel-batch",
+		SpanID: runlog.RequestSpanID("r1")}
+	events := append([]runlog.Event{batch}, step("t1", "a", "extract", "m1", 0.001)...)
+	events = append(events, step("t2", "b", "extract", "m2", 0.001)...)
+	rec := Fold(events)
+	if len(rec.Parts) != 2 || rec.Total.Calls != 2 || rec.Parts[0].TaskID == rec.Parts[1].TaskID {
+		t.Errorf("record = %+v, want both tasks as parts of one request", rec)
+	}
+}
+
+// Losing swarm attempts were paid for: they are spend, beside the winner.
+func TestFold_SwarmLosersCountAsSpend(t *testing.T) {
+	attempt := func(span, head, detail string, usd float64) runlog.Event {
+		return runlog.Event{RunID: "r1", TaskID: "t1", Kind: runlog.KindAttempt, SpanID: span,
+			Head: head, Model: head, Status: "ok", CostUSD: usd, Detail: detail}
+	}
+	rec := Fold([]runlog.Event{
+		attempt("a", "h1", "best · winner", 0.004),
+		attempt("b", "h2", "best", 0.002),
+		attempt("c", "h3", "best", 0.001),
+	})
+	if rec.Total.Calls != 3 || !near(rec.Total.USD, 0.007) {
+		t.Errorf("totals = %+v, want all three attempts as spend", rec.Total)
+	}
+}

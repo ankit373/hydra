@@ -125,3 +125,31 @@ func TestDispatch_ClosesTheTaskSpan(t *testing.T) {
 		t.Error("the task span is never closed, so its bar ends at whatever logged last")
 	}
 }
+
+// A split request's part names the request span as its task's parent, so a
+// waterfall draws the step inside the workflow rather than beside it.
+func TestDispatch_TaskSpanNestsUnderTheRequestSpan(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	d := captureDispatcher(t, &config.Config{})
+	req := runlog.RequestSpanID("run-split")
+	if _, err := d.Dispatch(context.Background(), "hello", Options{
+		RunID: "run-split", TaskID: "step-1", ParentSpan: req,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	events, err := runlog.Load("run-split")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range events {
+		if e.Kind == runlog.KindTaskStarted && e.SpanID == runlog.SpanIDFor("step-1") {
+			if e.ParentSpan() != req {
+				t.Errorf("task span parent = %q, want the request span %q", e.ParentSpan(), req)
+			}
+			return
+		}
+	}
+	t.Fatal("no task_started for the step's span")
+}
