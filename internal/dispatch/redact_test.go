@@ -8,11 +8,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/ankit373/hydra/internal/executor"
+	"github.com/ankit373/hydra/internal/handoff"
 	"github.com/ankit373/hydra/internal/policy"
 	"github.com/ankit373/hydra/internal/provider"
 	"github.com/ankit373/hydra/internal/testutil"
@@ -132,6 +134,26 @@ func TestDispatch_UnknownPlaceholderReroutesLocal(t *testing.T) {
 	}
 	if !strings.Contains(res.RedactionMiss, "<<EMAIL_7>>") {
 		t.Errorf("RedactionMiss = %q, want it to name the made-up placeholder", res.RedactionMiss)
+	}
+}
+
+// The rerun is a dispatch of its own, which puts the handoff in front once more (#2549).
+func TestDispatch_LocalRerunGetsTheHandoffOnce(t *testing.T) {
+	d, homeRec := redactPair(t, "Sent to <<EMAIL_7>>.")
+	path := filepath.Join(t.TempDir(), "handoff.json")
+	if err := (&handoff.Handoff{From: "agent-1", Task: "earlier task"}).Save(path); err != nil {
+		t.Fatal(err)
+	}
+	want, err := handoff.Inject(path, redactPrompt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := d.Dispatch(context.Background(), redactPrompt, Options{Redact: true, HandoffFile: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Head.ID != "home" || homeRec.sent() != want {
+		t.Errorf("answered by %q, local head sent %q, want %q", res.Head.ID, homeRec.sent(), want)
 	}
 }
 
