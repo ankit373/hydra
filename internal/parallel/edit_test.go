@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -692,36 +691,6 @@ func TestEnumToTier_MatchesTheRouter(t *testing.T) {
 	}
 }
 
-func TestDiffStats_CountsFromTheBackupWhenGitIsUnavailable(t *testing.T) {
-	dir := t.TempDir()
-	file := filepath.Join(dir, "a.txt")
-	backup := file + ".hydra-bak"
-
-	if err := os.WriteFile(backup, []byte("one\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(file, []byte("one\ntwo\nthree\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	added, removed := diffStats(file, "one\n", "", backup, true)
-	if added != 2 || removed != 0 {
-		t.Errorf("diffStats = (%d, %d), want (2, 0), counted from the backup, not "+
-			"by re-parsing diff(1) (#260)", added, removed)
-	}
-
-	// With no backup at all it falls back to a line-count delta, which must
-	// still report growth rather than zero.
-	noBackup := filepath.Join(dir, "b.txt")
-	if err := os.WriteFile(noBackup, []byte("a\nb\nc\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	added, removed = diffStats(noBackup, "a\n", "", noBackup+".hydra-bak", true)
-	if added == 0 && removed == 0 {
-		t.Error("diffStats reported no change for a file that grew by two lines")
-	}
-}
-
 // The backup is a verbatim copy of the user's source, so other users must not
 // read it (#1945).
 func TestEdit_BackupIsPrivate(t *testing.T) {
@@ -925,57 +894,6 @@ func TestPersistResults_UnwritableLogDirIsReportedNotFatal(t *testing.T) {
 	err := persistResults([]Result{{raw: json.RawMessage(`{"status":"ok"}`)}})
 	if err == nil {
 		t.Error("persistResults reported success with an uncreatable logs directory")
-	}
-}
-
-// In a real repository git holds the baseline, so both the rollback and the
-// line counts come from it rather than from a .hydra-bak that was never written.
-func TestRollbackAndDiffStats_UseGitInARepository(t *testing.T) {
-	s := testutil.NewSandbox(t)
-	if !s.AllowHostBinary(t, "git") {
-		t.Skip("git is not installed on this machine")
-	}
-
-	repo := t.TempDir()
-	git := func(args ...string) {
-		t.Helper()
-		out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v (%s)", args, err, out)
-		}
-	}
-	git("init", "-q")
-	git("config", "user.email", "t@example.com")
-	git("config", "user.name", "t")
-	// Windows git defaults core.autocrlf=true, so a checkout rewrites LF to
-	// CRLF and the restored bytes differ from the committed ones.
-	git("config", "core.autocrlf", "false")
-
-	file := filepath.Join(repo, "a.go")
-	original := "one\n"
-	if err := os.WriteFile(file, []byte(original), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	git("add", "a.go")
-	git("commit", "-qm", "init")
-
-	// diffStats reads git's own numstat.
-	if err := os.WriteFile(file, []byte("one\ntwo\nthree\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	added, removed := diffStats(file, original, repo, file+".hydra-bak", true)
-	if added != 2 || removed != 0 {
-		t.Errorf("diffStats = (%d, %d), want (2, 0) from git numstat", added, removed)
-	}
-
-	// And its line count comes from the file itself, since git has no baseline
-	// for it, reporting 0/0 would read as "nothing changed".
-	fresh := filepath.Join(repo, "fresh.go")
-	if err := os.WriteFile(fresh, []byte("a\nb\nc\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if a, r := diffStats(fresh, "", repo, fresh+".hydra-bak", false); a == 0 && r == 0 {
-		t.Error("a new file reported no lines added")
 	}
 }
 

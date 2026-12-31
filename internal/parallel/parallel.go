@@ -20,7 +20,6 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/ankit373/hydra/internal/config"
-	"github.com/ankit373/hydra/internal/diff"
 	"github.com/ankit373/hydra/internal/dispatch"
 	"github.com/ankit373/hydra/internal/editor"
 	"github.com/ankit373/hydra/internal/embed"
@@ -245,8 +244,8 @@ func runTextTask(ctx context.Context, d *dispatch.Dispatcher, dispatchErr error,
 
 // runEditTask performs an atomic file edit and returns the raw JSON result.
 // Self-contained port of edit.sh, its tests target this package's own
-// extractContent/diffStats/rollback, but shares the KindEdit emission with
-// internal/editor via runlog.LogEdit rather than reimplementing it (#531).
+// extractContent, but shares the KindEdit emission with internal/editor via
+// runlog.LogEdit rather than reimplementing it (#531).
 func runEditTask(ctx context.Context, d *dispatch.Dispatcher, dispatchErr error, task Task, runID, taskID string) json.RawMessage {
 	file := task.File
 	if !filepath.IsAbs(file) {
@@ -347,7 +346,7 @@ func runEditTask(ctx context.Context, d *dispatch.Dispatcher, dispatchErr error,
 	}
 
 	e := &editTask{task: task, file: file, wsName: wsName, resolved: resolved, reg: reg,
-		origContent: origContent, origExisted: origExisted, backup: backup, fp: fp,
+		origContent: origContent, origExisted: origExisted, fp: fp,
 		emb: d.Embedder(), runID: runID, taskID: taskID, cleanupBackup: cleanupBackup}
 	res, vout, failed := e.apply(ctx, dispResult)
 	if !failed || policy.Escalations(fp) == 0 {
@@ -377,7 +376,6 @@ type editTask struct {
 	reg           *workspace.Registry
 	origContent   string
 	origExisted   bool
-	backup        string
 	fp            policy.FilePolicy
 	emb           embed.Embedder
 	runID, taskID string
@@ -389,7 +387,7 @@ type editTask struct {
 // the file is back as it was and a rerun can start from it.
 func (e *editTask) apply(ctx context.Context, r *dispatch.Result) (res EditResult, vout string, failed bool) {
 	task, file, origContent, origExisted := e.task, e.file, e.origContent, e.origExisted
-	gitRoot, backup := e.resolved.GitRoot, e.backup
+	gitRoot := e.resolved.GitRoot
 	early := func(msg string) EditResult {
 		e.cleanupBackup()
 		return EditResult{Label: task.Label, Enum: task.Enum, Mode: "edit", Status: "fail", File: task.File, Error: msg}
@@ -444,16 +442,9 @@ func (e *editTask) apply(ctx context.Context, r *dispatch.Result) (res EditResul
 		return early("rename_failed: " + err.Error()), "", false
 	}
 
-	added, removed := diffStats(file, origContent, gitRoot, backup, origExisted)
-
-	// Enforce the diff-size cap policy declared: registry/policy.yaml's own
-	// doc comment calls it "reject edits changing > N% of file", and nothing
-	// rejected anything before this. A brand-new file has no "percent of
-	// itself changed" to measure, so the cap only applies to modifications.
-	if origExisted {
-		if why, over := e.fp.DiffExceeded(added, removed, strings.Count(origContent, "\n")+1); over {
-			return rolledBack(why, nil), "", false
-		}
+	added, removed, why := editor.DiffStats(e.fp, origContent, newContent+"\n", origExisted)
+	if why != "" {
+		return rolledBack(why, nil), "", false
 	}
 
 	// Validate
@@ -695,48 +686,6 @@ func tscTemplate(gitRoot string) string {
 		return tsc + " --noEmit -p " + gitRoot + "/tsconfig.json"
 	}
 	return tsc + " --noEmit --allowJs --skipLibCheck --target es2022 --lib es2022,dom {file}"
-}
-
-func diffStats(file, origContent, gitRoot, backup string, origExisted bool) (added, removed int) {
-	if gitRoot != "" {
-		out, err := exec.Command("git", "-C", gitRoot, "diff", "--numstat", "--", file).Output()
-		if err == nil {
-			line := strings.TrimSpace(string(out))
-			// Empty numstat means git has no baseline for this path, an
-			// untracked file it has never seen, not that nothing changed.
-			// Returning 0/0 there reported a file the edit had just *created*
-			// as zero lines added, which reads as "nothing happened": the same
-			// #260 shape as the diff(1) hole below, one branch up. Fall through
-			// to the backup and line-count paths instead.
-			if line != "" {
-				fmt.Sscanf(line, "%d\t%d", &added, &removed)
-				return
-			}
-		}
-	}
-	if fileExists(backup) {
-		// From the edit script, not by re-parsing diff(1)'s text: with no
-		// diff(1) on PATH the old code counted zero lines in empty output and
-		// reported a modified file as 0/0 (#260).
-		before, errBefore := os.ReadFile(backup)
-		after, errAfter := os.ReadFile(file)
-		if errBefore == nil && errAfter == nil {
-			added, removed = diff.Stats(before, after)
-			return
-		}
-	}
-	newContent, _ := os.ReadFile(file)
-	newLines := strings.Count(string(newContent), "\n")
-	origLines := 0
-	if origExisted {
-		origLines = strings.Count(origContent, "\n")
-	}
-	if newLines > origLines {
-		added = newLines - origLines
-	} else {
-		removed = origLines - newLines
-	}
-	return
 }
 
 func enumToTier(enum string) string { return dispatch.EnumToTier(enum) }

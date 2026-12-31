@@ -111,25 +111,6 @@ func TestRunValidatorCmd(t *testing.T) {
 	}
 }
 
-// diffStats falls back to in-memory line counting when there is no git root
-// and no backup file.
-func TestDiffStats_InMemory(t *testing.T) {
-	dir := t.TempDir()
-	file := filepath.Join(dir, "f.txt")
-	if err := os.WriteFile(file, []byte("a\nb\nc\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	added, removed := diffStats(file, "a\n", "", file+".no-backup", true)
-	if added != 2 || removed != 0 {
-		t.Errorf("diffStats grow: added=%d removed=%d, want 2/0", added, removed)
-	}
-
-	added, removed = diffStats(file, "a\nb\nc\nd\ne\n", "", file+".no-backup", true)
-	if added != 0 || removed != 2 {
-		t.Errorf("diffStats shrink: added=%d removed=%d, want 0/2", added, removed)
-	}
-}
-
 // extractBetween must not lose content to a line longer than bufio.Scanner's
 // 64 KiB default. It used to: the Scanner stopped, its Err() was never checked,
 // and the empty result was written over the user's file as a success (#168).

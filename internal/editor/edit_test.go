@@ -624,24 +624,6 @@ func TestTSCTemplate_OnlyWhenTSCIsInstalled(t *testing.T) {
 	}
 }
 
-func TestDiffStats_CountsFromTheBackupWhenGitIsUnavailable(t *testing.T) {
-	dir := t.TempDir()
-	file := filepath.Join(dir, "a.txt")
-	backup := file + ".hydra-bak"
-	if err := os.WriteFile(backup, []byte("one\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(file, []byte("one\ntwo\nthree\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	added, removed := diffStats(file, "one\n", "", backup, true)
-	if added != 2 || removed != 0 {
-		t.Errorf("diffStats = (%d, %d), want (2, 0), counted from the edit script, "+
-			"not by re-parsing diff(1) (#260)", added, removed)
-	}
-}
-
 func TestWriteLastEdit_IsReadableByReview(t *testing.T) {
 	testutil.NewSandbox(t)
 
@@ -721,35 +703,6 @@ func TestAtomicWrite_OverwritesAndPreservesContent(t *testing.T) {
 	}
 	if string(raw) != tricky {
 		t.Errorf("content = %q, want it byte-identical", raw)
-	}
-}
-
-// diffStats' last resort is a line-count delta, used when there is neither a
-// git root nor a backup. It must still report a change rather than 0/0, which
-// reads as "nothing happened".
-func TestDiffStats_LineCountFallback(t *testing.T) {
-	dir := t.TempDir()
-	file := filepath.Join(dir, "a.txt")
-	if err := os.WriteFile(file, []byte("a\nb\nc\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	added, removed := diffStats(file, "a\n", "", filepath.Join(dir, "absent.bak"), true)
-	if added == 0 && removed == 0 {
-		t.Error("diffStats reported no change for a file that grew by two lines")
-	}
-
-	// Shrinking is counted as removals, not as negative additions.
-	if err := os.WriteFile(file, []byte("a\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	added, removed = diffStats(file, "a\nb\nc\n", "", filepath.Join(dir, "absent.bak"), true)
-	if removed == 0 {
-		t.Errorf("diffStats = (%d, %d) for a file that shrank", added, removed)
-	}
-	if added < 0 || removed < 0 {
-		t.Errorf("diffStats = (%d, %d); a negative count renders as a bogus number",
-			added, removed)
 	}
 }
 
@@ -984,45 +937,6 @@ func TestLogEdit_IsBestEffort(t *testing.T) {
 	}
 	logEdit(Request{File: "/abs/f.go", RunID: "run-x", TaskID: "task-x"},
 		"before", "after", 1, 0)
-}
-
-// diffStats prefers git when there is a repository, since git knows about
-// staged and committed state that a .hydra-bak does not.
-func TestDiffStats_UsesGitInARepository(t *testing.T) {
-	s := testutil.NewSandbox(t)
-	if !s.AllowHostBinary(t, "git") {
-		t.Skip("git is not installed on this machine")
-	}
-
-	repo := t.TempDir()
-	for _, args := range [][]string{
-		{"init", "-q"},
-		{"config", "user.email", "t@example.com"},
-		{"config", "user.name", "t"},
-		{"config", "core.autocrlf", "false"},
-	} {
-		if out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v (%s)", args, err, out)
-		}
-	}
-
-	file := filepath.Join(repo, "a.go")
-	if err := os.WriteFile(file, []byte("one\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	for _, args := range [][]string{{"add", "a.go"}, {"commit", "-qm", "init"}} {
-		if out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v (%s)", args, err, out)
-		}
-	}
-	if err := os.WriteFile(file, []byte("one\ntwo\nthree\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	added, removed := diffStats(file, "one\n", repo, file+".hydra-bak", true)
-	if added != 2 || removed != 0 {
-		t.Errorf("diffStats = (%d, %d), want (2, 0) from git's own numstat", added, removed)
-	}
 }
 
 // An extension the registry has no validator for must not report a pass: before
