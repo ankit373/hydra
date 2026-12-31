@@ -27,6 +27,7 @@ import (
 	"github.com/ankit373/hydra/internal/pricing"
 	"github.com/ankit373/hydra/internal/runid"
 	"github.com/ankit373/hydra/internal/runlog"
+	"github.com/ankit373/hydra/internal/store"
 	"github.com/ankit373/hydra/internal/usage"
 	"github.com/ankit373/hydra/internal/util"
 	"github.com/ankit373/hydra/internal/workspace"
@@ -497,7 +498,7 @@ func persistResults(results []Result) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, raw, 0o600)
+	return store.WriteThrough(path, raw)
 }
 
 // ── helpers ───────────────────────────────────────────────────────────────────

@@ -20,6 +20,7 @@ import (
 
 	"github.com/ankit373/hydra/internal/build"
 	"github.com/ankit373/hydra/internal/config"
+	"github.com/ankit373/hydra/internal/store"
 	"github.com/ankit373/hydra/internal/util"
 	"github.com/mattn/go-isatty"
 )
@@ -125,7 +126,7 @@ func resolveLatest() string {
 	if latest != "" {
 		s := state{CheckedAt: time.Now(), LatestVersion: latest}
 		if data, err := json.Marshal(s); err == nil {
-			_ = os.WriteFile(cachePath, data, 0o600)
+			_ = store.WriteThrough(cachePath, data)
 		}
 	}
 	return latest
