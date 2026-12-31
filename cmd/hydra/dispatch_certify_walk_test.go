@@ -50,7 +50,7 @@ func TestDispatch_CertifyWalksToSecondHeadOnFutility(t *testing.T) {
 	seedHead(t, "litellm/b", 150)
 	a, b := f.called("a"), f.called("b")
 
-	out, cobraOut, err := run(t, certifyArgs("--certify", "0.05", "--certify-candidates", "2")...)
+	out, cobraOut, err := runTTY(t, certifyArgs("--certify", "0.05", "--certify-candidates", "2")...)
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
 	}
@@ -90,7 +90,7 @@ func TestDispatch_CertifyWalksToSecondHeadOnFutility(t *testing.T) {
 func TestDispatch_CertifyStopsAtCandidateBudget(t *testing.T) {
 	testutil.NewSandbox(t)
 	f := litellmHeads(t, map[string]string{"a": "The total is 450 dollars.", "b": "It is 450 dollars.", "c": "The total is 120 dollars."}, "summary.general")
-	out, cobraOut, err := run(t, certifyArgs("--certify", "0.05", "--certify-candidates", "2")...)
+	out, cobraOut, err := runTTY(t, certifyArgs("--certify", "0.05", "--certify-candidates", "2")...)
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
 	}
@@ -105,7 +105,7 @@ func TestDispatch_CertifyStopsAtCandidateBudget(t *testing.T) {
 // a's call is estimated near half b's, so a ceiling of $0.0001 fits a and leaves too little for b.
 func TestDispatch_CertifyRespectsCostCeiling(t *testing.T) {
 	_, f := escalating(t, "summary", "The total is 450 dollars. "+strings.Repeat("Paid in full. ", 300), "The total is 120 dollars.")
-	out, cobraOut, err := run(t, certifyArgs("--certify", "0.05", "--max-cost", "0.0001")...)
+	out, cobraOut, err := runTTY(t, certifyArgs("--certify", "0.05", "--max-cost", "0.0001")...)
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
 	}

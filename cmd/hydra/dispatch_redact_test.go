@@ -14,7 +14,7 @@ func TestDispatchRedact_HostedHeadSeesPlaceholdersOnly(t *testing.T) {
 	testutil.NewSandbox(t)
 	f := litellmHeads(t, map[string]string{"a": "Sent to <<EMAIL_1>>."}, "summary.general")
 
-	out, cobraOut, err := run(t, "dispatch", "--no-stream", "--redact", "reply to sam.lee@example.com about the refund")
+	out, cobraOut, err := runTTY(t, "dispatch", "--no-stream", "--redact", "reply to sam.lee@example.com about the refund")
 	if err != nil {
 		t.Fatalf("dispatch: %v\n%s%s", err, out, cobraOut)
 	}

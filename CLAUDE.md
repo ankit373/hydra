@@ -580,6 +580,10 @@ hyctl dispatch --tier local "write a User DTO in TypeScript"   # alias for grunt
 # this kind in the last 14 days gets one dim line under the route line (#1877)
 hyctl dispatch --kind summary "summarise these meeting notes"
 
+# Piped, stdout is the answer alone and the rest goes to stderr; --json adds model, cost, verdict (#2373)
+hyctl dispatch --kind extraction "return only JSON with vendor and total: ..." | jq .total
+hyctl dispatch --json --kind summary "summarise these meeting notes" | jq -r .verdict
+
 # Preview the routing/fallback chain without executing
 hyctl dispatch --dry-run --enum STANDARD "add pagination"
 

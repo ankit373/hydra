@@ -82,7 +82,7 @@ func TestDocs_GroundExamplesRun(t *testing.T) {
 				testutil.NewSandbox(t)
 				litellmHeads(t, map[string]string{"a": files["summary.txt"]}, "summary")
 				writeFiles(t, files)
-				out, _, err := run(t, shellWords(c)[1:]...)
+				out, _, err := runTTY(t, shellWords(c)[1:]...)
 				if err != nil {
 					t.Fatalf("%s: %v\n%s", c, err, out)
 				}
@@ -104,7 +104,7 @@ func TestDispatch_SourceFileReachesTheHeadFenced(t *testing.T) {
 	f := litellmHeads(t, map[string]string{"a": "It was 9.9 hours."}, "summary")
 	writeFiles(t, map[string]string{"report.txt": weeklyReport, "notes.txt": "Refunds rose."})
 
-	out, _, err := run(t, "dispatch", "--no-stream", "--kind", "summary", "--max-escalations", "0", "--check", "ground",
+	out, _, err := runTTY(t, "dispatch", "--no-stream", "--kind", "summary", "--max-escalations", "0", "--check", "ground",
 		"--source-file", "report.txt", "--source-file", "notes.txt", "summarise this")
 	if err != nil {
 		t.Fatal(err)

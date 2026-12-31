@@ -50,7 +50,7 @@ func TestDispatch_PolicyCertifiesMatchingKind(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, cobraOut, err := run(t, labelArgs(t, "--kind", "classification", "--certify-candidates", "1")...)
+	out, cobraOut, err := runTTY(t, labelArgs(t, "--kind", "classification", "--certify-candidates", "1")...)
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
 	}
@@ -66,7 +66,7 @@ func TestDispatch_PolicyCertifiesMatchingKind(t *testing.T) {
 		{"--kind", "summary"},                          // another kind is untouched
 		{"--kind", "classification", "--certify", "0"}, // an explicit flag wins
 	} {
-		out, cobraOut, err := run(t, labelArgs(t, extra...)...)
+		out, cobraOut, err := runTTY(t, labelArgs(t, extra...)...)
 		if err != nil {
 			t.Fatalf("%v: dispatch failed: %v (%s)", extra, err, cobraOut)
 		}

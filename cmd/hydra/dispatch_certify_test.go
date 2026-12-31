@@ -78,7 +78,7 @@ func TestDispatch_CertifyAcceptsWithCalibratedChecks(t *testing.T) {
 	dispatchable(t, "billing")
 	seedLabels(t, 60)
 
-	out, cobraOut, err := run(t, labelArgs(t, "--certify", "0.05", "--certify-candidates", "1")...)
+	out, cobraOut, err := runTTY(t, labelArgs(t, "--certify", "0.05", "--certify-candidates", "1")...)
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
 	}
@@ -129,7 +129,7 @@ func TestDispatch_CertifyIgnoresChecksThatDidNotRun(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	out, cobraOut, err := run(t, labelArgs(t, "--certify", "0.05", "--certify-candidates", "1")...)
+	out, cobraOut, err := runTTY(t, labelArgs(t, "--certify", "0.05", "--certify-candidates", "1")...)
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
 	}
@@ -143,7 +143,7 @@ func TestDispatch_CertifyNotVerifiedWithFewLabels(t *testing.T) {
 	dispatchable(t, "billing")
 	seedLabels(t, 20)
 
-	out, cobraOut, err := run(t, labelArgs(t, "--certify", "0.05", "--certify-candidates", "1")...)
+	out, cobraOut, err := runTTY(t, labelArgs(t, "--certify", "0.05", "--certify-candidates", "1")...)
 	if err != nil {
 		t.Fatalf("not verified must not be an error: %v (%s)", err, cobraOut)
 	}
@@ -160,7 +160,7 @@ func TestDispatch_CertifyNotVerifiedWithFewLabels(t *testing.T) {
 func TestDispatch_CertifyFailedCheckIsFutile(t *testing.T) {
 	dispatchable(t, "refund")
 	seedLabels(t, 60) // the head answers "refund", which the label check fails
-	out, cobraOut, err := run(t, labelArgs(t, "--certify", "0.05", "--certify-candidates", "1")...)
+	out, cobraOut, err := runTTY(t, labelArgs(t, "--certify", "0.05", "--certify-candidates", "1")...)
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
 	}
@@ -171,7 +171,7 @@ func TestDispatch_CertifyFailedCheckIsFutile(t *testing.T) {
 
 func TestDispatch_CertifyWithoutCheckSaysSo(t *testing.T) {
 	dispatchable(t, "billing")
-	out, _, err := run(t, "dispatch", "--no-stream", "--tier", "6", "--certify", "0.05", "label this ticket")
+	out, _, err := runTTY(t, "dispatch", "--no-stream", "--tier", "6", "--certify", "0.05", "label this ticket")
 	if err != nil || !strings.Contains(out, "not verified: no check for this kind") {
 		t.Fatalf("err %v\n%s", err, out)
 	}
@@ -195,7 +195,7 @@ func TestDispatch_CertifyAndConfidenceRefused(t *testing.T) {
 func TestDispatch_CertifyOffChangesNothing(t *testing.T) {
 	dispatchable(t, "billing")
 	seedLabels(t, 60)
-	out, cobraOut, err := run(t, labelArgs(t)...)
+	out, cobraOut, err := runTTY(t, labelArgs(t)...)
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
 	}

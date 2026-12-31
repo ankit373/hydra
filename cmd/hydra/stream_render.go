@@ -17,9 +17,7 @@ import (
 
 // streamRenderer draws a dispatch as it arrives.
 //
-// Only used when stdout is a terminal. A pipe keeps the buffered rendering it
-// has always had, byte for byte, so a script that parses hyctl's output cannot
-// be broken by an interactive nicety.
+// Only used when stdout is a terminal. A pipe gets the answer alone, in one block.
 type streamRenderer struct {
 	w      io.Writer
 	runID  string

@@ -25,7 +25,7 @@ func genHeads(t *testing.T, answer string) {
 
 func TestDispatch_CheckGen_RunsGeneratorForKind(t *testing.T) {
 	genHeads(t, "refund")
-	out, cobraOut, err := run(t, "dispatch", "--no-stream", "--tier", "6", "--kind", "classification", "--check", "gen", genPrompt)
+	out, cobraOut, err := runTTY(t, "dispatch", "--no-stream", "--tier", "6", "--kind", "classification", "--check", "gen", genPrompt)
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
 	}
@@ -44,7 +44,7 @@ func TestDispatch_CheckGen_RunsGeneratorForKind(t *testing.T) {
 
 func TestDispatch_CheckGen_NoKindNotChecked(t *testing.T) {
 	genHeads(t, "refund")
-	out, cobraOut, err := run(t, "dispatch", "--no-stream", "--tier", "6", "--check", "gen", genPrompt)
+	out, cobraOut, err := runTTY(t, "dispatch", "--no-stream", "--tier", "6", "--check", "gen", genPrompt)
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
 	}
@@ -56,7 +56,7 @@ func TestDispatch_CheckGen_NoKindNotChecked(t *testing.T) {
 
 func TestDispatch_CheckGen_BudgetStopsChecks(t *testing.T) {
 	genHeads(t, "refund")
-	out, cobraOut, err := run(t, "dispatch", "--no-stream", "--tier", "6", "--kind", "classification",
+	out, cobraOut, err := runTTY(t, "dispatch", "--no-stream", "--tier", "6", "--kind", "classification",
 		"--check", "gen", "--max-usd", "0.000000001", genPrompt)
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
@@ -80,7 +80,7 @@ func TestDispatch_CheckGenFields_PrintsEveryBrokenField(t *testing.T) {
 {"name": "total", "type": "number", "required": true}, {"name": "date", "type": "string", "from_source": true},
 {"name": "ref", "type": "string", "required": true}]`))
 	prompt := "Pull vendor, total, date and ref as JSON.\n" + util.WrapUntrusted("DOCUMENT", "Acme Ltd, total 1,200.50, due 30 June")
-	out, cobraOut, err := run(t, "dispatch", "--no-stream", "--tier", "6", "--kind", "extraction", "--check", "gen:fields", prompt)
+	out, cobraOut, err := runTTY(t, "dispatch", "--no-stream", "--tier", "6", "--kind", "extraction", "--check", "gen:fields", prompt)
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
 	}
@@ -99,7 +99,7 @@ func TestDispatch_FieldsAndRoundtripMergePerField(t *testing.T) {
 		`[{"name": "vendor", "type": "string", "required": true, "from_source": true}, {"name": "total", "type": "number", "required": true},
 {"name": "date", "type": "string", "from_source": true}, {"name": "paid", "type": "bool", "required": true}]`))
 	prompt := "Pull vendor, total, date and paid as JSON.\n" + util.WrapUntrusted("DOCUMENT", "Acme Ltd, total 1,200.50, due 30 June, paid")
-	out, cobraOut, err := run(t, "dispatch", "--no-stream", "--tier", "6", "--kind", "extraction",
+	out, cobraOut, err := runTTY(t, "dispatch", "--no-stream", "--tier", "6", "--kind", "extraction",
 		"--check", "gen:fields", "--check", "gen:roundtrip", prompt)
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
@@ -126,7 +126,7 @@ func TestDispatch_SchemaSkipsWriterCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	prompt := "Pull vendor and total as JSON.\n" + util.WrapUntrusted("DOCUMENT", "Acme Ltd, total 1,200.50")
-	out, cobraOut, err := run(t, "dispatch", "--no-stream", "--tier", "6", "--schema", schema, prompt)
+	out, cobraOut, err := runTTY(t, "dispatch", "--no-stream", "--tier", "6", "--schema", schema, prompt)
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
 	}
@@ -157,7 +157,7 @@ func TestDispatch_CheckGenTests_NotCheckedWithoutAGoFile(t *testing.T) {
 		"gen:tests=app.py": "NOT CHECKED  gen:tests  generated tests cover Go only for now, so app.py is not checked",
 	} {
 		genHeads(t, "def f(): pass")
-		out, cobraOut, err := run(t, "dispatch", "--no-stream", "--tier", "6", "--kind", "code", "--check", check, "fix f")
+		out, cobraOut, err := runTTY(t, "dispatch", "--no-stream", "--tier", "6", "--kind", "code", "--check", check, "fix f")
 		if err != nil {
 			t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
 		}
@@ -180,7 +180,7 @@ func TestDispatch_CheckGenAddsTheWritersSum(t *testing.T) {
 	s, _ := dispatchable(t, `{"items": [{"amount": 40}, {"amount": 2.50}], "total": 45.00}`)
 	s.FakeBinary(t, "claude", testutil.EchoScript(`{"fields": [{"name": "items", "type": "list", "required": true},
 {"name": "total", "type": "number", "required": true}], "sums": {"total": "items[].amount"}}`))
-	out, cobraOut, err := run(t, "dispatch", "--no-stream", "--tier", "6", "--kind", "extraction", "--check", "gen", "Pull the invoice lines and total as JSON.")
+	out, cobraOut, err := runTTY(t, "dispatch", "--no-stream", "--tier", "6", "--kind", "extraction", "--check", "gen", "Pull the invoice lines and total as JSON.")
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
 	}

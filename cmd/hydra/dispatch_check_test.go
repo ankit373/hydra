@@ -21,7 +21,7 @@ func TestDispatch_CheckGround_FlagsAnInventedNumber(t *testing.T) {
 
 	prompt := "Summarise this invoice.\n\n" +
 		util.WrapUntrusted("CONTEXT", "The invoice total is 120 dollars, due on 3 March.")
-	out, cobraOut, err := run(t, "dispatch", "--no-stream", "--tier", "6", "--check", "ground", prompt)
+	out, cobraOut, err := runTTY(t, "dispatch", "--no-stream", "--tier", "6", "--check", "ground", prompt)
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
 	}
@@ -69,7 +69,7 @@ func TestDispatch_CheckGround_FlagsAnInventedNumber(t *testing.T) {
 func TestDispatch_CheckGround_UnfencedPromptIsNotChecked(t *testing.T) {
 	dispatchable(t, "The total is 450 dollars.")
 
-	out, cobraOut, err := run(t, "dispatch", "--no-stream", "--tier", "6", "--check", "ground",
+	out, cobraOut, err := runTTY(t, "dispatch", "--no-stream", "--tier", "6", "--check", "ground",
 		"summarise the invoice")
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
@@ -109,7 +109,7 @@ func spanScores(t *testing.T) []runlog.Score {
 func TestDispatch_CheckMatch_AcceptsAllowedLabel(t *testing.T) {
 	dispatchable(t, "billing")
 
-	out, cobraOut, err := run(t, "dispatch", "--no-stream", "--tier", "6",
+	out, cobraOut, err := runTTY(t, "dispatch", "--no-stream", "--tier", "6",
 		"--check", "match:labels="+labelsFile(t, "billing\nbug\nhow-to\n"), "label this ticket: I was charged twice")
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
@@ -125,7 +125,7 @@ func TestDispatch_CheckMatch_AcceptsAllowedLabel(t *testing.T) {
 func TestDispatch_CheckMatch_RefusesOther(t *testing.T) {
 	dispatchable(t, "refund")
 
-	out, cobraOut, err := run(t, "dispatch", "--no-stream", "--tier", "6",
+	out, cobraOut, err := runTTY(t, "dispatch", "--no-stream", "--tier", "6",
 		"--check", "match:labels="+labelsFile(t, "billing\nbug\nhow-to\n"), "label this ticket: I was charged twice")
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
@@ -144,7 +144,7 @@ func TestDispatch_CheckCmd_ReadsTheAnswer(t *testing.T) {
 	}
 	s.FakeBinary(t, "contains", checker)
 
-	out, cobraOut, err := run(t, "dispatch", "--no-stream", "--tier", "6",
+	out, cobraOut, err := runTTY(t, "dispatch", "--no-stream", "--tier", "6",
 		"--check", "cmd:contains total {file}", "--check", "cmd:contains due_date {file}",
 		"pull the invoice number and total from this email as JSON")
 	if err != nil {
@@ -179,7 +179,7 @@ var invoicePrompt = "Summarise this invoice.\n\n" +
 func requirePass(t *testing.T, answer, prompt string) (exitStatus, string) {
 	t.Helper()
 	dispatchable(t, answer)
-	out, cobraOut, err := run(t, "dispatch", "--no-stream", "--tier", "6", "--check", "ground", "--require-pass", prompt)
+	out, cobraOut, err := runTTY(t, "dispatch", "--no-stream", "--tier", "6", "--check", "ground", "--require-pass", prompt)
 	var status exitStatus
 	if err != nil && !errors.As(err, &status) {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
@@ -219,7 +219,7 @@ func TestDispatch_RequirePassRefusedWithoutCheck(t *testing.T) {
 // Without the flag the exit stays 0, but the answer still says it is not verified.
 func TestDispatch_NotVerifiedLineWithoutFlag(t *testing.T) {
 	dispatchable(t, "The total is 450 dollars.")
-	out, cobraOut, err := run(t, "dispatch", "--no-stream", "--tier", "6", "--check", "ground", invoicePrompt)
+	out, cobraOut, err := runTTY(t, "dispatch", "--no-stream", "--tier", "6", "--check", "ground", invoicePrompt)
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
 	}
@@ -238,7 +238,7 @@ func TestParseCheck_CitationsIsALedgerGatedOracle(t *testing.T) {
 func TestDispatch_CheckSum_InventedTotalFailsWithBothNumbers(t *testing.T) {
 	dispatchable(t, `{"items": [{"amount": 40}, {"amount": 2.5}], "total": 45.00}`)
 
-	out, cobraOut, err := run(t, "dispatch", "--no-stream", "--tier", "6", "--max-escalations", "0",
+	out, cobraOut, err := runTTY(t, "dispatch", "--no-stream", "--tier", "6", "--max-escalations", "0",
 		"--check", "sum:total=items[].amount", "pull the line amounts and total from this receipt as JSON")
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
