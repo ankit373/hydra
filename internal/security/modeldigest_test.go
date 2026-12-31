@@ -32,6 +32,8 @@ func TestFingerprintHeads_DetectsASwappedModel(t *testing.T) {
 		t.Errorf("a first sighting must be a baseline, not a finding: %+v", first.Binaries[0])
 	}
 
+	record(t, ollamaHead("ollama/qwen3", "sha256:aaa"))
+
 	// Same digest: a re-probe is not a finding.
 	same := FingerprintHeads([]provider.Head{ollamaHead("ollama/qwen3", "sha256:aaa")})
 	if same.Changed != 0 || same.New != 0 {

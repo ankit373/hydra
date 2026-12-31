@@ -82,7 +82,7 @@ func AssessPosture(r *Report, chain ledger.ChainResult) Posture {
 		warning = append(warning, "the access policy is fail-open while denials are occurring")
 	}
 	if r.SupplyChain.Changed > 0 {
-		warning = append(warning, fmt.Sprintf("%d head binary(ies) changed since last seen", r.SupplyChain.Changed))
+		warning = append(warning, fmt.Sprintf("%d head binary(ies) changed and not accepted", r.SupplyChain.Changed))
 	}
 
 	switch {

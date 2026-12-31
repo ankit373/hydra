@@ -10,8 +10,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ankit373/hydra/internal/config"
@@ -35,15 +37,17 @@ type binaryRecord struct {
 	FirstSeen string `json:"firstSeen"`
 }
 
-// HeadBinary is one CLI head's binary and whether it moved since last seen.
+// HeadBinary is one CLI head's binary and whether it moved since it was accepted.
 type HeadBinary struct {
 	HeadID string `json:"headId"`
 	Path   string `json:"path"`
 	SHA256 string `json:"sha256"`
 	Size   int64  `json:"size"`
-	// New is a binary with no prior fingerprint, a baseline, not a finding.
+	// New is a binary with no recorded fingerprint: not a finding, but a change
+	// to it cannot be seen until Record saves one.
 	New bool `json:"new,omitempty"`
-	// Changed means the content hash differs from the stored one.
+	// Changed means the content hash differs from the accepted one. It stays
+	// set until AcceptHead.
 	Changed bool `json:"changed,omitempty"`
 	// Previous is the hash this replaced, when Changed.
 	Previous  string `json:"previous,omitempty"`
@@ -63,103 +67,136 @@ type SupplyChain struct {
 // filesystem path in the same store.
 func modelKey(headID string) string { return "model:" + headID }
 
-// fingerprintModel records a local model's weight digest and reports whether
-// it moved. Reported through HeadBinary because it is the same finding with a
-// different artifact: something that answers prompts was replaced without
-// anyone choosing that. Path carries the head's endpoint, since a model has no
-// path and leaving it blank reads as unknown rather than not-applicable.
-func fingerprintModel(h provider.Head, store map[string]binaryRecord, now string, sc *SupplyChain) (HeadBinary, bool) {
-	digest := h.Meta["model_digest"]
-	if digest == "" {
-		return HeadBinary{}, false
-	}
-	key := modelKey(h.ID)
-	prev, known := store[key]
+// acceptCommand is what a person runs once they know a change was an upgrade.
+func acceptCommand(headID string) string { return "hyctl security accept " + headID }
 
-	hb := HeadBinary{HeadID: h.ID, Path: h.Endpoint, SHA256: digest}
-	switch {
-	case !known:
-		hb.New, hb.FirstSeen = true, now
-		sc.New++
-	case prev.SHA256 != digest:
-		hb.Changed, hb.Previous, hb.FirstSeen = true, prev.SHA256, prev.FirstSeen
-		sc.Changed++
-	default:
-		hb.FirstSeen = prev.FirstSeen
+// fingerprint reads what answers for h right now: a CLI agent's binary, or the
+// digest a local model server reports, since a model has no file of its own.
+// ok is false when the head has nothing local to fingerprint.
+func fingerprint(h provider.Head, store map[string]binaryRecord) (key string, rec binaryRecord, ok bool, err error) {
+	if h.Executable == "" {
+		digest := h.Meta["model_digest"]
+		return modelKey(h.ID), binaryRecord{SHA256: digest}, digest != "", nil
 	}
-	if hb.FirstSeen == "" {
-		hb.FirstSeen = now
+	info, err := os.Stat(h.Executable)
+	if err != nil {
+		return "", rec, true, err
 	}
-	store[key] = binaryRecord{SHA256: digest, FirstSeen: hb.FirstSeen}
-	return hb, true
+	if info.IsDir() {
+		return "", rec, true, fmt.Errorf("%s is a directory", h.Executable)
+	}
+	rec = binaryRecord{Size: info.Size(), ModTime: info.ModTime().UTC().Format(time.RFC3339)}
+	// The cheap fingerprint matched, so the content is taken to be unchanged and
+	// not re-read. This is the documented limit above.
+	prev := store[h.Executable]
+	if prev.Size == rec.Size && prev.ModTime == rec.ModTime && prev.SHA256 != "" {
+		rec.SHA256 = prev.SHA256
+		return h.Executable, rec, true, nil
+	}
+	rec.SHA256, err = hashOnce(h.Executable, rec)
+	return h.Executable, rec, true, err
 }
 
-// FingerprintHeads hashes each CLI head's binary, compares it against the
-// stored fingerprint, and persists the new state. Heads with no executable
-// (API-key and port-sourced providers) are skipped, there is no local
-// artifact to fingerprint.
+// hashed remembers each binary's hash for this process. A changed binary is not
+// saved until it is accepted, and a view that polls must not re-read it each time.
+var hashed sync.Map // hashKey -> string
+
+type hashKey struct {
+	path, modTime string
+	size          int64
+}
+
+func hashOnce(path string, rec binaryRecord) (string, error) {
+	key := hashKey{path, rec.ModTime, rec.Size}
+	if sum, ok := hashed.Load(key); ok {
+		return sum.(string), nil
+	}
+	sum, err := hashFile(path)
+	if err == nil {
+		hashed.Store(key, sum)
+	}
+	return sum, err
+}
+
+// FingerprintHeads compares each CLI head's binary and each local model's digest
+// with the accepted fingerprint. It saves nothing, so a change is reported every
+// time until someone accepts it. Heads with no local artifact are skipped.
 func FingerprintHeads(heads []provider.Head) SupplyChain {
-	store := loadBinaryStore(binaryStorePath())
-	now := time.Now().UTC().Format(time.RFC3339)
+	sc, _ := compareHeads(heads, loadBinaryStore(binaryStorePath()))
+	return sc
+}
+
+// compareHeads also returns what was read, keyed as the store keys it.
+func compareHeads(heads []provider.Head, store map[string]binaryRecord) (SupplyChain, map[string]binaryRecord) {
 	var sc SupplyChain
-
+	seen := map[string]binaryRecord{}
 	for _, h := range heads {
-		if h.Executable == "" {
-			// A local model has no binary of its own, but Ollama pulls
-			// unsigned weights from a public registry, so a swapped model
-			// silently owns every dispatch that routes to it. The server's
-			// own digest is the handle, compared the same way a binary is.
-			if hb, ok := fingerprintModel(h, store, now, &sc); ok {
-				sc.Binaries = append(sc.Binaries, hb)
-			}
+		key, rec, ok, err := fingerprint(h, store)
+		if !ok {
 			continue
 		}
-		info, err := os.Stat(h.Executable)
-		if err != nil || info.IsDir() {
-			sc.Unfingerprintable++
-			continue
-		}
-		size, mod := info.Size(), info.ModTime().UTC().Format(time.RFC3339)
-		prev, known := store[h.Executable]
-
-		// The cheap fingerprint matched, so the content is taken to be
-		// unchanged and not re-read. This is the documented limit above.
-		if known && prev.Size == size && prev.ModTime == mod && prev.SHA256 != "" {
-			sc.Binaries = append(sc.Binaries, HeadBinary{
-				HeadID: h.ID, Path: h.Executable, SHA256: prev.SHA256,
-				Size: size, FirstSeen: prev.FirstSeen,
-			})
-			continue
-		}
-
-		sum, err := hashFile(h.Executable)
 		if err != nil {
 			sc.Unfingerprintable++
 			continue
 		}
-		hb := HeadBinary{HeadID: h.ID, Path: h.Executable, SHA256: sum, Size: size}
+		hb := HeadBinary{HeadID: h.ID, Path: h.Executable, SHA256: rec.SHA256, Size: rec.Size}
+		if hb.Path == "" {
+			// A model has no path, and a blank one reads as unknown.
+			hb.Path = h.Endpoint
+		}
+		prev, known := store[key]
+		hb.FirstSeen = prev.FirstSeen
 		switch {
 		case !known:
-			hb.New, hb.FirstSeen = true, now
+			hb.New = true
 			sc.New++
-		case prev.SHA256 != sum:
-			hb.Changed, hb.Previous, hb.FirstSeen = true, prev.SHA256, prev.FirstSeen
+		case prev.SHA256 != rec.SHA256:
+			hb.Changed, hb.Previous = true, prev.SHA256
 			sc.Changed++
-		default:
-			// Size or mtime moved but the content did not, a touch or a
-			// reinstall of the same build. Not a finding.
-			hb.FirstSeen = prev.FirstSeen
 		}
-		if hb.FirstSeen == "" {
-			hb.FirstSeen = now
-		}
-		store[h.Executable] = binaryRecord{SHA256: sum, Size: size, ModTime: mod, FirstSeen: hb.FirstSeen}
+		seen[key] = rec
 		sc.Binaries = append(sc.Binaries, hb)
 	}
-
 	sort.Slice(sc.Binaries, func(i, j int) bool { return sc.Binaries[i].HeadID < sc.Binaries[j].HeadID })
-	saveBinaryStore(binaryStorePath(), store)
-	return sc
+	return sc, seen
+}
+
+// RecordHeads saves a fingerprint for every head that has none and says how
+// many. A changed one is left alone: only AcceptHead replaces a fingerprint.
+func RecordHeads(heads []provider.Head) (int, error) {
+	store := loadBinaryStore(binaryStorePath())
+	_, seen := compareHeads(heads, store)
+	now, added := time.Now().UTC().Format(time.RFC3339), 0
+	for key, rec := range seen {
+		if _, known := store[key]; !known {
+			rec.FirstSeen = now
+			store[key] = rec
+			added++
+		}
+	}
+	if added == 0 {
+		return 0, nil
+	}
+	return added, saveBinaryStore(binaryStorePath(), store)
+}
+
+// AcceptHead makes what answers for the head now the fingerprint later changes
+// are measured against, and returns what it replaced.
+func AcceptHead(heads []provider.Head, headID string) (HeadBinary, error) {
+	i := slices.IndexFunc(heads, func(h provider.Head) bool { return h.ID == headID })
+	if i < 0 {
+		return HeadBinary{}, fmt.Errorf("no model %q found on this machine, see `hyctl probe`", headID)
+	}
+	store := loadBinaryStore(binaryStorePath())
+	sc, seen := compareHeads(heads[i:i+1], store)
+	if len(sc.Binaries) == 0 {
+		return HeadBinary{}, fmt.Errorf("%s has no binary or model digest to accept", headID)
+	}
+	for key, rec := range seen {
+		rec.FirstSeen = time.Now().UTC().Format(time.RFC3339)
+		store[key] = rec
+	}
+	return sc.Binaries[0], saveBinaryStore(binaryStorePath(), store)
 }
 
 func hashFile(path string) (string, error) {
@@ -189,17 +226,12 @@ func loadBinaryStore(path string) map[string]binaryRecord {
 	return out
 }
 
-// saveBinaryStore persists best-effort: failing to record a fingerprint must
-// never fail the security report it was gathered for.
-func saveBinaryStore(path string, store map[string]binaryRecord) {
+func saveBinaryStore(path string, store map[string]binaryRecord) error {
 	raw, err := json.Marshal(store)
 	if err != nil {
-		return
+		return err
 	}
-	if os.MkdirAll(filepath.Dir(path), 0o700) != nil {
-		return
-	}
-	_ = os.WriteFile(path, raw, 0o600)
+	return writeState(path, raw)
 }
 
 // supplyChainCheck reports head-binary integrity.
@@ -209,28 +241,33 @@ func supplyChainCheck(sc SupplyChain) Check {
 		return Check{Name: name, Status: "no local binaries",
 			Detail: "no CLI-sourced head was discovered, so there is no local artifact to fingerprint"}
 	}
+	const unrecorded = "a change to a binary with no recorded fingerprint cannot be seen; run `hyctl security record`"
 	if sc.Changed > 0 {
+		names := changedBinaries(sc)
 		return Check{Name: name, Status: fmt.Sprintf("%d binary(ies) CHANGED", sc.Changed),
-			Detail: changedBinarySummary(sc) + ", an agent binary was replaced since it was last seen; " +
-				"an upgrade looks identical to a swap here, so confirm it was one"}
+			Detail: strings.Join(names, ", ") + ", an agent binary was replaced since it was accepted; " +
+				"an upgrade looks identical to a swap here, so confirm it was one, then run `" +
+				acceptCommand(strings.Join(names, " ")) + "`"}
 	}
 	if sc.New == len(sc.Binaries) {
-		return Check{Name: name, Status: fmt.Sprintf("%d baselined", sc.New),
-			Detail: "first run: fingerprints recorded, so a later change to any of these binaries will be reported"}
+		return Check{Name: name, Status: fmt.Sprintf("%d not recorded", sc.New), Detail: unrecorded}
 	}
-	return Check{Name: name, Status: fmt.Sprintf("%d unchanged", len(sc.Binaries)-sc.New),
+	status := fmt.Sprintf("%d unchanged", len(sc.Binaries)-sc.New)
+	if sc.New > 0 {
+		return Check{Name: name, Status: fmt.Sprintf("%s, %d not recorded", status, sc.New), Detail: unrecorded}
+	}
+	return Check{Name: name, Status: status,
 		Detail: "no head binary has changed since its fingerprint was recorded; two limits on that claim, " +
 			"a replacement preserving both size and mtime would not be re-hashed, and the stored baseline " +
 			"is a plain file, so anything able to write ~/.hydra can forge this result"}
 }
 
-func changedBinarySummary(sc SupplyChain) string {
+func changedBinaries(sc SupplyChain) []string {
 	var names []string
 	for _, b := range sc.Binaries {
 		if b.Changed {
 			names = append(names, b.HeadID)
 		}
 	}
-	sort.Strings(names)
-	return strings.Join(names, ", ")
+	return names // Binaries is already sorted by head
 }

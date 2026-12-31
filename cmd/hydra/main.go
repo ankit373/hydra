@@ -373,6 +373,8 @@ func runInit(ctx context.Context) error {
 
 	fmt.Fprintln(stdout, dimStyle.Render("  Scanning your machine for AI models..."))
 	result := probe.Run(ctx)
+	// Best effort, like the policy above: hyctl security says when none is recorded.
+	_, _ = security.RecordHeads(result.Heads)
 	defer tui.OwnTerminal()()
 
 	if len(result.Heads) == 0 {
@@ -3203,9 +3205,64 @@ func cmdSecurity() *cobra.Command {
 	cmd.Flags().BoolVar(&csvOut, "csv", false, "one row per OWASP LLM Top-10 category (id,edition,name,status,gap_age_days,detail)")
 	cmd.Flags().BoolVar(&execOut, "exec", false, "executive summary: the verdict, open risk by severity, and framework exposure")
 	cmd.Flags().BoolVar(&attestOut, "attest", false, "checkable attestation: posture, evidence state, rules in force, and a digest")
-	cmd.AddCommand(cmdSecurityTrifecta())
+	cmd.AddCommand(cmdSecurityTrifecta(), cmdSecurityRecord(), cmdSecurityAccept())
 	return cmd
 }
+
+func cmdSecurityRecord() *cobra.Command {
+	return &cobra.Command{
+		Use:   "record",
+		Short: "Save today's coverage and a fingerprint of each model not seen before",
+		Long: "hyctl security only reads. This saves what it compares against: one coverage point for\n" +
+			"the trend and gap ages, and a fingerprint for each agent binary or local model that has\n" +
+			"none. A binary that changed is not touched, see hyctl security accept. Fit for a daily job.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			added, rep, err := security.Record(probe.Run(cmd.Context()).Heads)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(stdout, "  %s  coverage %.0f%%, %d new fingerprint(s)\n",
+				okStyle.Render("RECORDED"), rep.Coverage.PercentCovered, added)
+			for _, b := range rep.SupplyChain.Binaries {
+				if b.Changed {
+					fmt.Fprintf(stdout, "  %s  %s changed and is not accepted\n", warnStyle.Render("CHANGED"), util.SafeTerminal(b.HeadID))
+				}
+			}
+			return nil
+		},
+	}
+}
+
+func cmdSecurityAccept() *cobra.Command {
+	return &cobra.Command{
+		Use:   "accept <model>...",
+		Short: "Accept a changed agent binary or local model as the one to compare against",
+		Long: "A changed binary is reported until you accept it. An upgrade and a swap look the same to\n" +
+			"hydra, so make sure it was an upgrade first.",
+		Args: cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			heads := probe.Run(cmd.Context()).Heads
+			for _, id := range args {
+				b, err := security.AcceptHead(heads, id)
+				if err != nil {
+					return err
+				}
+				was := "no fingerprint before"
+				if b.Changed {
+					was = "was " + shortHash(b.Previous)
+				} else if !b.New {
+					was = "unchanged"
+				}
+				fmt.Fprintf(stdout, "  %s  %s %s (%s)\n", okStyle.Render("ACCEPTED"),
+					util.SafeTerminal(id), shortHash(b.SHA256), was)
+			}
+			return nil
+		},
+	}
+}
+
+func shortHash(s string) string { return util.SafeTerminal(s[:min(len(s), 19)]) }
 
 func cmdSecurityTrifecta() *cobra.Command {
 	var jsonOut bool
@@ -3694,6 +3751,10 @@ func printExposures(r *security.Report) {
 	for _, e := range r.Exposures {
 		where := okStyle.Render("local")
 		switch {
+		case e.Refused:
+			where = okStyle.Render("refused")
+		case e.Held:
+			where = dimStyle.Render("ASKED")
 		case e.Remote && e.Known:
 			where = warnStyle.Render("REMOTE")
 		case e.Remote:

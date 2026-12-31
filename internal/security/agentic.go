@@ -161,14 +161,15 @@ func credentialsIn(env []string) []string {
 // provenance, and the baseline is a plain file, so never Enforced.
 func asi04SupplyChain(sc SupplyChain) Category {
 	c := Category{ID: "ASI04", Name: "Agentic Supply Chain"}
-	if len(sc.Binaries) == 0 {
+	recorded := len(sc.Binaries) - sc.New
+	if recorded == 0 {
 		c.Status = Gap
 		c.Detail = "nothing is fingerprinted, so a replaced agent binary or swapped model would go unnoticed"
 		return c
 	}
 	c.Status = Configured
 	c.Detail = fmt.Sprintf("%d artifact(s) fingerprinted and MCP servers carry a trust lifecycle, though "+
-		"origin is not verified and the stored baseline is not itself tamper-evident", len(sc.Binaries))
+		"origin is not verified and the stored baseline is not itself tamper-evident", recorded)
 	return c
 }
 
@@ -273,7 +274,7 @@ func asi10RogueAgents(sc SupplyChain, chain ledger.ChainResult) Category {
 	if sc.Changed > 0 {
 		c.Status = Partial
 		c.Detail = fmt.Sprintf("the ledger is hash-chained and intact, but %d fingerprinted artifact(s) "+
-			"changed since last seen and have not been reviewed", sc.Changed)
+			"changed and have not been accepted", sc.Changed)
 		return c
 	}
 	c.Status = Configured
