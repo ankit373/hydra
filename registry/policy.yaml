@@ -27,6 +27,9 @@
 # real value for both. A misspelled or non-numeric field name matches nothing
 # rather than everything, so `enum_teir_lte: 3` is inert, not universal (#848).
 #
+# Any other key hyctl does not know, at the top level, in `defaults` or in an
+# `apply`, stops the command with the line and the closest known key (#2478).
+#
 # Settings a rule can apply.
 #
 #   ══ General: any kind of work ═══════════════════════════════

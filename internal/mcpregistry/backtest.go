@@ -2,7 +2,11 @@
 
 package mcpregistry
 
-import "context"
+import (
+	"context"
+
+	"github.com/ankit373/hydra/internal/util"
+)
 
 // KnownIncident is one documented, real MCP-security incident used to prove
 // the scoring pipeline actually catches what it was built to catch, the
@@ -99,7 +103,7 @@ func BacktestTyposquat() []TyposquatBacktestResult {
 		results = append(results, TyposquatBacktestResult{
 			Pair:     pair,
 			Detected: sig.Available && sig.Impact < 0,
-			Distance: levenshtein(pair.Registered, pair.Typosquat),
+			Distance: util.EditDistance(pair.Registered, pair.Typosquat),
 		})
 	}
 	return results

@@ -17,6 +17,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/ankit373/hydra/internal/util"
 	"github.com/ankit373/hydra/registry"
 )
 
@@ -71,6 +72,33 @@ type policyFile struct {
 	Rules    []policyRule `yaml:"rules"`
 }
 
+// UnmarshalYAML refuses a top-level key nothing reads. With `default:` for
+// `defaults:`, every limit in the block is off (#2478).
+func (p *policyFile) UnmarshalYAML(n *yaml.Node) error {
+	var got map[string]yaml.Node
+	if err := n.Decode(&got); err != nil {
+		return err
+	}
+	for _, key := range slices.Sorted(maps.Keys(got)) {
+		if err := knownKey(n, key, topKeys); err != nil {
+			return err
+		}
+	}
+	type plain policyFile
+	return n.Decode((*plain)(p))
+}
+
+// knownKey is an error when key is not one of known, naming the closest that is.
+func knownKey(n *yaml.Node, key string, known []string) error {
+	if slices.Contains(known, key) {
+		return nil
+	}
+	closest := slices.MinFunc(known, func(a, b string) int {
+		return util.EditDistance(key, a) - util.EditDistance(key, b)
+	})
+	return fmt.Errorf("line %d: unknown key %q, the closest known key is %q", lineOf(n, key), key, closest)
+}
+
 type policyRule struct {
 	Name  string                 `yaml:"name"`
 	When  map[string]interface{} `yaml:"when"`
@@ -80,13 +108,16 @@ type policyRule struct {
 // settings are the FilePolicy keys a block sets.
 type settings map[string]interface{}
 
-// UnmarshalYAML refuses a numeric setting that is not a number. Read as 0,
-// `max_cost_usd: 0,50` would mean no limit.
+// UnmarshalYAML refuses a key no FilePolicy field has, and a numeric setting
+// that is not a number. Read as 0, `max_cost_usd: 0,50` would mean no limit.
 func (s *settings) UnmarshalYAML(n *yaml.Node) error {
 	if err := n.Decode((*map[string]interface{})(s)); err != nil {
 		return err
 	}
 	for _, key := range slices.Sorted(maps.Keys(*s)) {
+		if err := knownKey(n, key, settingKeys); err != nil {
+			return err
+		}
 		if numericKeys[key] && !isNumber((*s)[key]) {
 			return fmt.Errorf("line %d: %s is %q, want a number", lineOf(n, key), key, fmt.Sprint((*s)[key]))
 		}
@@ -187,14 +218,19 @@ func (e *FilePolicyEngine) Decide(spec Spec) FilePolicy {
 }
 
 // Keys lists the policy.yaml keys a FilePolicy can set.
-func Keys() []string { return yamlKeys(false) }
+func Keys() []string { return slices.Clone(settingKeys) }
 
 // EnforcedKeys lists the keys some caller reads, per the enforced tag.
-func EnforcedKeys() []string { return yamlKeys(true) }
+func EnforcedKeys() []string { return yamlKeys(reflect.TypeFor[FilePolicy](), true) }
 
-func yamlKeys(enforcedOnly bool) []string {
+// The keys a settings block and the file itself may hold.
+var (
+	settingKeys = yamlKeys(reflect.TypeFor[FilePolicy](), false)
+	topKeys     = yamlKeys(reflect.TypeFor[policyFile](), false)
+)
+
+func yamlKeys(t reflect.Type, enforcedOnly bool) []string {
 	var keys []string
-	t := reflect.TypeFor[FilePolicy]()
 	for i := range t.NumField() {
 		f := t.Field(i)
 		key := f.Tag.Get("yaml")
