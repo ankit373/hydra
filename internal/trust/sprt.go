@@ -24,6 +24,7 @@ type Target struct {
 type Source struct {
 	ID         string // calibration key: the head's own ID, e.g. "ollama/qwen3:4b"
 	Family     string // base-model family, for the correlation discount ("" = independent)
+	Model      string // the model behind it, one vote however many sources serve it ("" = unknown)
 	EstCostUSD float64
 }
 
@@ -156,10 +157,17 @@ func Run(ctx context.Context, task Task, sources []Source, exec Executor, cal *C
 
 	res := &Result{Decision: DecisionStoppedOnBudget}
 	var votes []vote
-	familySeen := map[string]bool{}
+	familySeen, modelSeen := map[string]bool{}, map[string]bool{}
+	cfg.families = make(map[string]string, len(sources))
+	for _, s := range sources {
+		cfg.families[s.ID] = s.Family
+	}
 	var seenIDs, seenFamilies, seenTexts []string
 
 	for _, src := range order {
+		if src.Model != "" && modelSeen[src.Model] {
+			continue // the same model through another provider is not a second opinion
+		}
 		cost := src.EstCostUSD
 		if t.MaxCostUSD > 0 && res.SpentUSD+cost > t.MaxCostUSD {
 			break // next sample would blow the budget
@@ -184,6 +192,7 @@ func Run(ctx context.Context, task Task, sources []Source, exec Executor, cal *C
 			weight = cfg.familyDiscount(src.Family)
 		}
 		familySeen[src.Family] = true
+		modelSeen[src.Model] = true
 
 		votes = append(votes, vote{src: src, text: ans.Text, weight: weight})
 		hyps := scoreHypotheses(votes, cal, task.Domain, cfg.equiv)
@@ -322,14 +331,15 @@ type runConfig struct {
 	allowUncalibrated bool
 	observe           Observer
 	accept            float64
-	coAgreement       *CoAgreement // nil: coagreement.jsonl, read and appended to
+	coAgreement       *CoAgreement      // nil: coagreement.jsonl, read and appended to
+	families          map[string]string // each source's family by ID, for records that name it otherwise
 }
 
 func (c *runConfig) familyDiscount(family string) float64 {
 	if c.coAgreement != nil {
 		return c.coAgreement.Discount(family)
 	}
-	return FamilyDiscount(DefaultCoAgreementPath(), family)
+	return FamilyDiscount(DefaultCoAgreementPath(), family, c.families)
 }
 
 // WithCoAgreement takes the family discount from co instead of coagreement.jsonl,

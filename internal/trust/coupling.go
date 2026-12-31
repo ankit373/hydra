@@ -142,7 +142,7 @@ func (c *CoAgreement) Discount(family string) float64 {
 	if c.discount == nil {
 		c.discount = map[string]float64{}
 	}
-	d := discountFrom(c.records, family)
+	d := discountFrom(c.records, family, nil)
 	c.discount[family] = d
 	return d
 }
@@ -192,6 +192,7 @@ func loadCoAgreement(path string) []coAgreementRecord {
 		}
 		out = append(out, r)
 	}
+	relabel(out)
 
 	if statErr == nil {
 		coAgreementCacheMu.Lock()
@@ -201,24 +202,47 @@ func loadCoAgreement(path string) []coAgreementRecord {
 	return out
 }
 
+// relabel gives every record of a source the family its newest record names. Records
+// from before families were the model's vendor name the provider it was reached through.
+func relabel(records []coAgreementRecord) {
+	latest := map[string]string{}
+	for _, r := range records {
+		for _, s := range r.Sources {
+			latest[s.ID] = s.Family
+		}
+	}
+	for _, r := range records {
+		for i, s := range r.Sources {
+			r.Sources[i].Family = latest[s.ID]
+		}
+	}
+}
+
 // FamilyCoupling reports family's measured excess same-family agreement: the
 // empirical rate at which two DIFFERENT same-family sources agree, minus the
 // rate at which two different-family sources agree, the measurable
 // definition of "these are correlated, not independently confirming." ok is
 // false below minCoAgreementSamples same-family pairs.
 func FamilyCoupling(path, family string) (j float64, ok bool) {
-	return couplingFrom(loadCoAgreement(path), family)
+	return couplingFrom(loadCoAgreement(path), family, nil)
 }
 
-// couplingFrom is FamilyCoupling over records already read.
-func couplingFrom(records []coAgreementRecord, family string) (j float64, ok bool) {
+// couplingFrom is FamilyCoupling over records already read. known is the family of
+// each source by ID, which wins over the one recorded.
+func couplingFrom(records []coAgreementRecord, family string, known map[string]string) (j float64, ok bool) {
+	inFamily := func(s coAgreementSource) bool {
+		if f, ok := known[s.ID]; ok {
+			return f == family
+		}
+		return s.Family == family
+	}
 	var sameAgree, sameTotal, diffAgree, diffTotal int
 	for _, r := range records {
 		for i := 0; i < len(r.Sources); i++ {
 			for k := i + 1; k < len(r.Sources); k++ {
 				a, b := r.Sources[i], r.Sources[k]
 				agreed := a.Cluster == b.Cluster
-				if a.Family == family && b.Family == family {
+				if inFamily(a) && inFamily(b) {
 					sameTotal++
 					if agreed {
 						sameAgree++
@@ -328,13 +352,14 @@ func AllFamilyCoupling(path string) map[string]FamilyCouplingResult {
 // with no measured excess correlation (J=0) is not discounted at all, and a
 // family whose members are nearly always identical (J→1) contributes almost
 // nothing on a repeat vote. Falls back to defaultCorrelationDiscount below
-// minCoAgreementSamples.
-func FamilyDiscount(path, family string) float64 {
-	return discountFrom(loadCoAgreement(path), family)
+// minCoAgreementSamples. known is each current source's family by ID, so history
+// recorded under another name for it still counts.
+func FamilyDiscount(path, family string, known map[string]string) float64 {
+	return discountFrom(loadCoAgreement(path), family, known)
 }
 
-func discountFrom(records []coAgreementRecord, family string) float64 {
-	j, ok := couplingFrom(records, family)
+func discountFrom(records []coAgreementRecord, family string, known map[string]string) float64 {
+	j, ok := couplingFrom(records, family, known)
 	if !ok {
 		return defaultCorrelationDiscount
 	}

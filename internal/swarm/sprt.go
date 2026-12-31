@@ -48,7 +48,7 @@ func (s *Swarm) Sources(prompt string, heads []provider.Head) []trust.Source {
 		if s.pricing != nil {
 			cost = s.pricing.EstimateCost(rank.UITier(h), estIn, estIn/2)
 		}
-		sources = append(sources, trust.Source{ID: h.ID, Family: h.Provider, EstCostUSD: cost})
+		sources = append(sources, trust.Source{ID: h.ID, Family: provider.Family(h), Model: provider.Model(h), EstCostUSD: cost})
 	}
 	return sources
 }
