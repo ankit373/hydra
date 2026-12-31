@@ -10,6 +10,7 @@ import (
 	"sort"
 	"sync"
 
+	"github.com/ankit373/hydra/internal/executor"
 	"github.com/ankit373/hydra/internal/provider"
 	"github.com/ankit373/hydra/internal/rank"
 	"github.com/ankit373/hydra/internal/trust"
@@ -18,11 +19,23 @@ import (
 // Result is the output of a full machine scan.
 type Result struct {
 	Heads    []provider.Head // all discovered heads, ranked best → worst
-	Cortex   *provider.Head  // highest-ranked head, recommended as Cortex
+	Cortex   *provider.Head  // highest-ranked head that can run here, nil when none can
 	Warnings []string        // non-fatal provider failures, e.g. a corrupted models.json overlay
 	// Scores is why each head ranks where it does, keyed by head id: what the
 	// catalogue declared and what this machine's verified history made of it.
 	Scores map[string]rank.Score
+}
+
+// Runnable is the heads something on this machine can drive, best first. Heads
+// also lists the rest, so a surface can say why each one is out.
+func (r *Result) Runnable() []provider.Head {
+	var out []provider.Head
+	for _, h := range r.Heads {
+		if executor.Unroutable(h) == "" {
+			out = append(out, h)
+		}
+	}
+	return out
 }
 
 // Run concurrently queries every registered provider and returns a ranked Result.
@@ -106,8 +119,8 @@ func runWith(ctx context.Context, providers []provider.Provider, lookup rank.Loo
 	ranked, scores := rank.ByMeasured(all, lookup)
 
 	r := &Result{Heads: ranked, Warnings: warnings, Scores: scores}
-	if len(ranked) > 0 {
-		r.Cortex = &ranked[0]
+	if can := r.Runnable(); len(can) > 0 {
+		r.Cortex = &can[0]
 	}
 	return r
 }

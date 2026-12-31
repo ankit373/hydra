@@ -99,6 +99,29 @@ func TestRunWith_CortexIsTheTopRankedHead(t *testing.T) {
 	}
 }
 
+// The best model on paper is no main model when nothing here can run it (#2372).
+func TestRunWith_CortexSkipsHeadsNothingCanRun(t *testing.T) {
+	stuck := head("strong", 99, false)
+	stuck.Executable = "" // what discovery leaves when agy is not on PATH
+	ps := []provider.Provider{&fakeProvider{id: "a", heads: []provider.Head{stuck, head("weak", 10, false)}}}
+
+	res := RunWith(context.Background(), ps)
+	if res.Cortex == nil || res.Cortex.ID != "weak" {
+		t.Errorf("Cortex = %+v, want the best head that can run", res.Cortex)
+	}
+	if len(res.Heads) != 2 || res.Heads[0].ID != "strong" {
+		t.Errorf("heads = %+v, want both still listed, best first", res.Heads)
+	}
+	if got := res.Runnable(); len(got) != 1 || got[0].ID != "weak" {
+		t.Errorf("Runnable() = %+v, want weak alone", got)
+	}
+
+	res = RunWith(context.Background(), []provider.Provider{&fakeProvider{id: "a", heads: []provider.Head{stuck}}})
+	if res.Cortex != nil || len(res.Runnable()) != 0 || len(res.Heads) != 1 {
+		t.Errorf("got cortex %+v and %d heads, want no Cortex and the head listed", res.Cortex, len(res.Heads))
+	}
+}
+
 // The documented guarantee: one broken provider must not block the rest.
 func TestRunWith_AFailingProviderDoesNotHideTheOthers(t *testing.T) {
 	good := &fakeProvider{id: "good", heads: []provider.Head{head("g", 70, false)}}
