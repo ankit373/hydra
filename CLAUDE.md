@@ -741,6 +741,9 @@ hyctl eval classify ; hyctl eval classify --json
 # A run as a waterfall of spans, then drill into one span's prompt and response
 hyctl trace view ; hyctl trace view <run-id> --span <id> ; hyctl trace view --json
 
+# One request's record: each part's model, task type, cost and check, its routing, totals
+hyctl trace request --last ; hyctl trace request <run-id> --json
+
 # Was the answer right? A verdict on a span, appended after the fact
 hyctl trace score --span <id> --name tests --value 1 --comment "suite passed"
 hyctl oracle verify --span <id> --domain go -- go test ./...   # attributes its own verdict
