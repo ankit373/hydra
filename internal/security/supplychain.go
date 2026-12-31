@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -165,20 +166,25 @@ func compareHeads(heads []provider.Head, store map[string]binaryRecord) (SupplyC
 // RecordHeads saves a fingerprint for every head that has none and says how
 // many. A changed one is left alone: only AcceptHead replaces a fingerprint.
 func RecordHeads(heads []provider.Head) (int, error) {
-	store := loadBinaryStore(binaryStorePath())
-	_, seen := compareHeads(heads, store)
-	now, added := time.Now().UTC().Format(time.RFC3339), 0
-	for key, rec := range seen {
-		if _, known := store[key]; !known {
-			rec.FirstSeen = now
-			store[key] = rec
-			added++
-		}
-	}
-	if added == 0 {
+	known := loadBinaryStore(binaryStorePath())
+	_, seen := compareHeads(heads, known) // hashes outside the lock
+	maps.DeleteFunc(seen, func(key string, _ binaryRecord) bool { _, ok := known[key]; return ok })
+	if len(seen) == 0 {
 		return 0, nil
 	}
-	return added, saveBinaryStore(binaryStorePath(), store)
+	added := 0
+	err := updateBinaryStore(func(records map[string]binaryRecord) error {
+		now := time.Now().UTC().Format(time.RFC3339)
+		for key, rec := range seen {
+			if _, ok := records[key]; !ok { // another process may have been first
+				rec.FirstSeen = now
+				records[key] = rec
+				added++
+			}
+		}
+		return nil
+	})
+	return added, err
 }
 
 // AcceptHead makes what answers for the head now the fingerprint later changes
@@ -188,16 +194,20 @@ func AcceptHead(heads []provider.Head, headID string) (HeadBinary, error) {
 	if i < 0 {
 		return HeadBinary{}, fmt.Errorf("no model %q found on this machine, see `hyctl probe`", headID)
 	}
-	store := loadBinaryStore(binaryStorePath())
-	sc, seen := compareHeads(heads[i:i+1], store)
-	if len(sc.Binaries) == 0 {
-		return HeadBinary{}, fmt.Errorf("%s has no binary or model digest to accept", headID)
-	}
-	for key, rec := range seen {
-		rec.FirstSeen = time.Now().UTC().Format(time.RFC3339)
-		store[key] = rec
-	}
-	return sc.Binaries[0], saveBinaryStore(binaryStorePath(), store)
+	var replaced HeadBinary
+	err := updateBinaryStore(func(records map[string]binaryRecord) error {
+		sc, seen := compareHeads(heads[i:i+1], records)
+		if len(sc.Binaries) == 0 {
+			return fmt.Errorf("%s has no binary or model digest to accept", headID)
+		}
+		replaced = sc.Binaries[0]
+		for key, rec := range seen {
+			rec.FirstSeen = time.Now().UTC().Format(time.RFC3339)
+			records[key] = rec
+		}
+		return nil
+	})
+	return replaced, err
 }
 
 func hashFile(path string) (string, error) {
@@ -216,23 +226,26 @@ func hashFile(path string) (string, error) {
 // loadBinaryStore reads the fingerprint store; anything unreadable yields an
 // empty store, which re-baselines rather than failing the report.
 func loadBinaryStore(path string) map[string]binaryRecord {
-	out := map[string]binaryRecord{}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return out
-	}
-	if json.Unmarshal(raw, &out) != nil {
+	raw, _ := os.ReadFile(path)
+	return parseBinaryStore(raw)
+}
+
+func parseBinaryStore(raw []byte) map[string]binaryRecord {
+	var out map[string]binaryRecord
+	if json.Unmarshal(raw, &out) != nil || out == nil {
 		return map[string]binaryRecord{}
 	}
 	return out
 }
 
-func saveBinaryStore(path string, records map[string]binaryRecord) error {
-	raw, err := json.Marshal(records)
-	if err != nil {
-		return err
-	}
-	return store.Write(path, raw)
+func updateBinaryStore(edit func(map[string]binaryRecord) error) error {
+	return store.Update(binaryStorePath(), func(old []byte) ([]byte, error) {
+		records := parseBinaryStore(old)
+		if err := edit(records); err != nil {
+			return nil, err
+		}
+		return json.Marshal(records)
+	})
 }
 
 // supplyChainCheck reports head-binary integrity.

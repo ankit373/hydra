@@ -12,7 +12,6 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -22,6 +21,7 @@ import (
 	"github.com/ankit373/hydra/internal/provider"
 	"github.com/ankit373/hydra/internal/runlog"
 	"github.com/ankit373/hydra/internal/store"
+	"github.com/ankit373/hydra/internal/util"
 )
 
 // Default caps on idle work: one job, and one day's total.
@@ -71,7 +71,6 @@ type Env struct {
 type Scheduler struct {
 	env       Env
 	busy      atomic.Bool
-	mu        sync.Mutex
 	lastEvent map[string]time.Time // newest event per conversation, from this tick's Seen
 }
 
@@ -269,10 +268,7 @@ func interrupted(ctx context.Context, arrived *atomic.Bool, limit time.Duration,
 }
 
 func (s *Scheduler) reject(job Job, res Result, p Pack, v Verdict, now time.Time) Result {
-	n, err := nextNumber(s.env.Dir, job.Conv)
-	if err == nil {
-		err = writeJSON(filepath.Join(convDir(s.env.Dir, job.Conv), fmt.Sprintf("pack-%d.rejected.json", n)), Staged{p, v})
-	}
+	n, err := savePack(s.env.Dir, job.Conv, "pack-%d.rejected.json", Staged{p, v})
 	res.Outcome, res.Pack = OutcomeRejected, n
 	if err != nil {
 		res.Reason += " (not saved: " + err.Error() + ")"
@@ -284,12 +280,9 @@ func (s *Scheduler) reject(job Job, res Result, p Pack, v Verdict, now time.Time
 
 func (s *Scheduler) stage(job Job, res Result, p Pack, v Verdict, t Turns, now time.Time) Result {
 	s.log(runlog.KindIdleVerified, job, verdictMeta(v))
-	n, err := nextNumber(s.env.Dir, job.Conv)
+	n, err := 0, s.env.Store.Pin(PinOwner(job.Conv), originalRefs(t.Turns[p.Covers.From:p.Covers.To], t.Files, p))
 	if err == nil {
-		err = s.env.Store.Pin(PinOwner(job.Conv), originalRefs(t.Turns[p.Covers.From:p.Covers.To], t.Files, p))
-	}
-	if err == nil {
-		err = writeJSON(filepath.Join(convDir(s.env.Dir, job.Conv), fmt.Sprintf("pack-%d.json", n)), Staged{p, v})
+		n, err = savePack(s.env.Dir, job.Conv, "pack-%d.json", Staged{p, v})
 	}
 	if err != nil {
 		res.Outcome, res.Reason = OutcomeRejected, "not staged: "+err.Error()
@@ -370,6 +363,25 @@ func packNumbers(dir, conv string, rejected bool) ([]int, error) {
 	return out, nil
 }
 
+// savePack writes st under the next free number. The lock keeps another process
+// from taking the same number and replacing the pack.
+func savePack(dir, conv, name string, st Staged) (int, error) {
+	packs := filepath.Join(convDir(dir, conv), "packs")
+	if err := os.MkdirAll(filepath.Dir(packs), 0o700); err != nil {
+		return 0, err
+	}
+	lock, err := util.Lock(util.LockPath(packs))
+	if err != nil {
+		return 0, err
+	}
+	defer lock.Unlock()
+	n, err := nextNumber(dir, conv)
+	if err != nil {
+		return 0, err
+	}
+	return n, writeJSON(filepath.Join(filepath.Dir(packs), fmt.Sprintf(name, n)), st)
+}
+
 func nextNumber(dir, conv string) (int, error) {
 	n := 0
 	for _, rej := range []bool{false, true} {
@@ -440,10 +452,13 @@ func (s *Scheduler) spentPath() string { return filepath.Join(s.env.Dir, "spent.
 
 // nightLeft is how much of today's cap is unused.
 func (s *Scheduler) nightLeft(now time.Time) time.Duration {
+	raw, _ := os.ReadFile(s.spentPath())
+	return s.leftOf(raw, now)
+}
+
+func (s *Scheduler) leftOf(raw []byte, now time.Time) time.Duration {
 	var sp spent
-	if raw, err := os.ReadFile(s.spentPath()); err == nil {
-		_ = json.Unmarshal(raw, &sp)
-	}
+	_ = json.Unmarshal(raw, &sp)
 	if sp.Day != now.Format("2006-01-02") {
 		return s.env.MaxNight
 	}
@@ -451,18 +466,23 @@ func (s *Scheduler) nightLeft(now time.Time) time.Duration {
 }
 
 func (s *Scheduler) addSpent(now time.Time, d time.Duration) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	used := s.env.MaxNight - s.nightLeft(now) + d
-	_ = writeJSON(s.spentPath(), spent{now.Format("2006-01-02"), int64(used / time.Second)})
+	_ = store.Update(s.spentPath(), func(old []byte) ([]byte, error) {
+		used := s.env.MaxNight - s.leftOf(old, now) + d
+		return marshal(spent{now.Format("2006-01-02"), int64(used / time.Second)})
+	})
 }
 
 func writeJSON(path string, v any) error {
-	raw, err := json.MarshalIndent(v, "", "  ")
+	raw, err := marshal(v)
 	if err != nil {
 		return err
 	}
-	return store.Write(path, append(raw, '\n'))
+	return store.Write(path, raw)
+}
+
+func marshal(v any) ([]byte, error) {
+	raw, err := json.MarshalIndent(v, "", "  ")
+	return append(raw, '\n'), err
 }
 
 // Summary is one conversation for `hyctl idle status`: its last outcome and
