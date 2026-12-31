@@ -273,7 +273,10 @@ func runEditTask(ctx context.Context, d *dispatch.Dispatcher, dispatchErr error,
 	// Snapshot: read before Decide, so the file-policy engine's line-count
 	// and diff-size rules see the file's real shape instead of always
 	// matching on the zero value.
-	origContent, origExisted := readFile(file)
+	origContent, origExisted, err := editor.ReadFile(file)
+	if err != nil {
+		return failEdit(task, "read_failed: "+err.Error())
+	}
 	backup := editor.BackupPath(file)
 	createdBackup := resolved.GitRoot == "" && origExisted && editor.WriteBackup(backup, origContent)
 	cleanupBackup := func() {
@@ -382,7 +385,8 @@ type editTask struct {
 }
 
 // apply writes r's answer, checks and records it, and rolls it back on any
-// failure. failed is a validator's verdict against it, with its output vout.
+// failure. failed is a validator's verdict against it, with its output vout, once
+// the file is back as it was and a rerun can start from it.
 func (e *editTask) apply(ctx context.Context, r *dispatch.Result) (res EditResult, vout string, failed bool) {
 	task, file, origContent, origExisted := e.task, e.file, e.origContent, e.origExisted
 	gitRoot, backup := e.resolved.GitRoot, e.backup
@@ -391,12 +395,17 @@ func (e *editTask) apply(ctx context.Context, r *dispatch.Result) (res EditResul
 		return EditResult{Label: task.Label, Enum: task.Enum, Mode: "edit", Status: "fail", File: task.File, Error: msg}
 	}
 	rolledBack := func(msg string, passed *bool) EditResult {
-		editor.Rollback(file, origContent, origExisted)
-		e.cleanupBackup()
+		err := editor.Rollback(file, origContent, origExisted)
+		if err != nil {
+			// The backup stays: it may be the only copy of the original left.
+			msg += "; rollback_failed, the file still holds the rejected answer: " + err.Error()
+		} else {
+			e.cleanupBackup()
+		}
 		return EditResult{
 			Label: task.Label, Enum: task.Enum, Mode: "edit",
 			Status: "fail", File: file, Workspace: e.wsName, GitRoot: gitRoot,
-			Head: r.Head.ID, ValidatorPassed: passed, RolledBack: true, Error: msg,
+			Head: r.Head.ID, ValidatorPassed: passed, RolledBack: err == nil, Error: msg,
 		}
 	}
 
@@ -411,6 +420,10 @@ func (e *editTask) apply(ctx context.Context, r *dispatch.Result) (res EditResul
 			return early("empty_replacement"), "", false
 		}
 		return early("marker_parse_failed"), "", false
+	}
+
+	if err := editor.CheckUnchanged(file, origContent, origExisted); err != nil {
+		return early(err.Error()), "", false
 	}
 
 	// Atomic write
@@ -485,7 +498,8 @@ func (e *editTask) apply(ctx context.Context, r *dispatch.Result) (res EditResul
 					Head: r.Head.ID, Harness: r.Harness, Candidate: newContent,
 					Passed: false, Detail: "validation_failed",
 				})
-				return rolledBack("validation_failed", validatorPassed), out, true
+				res := rolledBack("validation_failed", validatorPassed)
+				return res, out, res.RolledBack
 			}
 			editor.RecordVerifiedEdit(ctx, e.emb, editor.VerifiedEdit{
 				Prompt: task.Prompt, File: file, Enum: task.Enum,
@@ -567,14 +581,6 @@ func failEdit(task Task, errMsg string) json.RawMessage {
 func mustMarshal(v any) json.RawMessage {
 	b, _ := json.Marshal(v)
 	return b
-}
-
-func readFile(path string) (content string, existed bool) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return "", false
-	}
-	return string(raw), true
 }
 
 func fileExists(path string) bool {
