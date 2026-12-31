@@ -69,11 +69,30 @@ func Unified(oldName, newName string, old, new []byte) string {
 	return b.String()
 }
 
-// Stats counts changed lines. It is derived from the same ops as Unified, so
-// the two can never disagree, the previous implementations re-parsed diff(1)'s
-// text in three separate places and could.
+// Stats counts changed lines. Past MaxCounted it is Count's upper bound.
 func Stats(old, new []byte) (added, removed int) {
-	for _, o := range diffOps(splitLines(string(old)), splitLines(string(new))) {
+	added, removed, _ = Count(old, new)
+	return added, removed
+}
+
+// MaxCounted is the most changed lines Count will search for where the LCS table
+// is too large. It bounds the work to about MaxCounted²/2 steps and 256 KiB.
+const MaxCounted = 1 << 14
+
+// Count is Stats, saying whether the counts are exact. When they are not, more
+// than MaxCounted lines changed, and the counts are every line that could have.
+func Count(old, new []byte) (added, removed int, exact bool) {
+	a, b := splitLines(string(old)), splitLines(string(new))
+	pre, suf := common(a, b)
+	a, b = a[pre:len(a)-suf], b[pre:len(b)-suf]
+	if len(a)*len(b) > maxCells {
+		d, ok := distance(a, b, MaxCounted)
+		if !ok {
+			return len(b), len(a), false
+		}
+		return (d + len(b) - len(a)) / 2, (d + len(a) - len(b)) / 2, true
+	}
+	for _, o := range middle(a, b) {
 		switch o.kind {
 		case opInsert:
 			added++
@@ -81,7 +100,32 @@ func Stats(old, new []byte) (added, removed int) {
 			removed++
 		}
 	}
-	return added, removed
+	return added, removed, true
+}
+
+// distance is the fewest lines deleted from a plus inserted from b that turn one
+// into the other, by Myers' greedy search, or false when it is over limit.
+func distance(a, b []string, limit int) (int, bool) {
+	limit = min(limit, len(a)+len(b))
+	// reach[k+limit+1] is how far into a the search got on diagonal k.
+	reach := make([]int, 2*limit+3)
+	for d := 0; d <= limit; d++ {
+		for k := -d; k <= d; k += 2 {
+			at := k + limit + 1
+			x := reach[at-1] + 1
+			if k == -d || (k != d && reach[at-1] < reach[at+1]) {
+				x = reach[at+1]
+			}
+			for x < len(a) && x-k < len(b) && a[x] == b[x-k] {
+				x++
+			}
+			reach[at] = x
+			if k == len(a)-len(b) && x >= len(a) {
+				return d, true
+			}
+		}
+	}
+	return 0, false
 }
 
 // splitLines splits on \n and drops the trailing empty element a final newline
@@ -104,17 +148,8 @@ func splitLines(s string) []string {
 // a small edit in a large file is the normal case, and trimming keeps the
 // quadratic table off all the lines that did not change.
 func diffOps(a, b []string) []op {
+	pre, suf := common(a, b)
 	var ops []op
-
-	pre := 0
-	for pre < len(a) && pre < len(b) && a[pre] == b[pre] {
-		pre++
-	}
-	suf := 0
-	for suf < len(a)-pre && suf < len(b)-pre && a[len(a)-1-suf] == b[len(b)-1-suf] {
-		suf++
-	}
-
 	for _, l := range a[:pre] {
 		ops = append(ops, op{opEqual, l})
 	}
@@ -123,6 +158,17 @@ func diffOps(a, b []string) []op {
 		ops = append(ops, op{opEqual, l})
 	}
 	return ops
+}
+
+// common is how many lines a and b share at the start and, past those, at the end.
+func common(a, b []string) (pre, suf int) {
+	for pre < len(a) && pre < len(b) && a[pre] == b[pre] {
+		pre++
+	}
+	for suf < len(a)-pre && suf < len(b)-pre && a[len(a)-1-suf] == b[len(b)-1-suf] {
+		suf++
+	}
+	return pre, suf
 }
 
 // middle diffs the parts that differ, via an LCS table.
