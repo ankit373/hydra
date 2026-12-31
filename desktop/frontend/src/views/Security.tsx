@@ -820,8 +820,8 @@ function SupplyChainView({ supply }: { supply: SupplyChain }) {
       <h2 className="section__title">Model binaries</h2>
       {supply.changed > 0 && (
         <div className="error">
-          {supply.changed} model binary(ies) changed since last seen. An upgrade and a swap look
-          identical here, so confirm which it was.
+          {supply.changed} model binary(ies) changed. An upgrade and a swap look identical here. If it
+          was an upgrade, run <code>hyctl security accept &lt;model&gt;</code>.
         </div>
       )}
       <div className="table__wrap">
@@ -844,7 +844,7 @@ function SupplyChainView({ supply }: { supply: SupplyChain }) {
                       b.changed ? 'sec-cat__status--gap' : b.new ? '' : 'sec-cat__status--enforced'
                     }`}
                   >
-                    {b.changed ? 'changed' : b.new ? 'baselined' : 'unchanged'}
+                    {b.changed ? 'changed' : b.new ? 'not recorded' : 'unchanged'}
                   </span>
                 </td>
                 <td className="mono">{b.sha256.slice(0, 12)}</td>
@@ -1052,7 +1052,11 @@ function ExposureView({ exposures }: { exposures: Exposure[] }) {
                   {/* Confirmed remote and merely-unidentified are different
                       claims and must not look the same: an offline head is
                       treated as remote (fail-closed) but is not evidence. */}
-                  {e.remote && e.known ? (
+                  {e.refused ? (
+                    <span className="sec-cat__status sec-cat__status--enforced">refused</span>
+                  ) : e.held ? (
+                    <span className="sec-cat__status">asked</span>
+                  ) : e.remote && e.known ? (
                     <span className="sec-cat__status sec-cat__status--gap">remote</span>
                   ) : e.remote ? (
                     <span className="sec-cat__status">unidentified</span>

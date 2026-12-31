@@ -154,8 +154,8 @@ func BuildRegister(r *Report, now time.Time) RiskRegister {
 	for _, b := range r.SupplyChain.Binaries {
 		if b.Changed {
 			out = append(out, newRisk(ClassSupplyChain, SeverityHigh,
-				fmt.Sprintf("%s binary changed since it was last seen", b.HeadID),
-				b.Path+", an upgrade and a swap look identical here", "", now,
+				fmt.Sprintf("%s binary changed since it was accepted", b.HeadID),
+				b.Path+", an upgrade and a swap look identical here. If it was an upgrade: "+acceptCommand(b.HeadID), "", now,
 				trust.Task{Irreversible: true, Production: true}, []string{b.Path}))
 		}
 	}
@@ -270,7 +270,7 @@ func stagesText(ss []Stage) string {
 func evidenceFor(exps []Exposure) []string {
 	var out []string
 	for _, e := range exps {
-		if e.Remote && e.Known {
+		if e.confirmed() {
 			out = append(out, e.Head+":"+e.Resource)
 		}
 	}

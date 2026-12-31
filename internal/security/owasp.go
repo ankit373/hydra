@@ -78,7 +78,7 @@ type Coverage struct {
 // here (AssessEvidence needs the identical trust runs, and costCeilingCheck
 // needs the identical cost-ceiling-denial count, so Build computes each once
 // for both consumers).
-func computeCoverage(pol ledger.Policy, sc SupplyChain, runs []trust.RunLog, costCeilingDenials int) Coverage {
+func computeCoverage(pol ledger.Policy, sc SupplyChain, runs []trust.RunLog, costCeilingDenials int, used bool) Coverage {
 	cats := []Category{
 		{ID: "LLM01", Name: "Prompt Injection", Status: Partial,
 			Detail: "every point where model output re-enters a prompt is fenced as data with a content-derived " +
@@ -86,7 +86,7 @@ func computeCoverage(pol ledger.Policy, sc SupplyChain, runs []trust.RunLog, cos
 				"classified; but the injection-marker scan is an 11-phrase keyword heuristic that leaves an " +
 				"audit trail rather than preventing an attack, and a fence is an instruction a model may ignore"},
 		sensitiveInfoCategory(),
-		excessiveAgencyCategory(pol),
+		excessiveAgencyCategory(pol, used),
 		supplyChainCategory(sc),
 		{ID: "LLM05", Name: "Data and Model Poisoning", Status: NotApplicable,
 			Detail: "Hydra routes prompts to models, it does not train or fine-tune any"},
@@ -165,14 +165,21 @@ func sensitiveInfoCategory() Category {
 // Configured once binaries are tracked, never Enforced. See supplychain.go.
 func supplyChainCategory(sc SupplyChain) Category {
 	c := Category{ID: "LLM04", Name: "Supply Chain"}
-	if len(sc.Binaries) == 0 {
+	if len(sc.Binaries)+sc.Unfingerprintable == 0 {
+		c.Status = NotEvaluated
+		c.Detail = "no CLI agent or local model was found, so there is nothing to fingerprint"
+		return c
+	}
+	recorded := len(sc.Binaries) - sc.New
+	if recorded == 0 {
 		c.Status = Gap
-		c.Detail = "nothing is being fingerprinted, so a replaced agent binary or swapped model would go unnoticed"
+		c.Detail = "no fingerprint is recorded, so a replaced agent binary or swapped model would go unnoticed; " +
+			"run `hyctl security record`"
 		return c
 	}
 	c.Status = Configured
 	c.Detail = fmt.Sprintf("%d artifact(s) fingerprinted, head binaries and local model weights; a replacement is "+
-		"detected, though origin is not verified and the stored baseline is not itself tamper-evident", len(sc.Binaries))
+		"detected, though origin is not verified and the stored baseline is not itself tamper-evident", recorded)
 	return c
 }
 
@@ -202,7 +209,10 @@ func outputHandlingCategory() Category {
 // Agent counts alongside Resource because the least-privilege check beside this
 // one reports unscoped *agents*, and the two disagreeing about what least
 // privilege means is how an operator does the work and sees nothing move.
-func excessiveAgencyCategory(pol ledger.Policy) Category {
+//
+// used is false until the ledger holds an event: with no agent having done
+// anything there is no agency to judge, and a clock on it would only cry wolf.
+func excessiveAgencyCategory(pol ledger.Policy, used bool) Category {
 	c := Category{ID: "LLM03", Name: "Excessive Agency"}
 	for _, r := range pol.Rules {
 		if r.Resource != "" || r.Agent != "" {
@@ -212,6 +222,9 @@ func excessiveAgencyCategory(pol ledger.Policy) Category {
 		}
 	}
 	c.Status = Gap
+	if !used {
+		c.Status = NotEvaluated
+	}
 	c.Detail = "no ledger rule scopes access by resource or agent, so any allowed head can " +
 		"touch any file; scope the agents that change state in " + ledger.DefaultPolicyPath() +
 		", e.g. {\"agent\":\"hydra-swarm\",\"resource\":\"registry/**\",\"action\":\"write\"," +
@@ -224,7 +237,7 @@ func excessiveAgencyCategory(pol ledger.Policy) Category {
 func misinformationCategory(runs []trust.RunLog) Category {
 	c := Category{ID: "LLM07", Name: "Misinformation"}
 	if len(runs) == 0 {
-		c.Status = Gap
+		c.Status = NotEvaluated
 		c.Detail = "the SPRT confidence ensemble (hyctl dispatch --confidence) has never been used"
 		return c
 	}
@@ -243,9 +256,30 @@ func unboundedConsumptionCategory(costCeilingDenials int) Category {
 		c.Detail = "a --max-cost ceiling has refused at least one dispatch"
 		return c
 	}
-	c.Status = Gap
+	c.Status = NotEvaluated
 	c.Detail = "no dispatch has ever been refused for exceeding a cost ceiling, set one with --max-cost"
 	return c
+}
+
+// clockFromFirstUse starts no gap's clock before the first ledger event: while
+// nothing has run on this machine, a gap is not late.
+func clockFromFirstUse(cats []Category, events []ledger.Event, now time.Time) []Category {
+	var first time.Time
+	if len(events) > 0 {
+		first, _ = time.Parse(time.RFC3339, events[0].TS)
+	}
+	for i := range cats {
+		since, err := time.Parse(time.RFC3339, cats[i].GapSince)
+		switch {
+		case err != nil:
+		case len(events) == 0:
+			cats[i].GapSince, cats[i].GapAgeDays = "", 0
+		case since.Before(first):
+			cats[i].GapSince = first.Format(time.RFC3339)
+			cats[i].GapAgeDays = int(now.Sub(first).Hours() / 24)
+		}
+	}
+	return cats
 }
 
 // firstGapSeen scans history once and indexes, per category ID, the index of
@@ -302,8 +336,7 @@ func firstParseableGapSince(history []scoreEntry, id string) (string, time.Time,
 // category, using score history that Build already loads and persists
 // (security_score.jsonl, since #396), no new logging, just reading data
 // that already exists. history must be oldest-first, which
-// loadScoreHistory/appendScoreHistory already guarantee (the log is
-// append-only).
+// loadScoreHistory/recordScore already guarantee.
 //
 // firstGapSeen does one pass over history to index every category's
 // earliest gap sighting; this then does one pass over cats (bounded by the

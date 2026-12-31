@@ -147,6 +147,46 @@ describe('the tabs', () => {
   })
 })
 
+describe('what was refused and what is not accepted yet', () => {
+  it('shows a refused access as refused, not as sent to a remote model', () => {
+    const base = { ts: '2026-12-30T00:00:00Z', agent: 'a', resource: '', known: true }
+    render(
+      <Security
+        data={securityReport({
+          exposures: [
+            { ...base, head: 'gpt-4o', remote: false, refused: true },
+            { ...base, head: 'claude', remote: true, held: true },
+          ],
+        })}
+      />,
+    )
+    fireEvent.click(screen.getByRole('tab', { name: 'Detailed' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Exposure' }))
+    expect(screen.getByText('refused')).toBeInTheDocument()
+    expect(screen.getByText('asked')).toBeInTheDocument()
+    expect(screen.queryByText('remote')).not.toBeInTheDocument()
+  })
+
+  it('names the command that accepts a changed binary', () => {
+    const bin = { path: '/bin/x', sha256: 'abc', size: 1 }
+    render(
+      <Security
+        data={securityReport({
+          supplyChain: {
+            new: 1,
+            changed: 1,
+            binaries: [{ ...bin, headId: 'claude', changed: true }, { ...bin, headId: 'codex', new: true }],
+          },
+        })}
+      />,
+    )
+    fireEvent.click(screen.getByRole('tab', { name: 'Detailed' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Controls' }))
+    expect(screen.getByText(/hyctl security accept/)).toBeInTheDocument()
+    expect(screen.getByText('not recorded')).toBeInTheDocument()
+  })
+})
+
 describe('the evidence tail', () => {
   it('says the shown events are a partial log when they are', () => {
     render(

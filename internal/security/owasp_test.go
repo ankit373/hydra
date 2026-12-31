@@ -19,8 +19,8 @@ import (
 
 // LLM01 is Partial, LLM07 is always Gap (no mechanism exists), LLM04/LLM08
 // are always N/A, these don't depend on install state, unlike LLM02/03/05/06
-// /09/10. LLM03 is Gap only while nothing is being fingerprinted, which is
-// what an empty SupplyChain means here.
+// /09/10. LLM04 is not evaluated while nothing local was found to
+// fingerprint, which is what an empty SupplyChain means here.
 //
 // LLM01 is pinned Partial deliberately. It was Enforced while the mechanism
 // behind it documented itself otherwise: internal/policy/injection.go calls
@@ -31,13 +31,13 @@ import (
 func TestComputeCoverage_StaticCategoriesAreFixed(t *testing.T) {
 	testutil.NewSandbox(t)
 
-	cov := computeCoverage(ledger.Policy{}, SupplyChain{}, nil, 0)
+	cov := computeCoverage(ledger.Policy{}, SupplyChain{}, nil, 0, true)
 	want := map[string]CoverageStatus{
 		// LLM08 left gap when the 2026 ordering landed and became partial once
 		// a head repeating the hidden context back was recorded (#872). Partial
 		// is where it stays: the check is verbatim and detective.
 		"LLM01": Partial, "LLM08": Partial,
-		"LLM04": Gap,
+		"LLM04": NotEvaluated,
 		"LLM05": NotApplicable, "LLM09": NotApplicable,
 	}
 	got := map[string]CoverageStatus{}
@@ -81,7 +81,7 @@ func TestLLM02_ReadsTheEgressGatesRealState(t *testing.T) {
 func TestComputeCoverage_NAExcludedFromBothNumeratorAndDenominator(t *testing.T) {
 	testutil.NewSandbox(t)
 
-	cov := computeCoverage(ledger.Policy{}, SupplyChain{}, nil, 0)
+	cov := computeCoverage(ledger.Policy{}, SupplyChain{}, nil, 0, true)
 	if cov.Applicable != 8 {
 		t.Errorf("Applicable = %d, want 8 (10 categories minus LLM05 and LLM09)", cov.Applicable)
 	}
@@ -97,12 +97,12 @@ func TestComputeCoverage_NAExcludedFromBothNumeratorAndDenominator(t *testing.T)
 
 func TestExcessiveAgency_ConfiguredOnlyWithAResourceScopedRule(t *testing.T) {
 	none := ledger.Policy{Rules: []ledger.Rule{{Tool: "a", Decision: ledger.Allow}}}
-	if got := excessiveAgencyCategory(none).Status; got != Gap {
+	if got := excessiveAgencyCategory(none, true).Status; got != Gap {
 		t.Errorf("no resource-scoped rule: Status = %q, want Gap", got)
 	}
 
 	scoped := ledger.Policy{Rules: []ledger.Rule{{Resource: "internal/auth/*", Decision: ledger.Deny}}}
-	if got := excessiveAgencyCategory(scoped).Status; got != Configured {
+	if got := excessiveAgencyCategory(scoped, true).Status; got != Configured {
 		t.Errorf("a resource-scoped rule exists: Status = %q, want Configured", got)
 	}
 
@@ -110,7 +110,7 @@ func TestExcessiveAgency_ConfiguredOnlyWithAResourceScopedRule(t *testing.T) {
 	// reports unscoped *agents*, so an operator who scopes one and sees LLM03
 	// still read Gap concludes the work did nothing (#854).
 	byAgent := ledger.Policy{Rules: []ledger.Rule{{Agent: "hydra-swarm", Decision: ledger.Deny}}}
-	if got := excessiveAgencyCategory(byAgent).Status; got != Configured {
+	if got := excessiveAgencyCategory(byAgent, true).Status; got != Configured {
 		t.Errorf("an agent-scoped rule exists: Status = %q, want Configured", got)
 	}
 }
@@ -118,7 +118,7 @@ func TestExcessiveAgency_ConfiguredOnlyWithAResourceScopedRule(t *testing.T) {
 // A gap that does not say what would close it is a score, not a finding. The
 // detail has to name the file and a rule shape an operator can paste (#854).
 func TestExcessiveAgency_GapNamesTheRemedy(t *testing.T) {
-	c := excessiveAgencyCategory(ledger.Policy{Rules: []ledger.Rule{{Tool: "a", Decision: ledger.Allow}}})
+	c := excessiveAgencyCategory(ledger.Policy{Rules: []ledger.Rule{{Tool: "a", Decision: ledger.Allow}}}, true)
 	for _, want := range []string{ledger.DefaultPolicyPath(), "hydra-swarm", "\"decision\":\"deny\""} {
 		if !strings.Contains(c.Detail, want) {
 			t.Errorf("LLM03 gap detail does not contain %q: %s", want, c.Detail)
@@ -129,8 +129,8 @@ func TestExcessiveAgency_GapNamesTheRemedy(t *testing.T) {
 func TestLLM09Misinformation_ConfiguredOnlyWithARecordedRun(t *testing.T) {
 	testutil.NewSandbox(t)
 
-	if got := misinformationCategory(nil).Status; got != Gap {
-		t.Errorf("no trust.jsonl: Status = %q, want Gap", got)
+	if got := misinformationCategory(nil).Status; got != NotEvaluated {
+		t.Errorf("no trust.jsonl: Status = %q, want not evaluated", got)
 	}
 
 	if err := os.MkdirAll(filepath.Dir(trust.DefaultLogPath()), 0o700); err != nil {
@@ -151,8 +151,8 @@ func TestLLM09Misinformation_ConfiguredOnlyWithARecordedRun(t *testing.T) {
 
 func TestLLM10UnboundedConsumption_ConfiguredOnlyWithACostCeilingDenial(t *testing.T) {
 	none := []ledger.Event{{Tool: "a", Decision: ledger.Deny, Reason: "denied by ledger policy"}}
-	if got := unboundedConsumptionCategory(countCostCeilingDenials(none)).Status; got != Gap {
-		t.Errorf("no cost-ceiling denial: Status = %q, want Gap", got)
+	if got := unboundedConsumptionCategory(countCostCeilingDenials(none)).Status; got != NotEvaluated {
+		t.Errorf("no cost-ceiling denial: Status = %q, want not evaluated", got)
 	}
 
 	withCeiling := []ledger.Event{{Tool: "a", Decision: ledger.Deny, Reason: "exceeds cost ceiling: estimated $1 > limit $0.5"}}
@@ -471,7 +471,7 @@ func TestComputeCoverage_MatchesThePublished2026Ordering(t *testing.T) {
 		{"LLM10", "Improper Output Handling"},
 	}
 
-	cov := computeCoverage(ledger.Policy{}, SupplyChain{}, nil, 0)
+	cov := computeCoverage(ledger.Policy{}, SupplyChain{}, nil, 0, true)
 	if len(cov.Categories) != len(want) {
 		t.Fatalf("scored %d categories, want %d", len(cov.Categories), len(want))
 	}

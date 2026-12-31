@@ -4,10 +4,11 @@ package security
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,8 +22,8 @@ import (
 // category's history (#748).
 const LLMEdition = "2026"
 
-// scoreEntry is one line of ~/.hydra/security_score.jsonl, one hyctl
-// security run's coverage snapshot.
+// scoreEntry is one line of ~/.hydra/security_score.jsonl, the coverage one
+// `hyctl security record` saw.
 type scoreEntry struct {
 	TS             string   `json:"ts"`
 	PercentCovered float64  `json:"percentCovered"`
@@ -99,44 +100,75 @@ func loadScoreHistory(path string) []scoreEntry {
 		}
 		out = append(out, e)
 	}
-	return out
+	return foldRepeats(out)
 }
 
-// appendScoreHistory records this run's coverage, best-effort, a failure to
-// persist the trend must never fail the report it would have fed.
-func appendScoreHistory(path string, cov Coverage) {
+// recordScore adds this run's coverage to the history. Repeats of one score
+// are kept as their first and last row, which loses no change and no date.
+func recordScore(path string, cov Coverage, now time.Time) error {
 	gaps := make([]string, 0)
 	for _, c := range cov.Categories {
 		if c.Status == Gap {
 			gaps = append(gaps, c.ID)
 		}
 	}
-	entry := scoreEntry{
-		TS:             time.Now().UTC().Format(time.RFC3339),
+	rows := append(loadScoreHistory(path), scoreEntry{
+		TS:             now.UTC().Format(time.RFC3339),
 		PercentCovered: cov.PercentCovered,
 		Applicable:     cov.Applicable,
 		Covered:        cov.Covered,
 		Gaps:           gaps,
 		Edition:        LLMEdition,
+	})
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	for _, r := range foldRepeats(rows) {
+		if err := enc.Encode(r); err != nil {
+			return err
+		}
 	}
-	raw, err := json.Marshal(entry)
-	if err != nil {
-		return
+	return writeState(path, buf.Bytes())
+}
+
+// foldRepeats keeps the first and last row of each run that differs only in time.
+func foldRepeats(rows []scoreEntry) []scoreEntry {
+	same := func(a, b scoreEntry) bool {
+		return a.PercentCovered == b.PercentCovered && a.Applicable == b.Applicable && a.Covered == b.Covered &&
+			a.edition() == b.edition() && slices.Equal(a.Gaps, b.Gaps)
 	}
+	var out []scoreEntry
+	for _, r := range rows {
+		if n := len(out); n > 1 && same(out[n-2], out[n-1]) && same(out[n-1], r) {
+			out[n-1] = r
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// writeState replaces a state file in one step, so a reader never sees half of it.
+func writeState(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return
+		return err
 	}
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*") // 0600
 	if err != nil {
-		return
+		return err
 	}
-	defer f.Close()
-	_, _ = fmt.Fprintln(f, string(raw))
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 // buildTrend compares cov against the earliest entry read *before* this run
-// was recorded, prior must be captured before appendScoreHistory runs, or
-// the "first" run would compare against itself.
+// is saved, or the "first" run would compare against itself.
 func buildTrend(prior []scoreEntry, cov Coverage) Trend {
 	if len(prior) == 0 {
 		return Trend{}
