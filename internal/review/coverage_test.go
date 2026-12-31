@@ -292,3 +292,20 @@ func TestQA_NoHeadAvailableIsAnErrorNotAnEmptyVerdict(t *testing.T) {
 		t.Errorf("QA returned %+v alongside an error", res)
 	}
 }
+
+func TestQA_ABrokenPolicyStopsTheReview(t *testing.T) {
+	repo := repoSandbox(t, false)
+	dir := filepath.Join(os.Getenv("HYDRA_HOME"), "registry")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "policy.yaml"), []byte("defaults:\n  max_cost_usd: 0,5\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(repo, "a.go")
+	write(t, file, "one\ntwo\n")
+	write(t, file+".hydra-bak", "one\n")
+	if _, err := QA(context.Background(), file, 4); err == nil || !strings.Contains(err.Error(), "max_cost_usd") {
+		t.Errorf("err = %v, want one naming the setting", err)
+	}
+}

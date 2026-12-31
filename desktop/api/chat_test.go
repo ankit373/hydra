@@ -3,6 +3,9 @@
 package api
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ankit373/hydra/internal/config"
@@ -194,5 +197,23 @@ func TestChat_RejectsOutOfRangeTier(t *testing.T) {
 	}
 	if r.Error == "" {
 		t.Error("tier 99 was accepted; dispatch must reject it rather than clamp")
+	}
+}
+
+func TestChat_ABrokenPolicyIsTheReply(t *testing.T) {
+	chatSandbox(t)
+	dir := filepath.Join(os.Getenv("HYDRA_HOME"), "registry")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "policy.yaml"), []byte("defaults:\n  max_cost_usd: 0,5\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := New().Chat("hello", "SIMPLE", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(r.Error, "max_cost_usd") {
+		t.Errorf("reply error = %q, want the setting named", r.Error)
 	}
 }

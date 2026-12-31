@@ -3,9 +3,15 @@
 package policy
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
+	"maps"
+	"math"
 	"os"
+	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -60,15 +66,68 @@ type FilePolicy struct {
 }
 
 type policyFile struct {
-	Version  string                 `yaml:"version"`
-	Defaults map[string]interface{} `yaml:"defaults"`
-	Rules    []policyRule           `yaml:"rules"`
+	Version  string       `yaml:"version"`
+	Defaults settings     `yaml:"defaults"`
+	Rules    []policyRule `yaml:"rules"`
 }
 
 type policyRule struct {
 	Name  string                 `yaml:"name"`
 	When  map[string]interface{} `yaml:"when"`
-	Apply map[string]interface{} `yaml:"apply"`
+	Apply settings               `yaml:"apply"`
+}
+
+// settings are the FilePolicy keys a block sets.
+type settings map[string]interface{}
+
+// UnmarshalYAML refuses a numeric setting that is not a number. Read as 0,
+// `max_cost_usd: 0,50` would mean no limit.
+func (s *settings) UnmarshalYAML(n *yaml.Node) error {
+	if err := n.Decode((*map[string]interface{})(s)); err != nil {
+		return err
+	}
+	for _, key := range slices.Sorted(maps.Keys(*s)) {
+		if numericKeys[key] && !isNumber((*s)[key]) {
+			return fmt.Errorf("line %d: %s is %q, want a number", lineOf(n, key), key, fmt.Sprint((*s)[key]))
+		}
+	}
+	return nil
+}
+
+// lineOf is the line a key sits on in a block, or the block's own when a merge
+// key brought it in.
+func lineOf(n *yaml.Node, key string) int {
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if n.Content[i].Value == key {
+			return n.Content[i].Line
+		}
+	}
+	return n.Line
+}
+
+// numericKeys are the settings a FilePolicy holds as a number.
+var numericKeys = func() map[string]bool {
+	keys := map[string]bool{}
+	for f := range reflect.TypeFor[FilePolicy]().Fields() {
+		if k := f.Type.Kind(); k == reflect.Int || k == reflect.Float64 {
+			keys[f.Tag.Get("yaml")] = true
+		}
+	}
+	return keys
+}()
+
+// isNumber reports whether toFloat reads v as the number it was written as.
+func isNumber(v interface{}) bool {
+	switch n := v.(type) {
+	case int, int64:
+		return true
+	case float64:
+		return !math.IsNaN(n)
+	case string:
+		f, err := strconv.ParseFloat(n, 64)
+		return err == nil && !math.IsNaN(f)
+	}
+	return false
 }
 
 // FilePolicyEngine evaluates registry/policy.yaml against a Spec.
@@ -77,17 +136,31 @@ type FilePolicyEngine struct {
 }
 
 // LoadFilePolicy reads registry/policy.yaml, an on-disk copy under hydraHome
-// if one exists, otherwise the copy embedded in the binary (#238).
+// if one exists, otherwise the copy embedded in the binary (#238). A copy that
+// exists and cannot be read or parsed is an error naming the file and line.
 func LoadFilePolicy(hydraHome string) (*FilePolicyEngine, error) {
-	raw, err := registry.Read(hydraHome, "policy.yaml")
+	raw, path, err := readPolicy(hydraHome)
 	if err != nil {
-		return nil, fmt.Errorf("policy.yaml unreadable: %w", err)
+		return nil, fmt.Errorf("policy file: %w", err)
 	}
 	var pf policyFile
 	if err := yaml.Unmarshal(raw, &pf); err != nil {
-		return nil, fmt.Errorf("parse policy.yaml: %w", err)
+		return nil, fmt.Errorf("policy file %s: %w", path, err)
 	}
 	return &FilePolicyEngine{pf: pf}, nil
+}
+
+// readPolicy is registry.Read, except that only a missing file falls back to
+// the embedded copy: an unreadable one may be what holds the cost limit.
+func readPolicy(hydraHome string) (raw []byte, path string, err error) {
+	if hydraHome != "" {
+		path = filepath.Join(hydraHome, "registry", "policy.yaml")
+		if raw, err = os.ReadFile(path); !errors.Is(err, fs.ErrNotExist) {
+			return raw, path, err
+		}
+	}
+	raw, err = registry.Read("", "policy.yaml")
+	return raw, "built into hyctl", err
 }
 
 // RuleCount is how many rules policy.yaml declares. It exists so a security

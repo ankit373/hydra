@@ -72,9 +72,12 @@ func (r dispatchRouter) options(prompt, enum string) (dispatch.Options, policy.F
 		tier = dispatch.EnumToTier(enum)
 	}
 	enumTier, _ := dispatch.ResolveTier(tier)
-	fp := policy.ForFile(config.ScriptHome(), policy.Spec{
+	fp, err := policy.ForFile(config.ScriptHome(), policy.Spec{
 		Prompt: prompt, PromptLength: len(prompt), EnumTier: enumTier,
 	})
+	if err != nil {
+		return dispatch.Options{}, policy.FilePolicy{}, err
+	}
 	ceiling, ceilingFrom := costCeiling(fp, r.maxCostSet, r.maxCost)
 	return dispatch.Options{
 		TierHint:      tier,

@@ -234,3 +234,25 @@ func slowHead(t *testing.T, seconds int) {
 		t.Fatal(err)
 	}
 }
+
+// A policy that cannot be read stops the edit before a head is asked, and the
+// file is as it was (#2356).
+func TestEdit_ABrokenPolicyStopsTheEdit(t *testing.T) {
+	const original = "package main\n"
+	repo := editSandbox(t, marked(original, "package other\n"))
+	writePolicyApply(t, "      max_cost_usd: 0,5\n")
+	file := filepath.Join(repo, "main.go")
+	if err := os.WriteFile(file, []byte(original), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Edit(context.Background(), Request{File: file, Enum: "MODERATE", Prompt: "rename it"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != "fail" || res.Head != "" || !strings.Contains(res.Error, "max_cost_usd") {
+		t.Errorf("result = %+v, want a failure naming the setting, with no head asked", res)
+	}
+	if got, _ := os.ReadFile(file); string(got) != original {
+		t.Errorf("the file was changed to %q", got)
+	}
+}

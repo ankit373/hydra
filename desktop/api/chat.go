@@ -145,6 +145,11 @@ func (a *API) Chat(prompt, enum, runID, tier, head string) (*ChatReply, error) {
 		r.Error = err.Error()
 		return r, nil
 	}
+	fp, err := policy.ForPrompt(config.ScriptHome(), prompt)
+	if err != nil {
+		r.Error = err.Error()
+		return r, nil
+	}
 	d, err := dispatch.New(ctx)
 	if err != nil {
 		r.Error = err.Error()
@@ -170,7 +175,7 @@ func (a *API) Chat(prompt, enum, runID, tier, head string) (*ChatReply, error) {
 		Enum:        enum,
 		RunID:       runID,
 		TaskID:      taskID,
-		PromptCache: policy.ForPrompt(config.ScriptHome(), prompt).PromptCache,
+		PromptCache: fp.PromptCache,
 	})
 	if err != nil {
 		if errors.Is(err, dispatch.ErrNoHeads) {
