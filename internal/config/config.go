@@ -340,30 +340,10 @@ func Save(cfg *Config) error {
 		return err
 	}
 	// Beside the real file: a rename cannot cross filesystems.
-	if err := store.Write(followLinks(Path()), body); err != nil {
+	if err := store.Write(store.Target(Path()), body); err != nil {
 		return fmt.Errorf("config save: %w", err)
 	}
 	return nil
-}
-
-// followLinks is the file a path ends at through symlinks. The last target may
-// not exist yet, which filepath.EvalSymlinks would refuse.
-func followLinks(path string) string {
-	for range 40 { // as deep as Linux follows
-		target, err := os.Readlink(path)
-		if err != nil {
-			return path
-		}
-		if !filepath.IsAbs(target) {
-			dir, err := filepath.EvalSymlinks(filepath.Dir(path))
-			if err != nil {
-				return path
-			}
-			target = filepath.Join(dir, target)
-		}
-		path = target
-	}
-	return path
 }
 
 // render encodes cfg, then puts back what the file on disk holds that cfg

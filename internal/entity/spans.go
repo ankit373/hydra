@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/ankit373/hydra/internal/store"
 )
 
 // SpanSystem asks for the personal details themselves, quoted exactly, so the
@@ -85,5 +87,5 @@ func SaveReport(path, head string, r Report, at time.Time) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(path, raw, 0o600)
+	return store.WriteThrough(path, raw)
 }

@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"github.com/ankit373/hydra/internal/config"
+	"github.com/ankit373/hydra/internal/store"
 )
 
 //go:embed data.json
@@ -313,7 +314,7 @@ func LoadOverlay(path string) ([]Entry, error) {
 	return entries, nil
 }
 
-// SaveOverlay writes the overlay atomically-ish (dir created, 0600).
+// SaveOverlay replaces the overlay in one step (dir created, 0600).
 func SaveOverlay(path string, entries []Entry) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
@@ -322,7 +323,7 @@ func SaveOverlay(path string, entries []Entry) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, raw, 0o600)
+	return store.WriteThrough(path, raw)
 }
 
 // AddModel upserts an entry in the overlay by ID and returns whether it replaced

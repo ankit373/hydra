@@ -18,10 +18,65 @@ import (
 // Write replaces path with data in one step, mode 0600. A reader, or a crash or
 // power cut at any point, finds the old file or the new one, whole.
 func Write(path string, data []byte) error {
-	return replace(path, func(w io.Writer) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return replace(path, 0o600, bytesOf(data))
+}
+
+// WriteThrough is Write for a file a person may have set up: it follows a
+// symlink and keeps the mode. A file that cannot be replaced, a bind mount say,
+// is written in place, without Write's guarantee. The directory must exist.
+func WriteThrough(path string, data []byte) error {
+	path = Target(path)
+	mode := fs.FileMode(0o600)
+	// Opened to write, so a file made read-only is refused, not replaced.
+	switch f, err := os.OpenFile(path, os.O_WRONLY, 0); {
+	case err == nil:
+		info, err := f.Stat()
+		if err = errors.Join(err, f.Close()); err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return os.WriteFile(path, data, mode)
+		}
+		mode = info.Mode().Perm()
+	case !errors.Is(err, fs.ErrNotExist):
+		return err
+	}
+	err := replace(path, mode, bytesOf(data))
+	var refused *os.LinkError
+	if errors.As(err, &refused) || errors.Is(err, fs.ErrPermission) {
+		return os.WriteFile(path, data, mode)
+	}
+	return err
+}
+
+func bytesOf(data []byte) func(io.Writer) error {
+	return func(w io.Writer) error {
 		_, err := w.Write(data)
 		return err
-	})
+	}
+}
+
+// Target is the file a path ends at through symlinks. The last one may not
+// exist yet, which filepath.EvalSymlinks would refuse.
+func Target(path string) string {
+	for range 40 { // as deep as Linux follows
+		target, err := os.Readlink(path)
+		if err != nil {
+			return path
+		}
+		if !filepath.IsAbs(target) {
+			dir, err := filepath.EvalSymlinks(filepath.Dir(path))
+			if err != nil {
+				return path
+			}
+			target = filepath.Join(dir, target)
+		}
+		path = target
+	}
+	return path
 }
 
 // Update replaces path with what edit makes of it, one process at a time. A
@@ -86,12 +141,8 @@ func cutShort(f *os.File) bool {
 
 // replace writes what fill produces beside path, flushes it, and renames it
 // over path. The rename itself is not flushed: a power cut may undo it.
-func replace(path string, fill func(io.Writer) error) error {
-	dir, name := filepath.Split(path)
-	if err := os.MkdirAll(filepath.Clean(dir), 0o700); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Clean(dir), "."+name+".*.tmp") // 0600
+func replace(path string, mode fs.FileMode, fill func(io.Writer) error) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp") // 0600
 	if err != nil {
 		return err
 	}
@@ -99,6 +150,9 @@ func replace(path string, fill func(io.Writer) error) error {
 	w := bufio.NewWriter(tmp)
 	if err = fill(w); err == nil {
 		err = w.Flush()
+	}
+	if err == nil && mode != 0o600 {
+		err = tmp.Chmod(mode)
 	}
 	if err == nil {
 		err = flush(tmp)

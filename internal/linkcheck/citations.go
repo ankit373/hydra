@@ -19,6 +19,7 @@ import (
 
 	"github.com/ankit373/hydra/internal/ground"
 	"github.com/ankit373/hydra/internal/oracle"
+	"github.com/ankit373/hydra/internal/store"
 	"github.com/ankit373/hydra/internal/trust"
 )
 
@@ -239,7 +240,7 @@ func (c *Citations) store(key string, r record) {
 		return
 	}
 	if raw, err := json.Marshal(r); err == nil {
-		_ = os.WriteFile(c.path(key), raw, 0o600)
+		_ = store.WriteThrough(c.path(key), raw)
 	}
 }
 

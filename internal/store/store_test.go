@@ -63,7 +63,7 @@ func TestReplace_AFailedWriteLeavesTheOldFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	boom := errors.New("disk full")
-	err := replace(path, func(w io.Writer) error {
+	err := replace(path, 0o600, func(w io.Writer) error {
 		_, _ = w.Write(bytes.Repeat([]byte("half"), 10_000))
 		return boom
 	})

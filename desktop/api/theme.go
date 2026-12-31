@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/ankit373/hydra/internal/config"
+	"github.com/ankit373/hydra/internal/store"
 )
 
 // themeFile holds the viewer's light or dark choice, so the native window can
@@ -29,7 +30,7 @@ func (a *API) SaveTheme(mode string) error {
 	if err := os.MkdirAll(config.Dir(), 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(themeFile(), []byte(mode), 0o600)
+	return store.WriteThrough(themeFile(), []byte(mode))
 }
 
 // SavedTheme is the recorded choice, or "" when the viewer follows the OS.

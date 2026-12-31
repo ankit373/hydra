@@ -57,7 +57,7 @@ func TestChildProcess(t *testing.T) {
 			}
 		}
 	case "die-writing":
-		_ = replace(path, func(w io.Writer) error {
+		_ = replace(path, 0o600, func(w io.Writer) error {
 			_, _ = w.Write(make([]byte, lineLen)) // past the buffer, so on disk
 			os.Exit(7)
 			return nil

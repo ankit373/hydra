@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ankit373/hydra/internal/config"
+	"github.com/ankit373/hydra/internal/store"
 )
 
 const defaultCacheTTLHours = 24
@@ -106,16 +107,5 @@ func writeCache(c *priceCache) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	tmp := cachePath() + ".tmp"
-	// Always clean up the tmp file, even on rename failure (cross-device move).
-	defer func() { _ = os.Remove(tmp) }()
-
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, cachePath()); err != nil {
-		// Rename failed (e.g. cross-device). Fall back to direct write.
-		return os.WriteFile(cachePath(), raw, 0o600)
-	}
-	return nil
+	return store.WriteThrough(cachePath(), raw)
 }

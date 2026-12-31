@@ -32,6 +32,7 @@ import (
 
 	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/policy"
+	"github.com/ankit373/hydra/internal/store"
 	"github.com/ankit373/hydra/internal/util"
 )
 
@@ -489,7 +490,7 @@ func (s *Store) TrainDict(maxDictBytes int) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(DictPath(s.dir), dict, 0o600); err != nil {
+	if err := store.WriteThrough(DictPath(s.dir), dict); err != nil {
 		return err
 	}
 	s.mu.Lock()

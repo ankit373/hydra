@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ankit373/hydra/internal/config"
+	"github.com/ankit373/hydra/internal/store"
 )
 
 // LifecycleState is a server's position in the trust automaton (design doc
@@ -237,13 +238,5 @@ func SaveStates(states map[string]ServerState) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	defer func() { _ = os.Remove(tmp) }()
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		return os.WriteFile(path, raw, 0o600)
-	}
-	return nil
+	return store.WriteThrough(path, raw)
 }
