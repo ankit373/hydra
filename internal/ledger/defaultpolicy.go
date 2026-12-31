@@ -6,7 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"path/filepath"
+
+	"github.com/ankit373/hydra/internal/store"
 )
 
 // Classification strings are duplicated as literals rather than imported from
@@ -61,21 +62,13 @@ func EnsurePolicy(path string) (bool, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return false, err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return false, err
-	}
 	raw, err := json.MarshalIndent(DefaultPolicy(), "", "  ")
 	if err != nil {
 		return false, err
 	}
-	// Temp-then-rename so a crash mid-write cannot leave a half-parsed policy,
-	// which LoadPolicy would reject and take the whole gate down with it.
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(raw, '\n'), 0o600); err != nil {
-		return false, err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+	// Whole or not at all: LoadPolicy refuses a half-written policy, and the gate
+	// goes down with it.
+	if err := store.Write(path, append(raw, '\n')); err != nil {
 		return false, err
 	}
 	return true, nil

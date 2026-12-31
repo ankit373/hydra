@@ -14,6 +14,8 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/ankit373/hydra/internal/store"
 )
 
 // Policy is a named routing rule applied before dispatch.
@@ -333,35 +335,12 @@ func Save(cfg *Config) error {
 	if err := CheckHome(); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(Dir(), 0o700); err != nil {
-		return err
-	}
 	body, err := render(cfg)
 	if err != nil {
 		return err
 	}
-	path := followLinks(Path())
 	// Beside the real file: a rename cannot cross filesystems.
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".config-*.toml")
-	if err != nil {
-		return fmt.Errorf("config save: %w", err)
-	}
-	tmpName := tmp.Name()
-	if _, err := tmp.Write(body); err != nil {
-		tmp.Close()
-		os.Remove(tmpName)
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(tmpName)
-		return err
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		// Windows refuses a rename onto a file another process has open, so two
-		// concurrent hyctl invocations reliably leave .config-*.toml litter in
-		// ~/.hydra. The rename failing is survivable; leaving debris behind on
-		// every collision is not.
-		os.Remove(tmpName)
+	if err := store.Write(followLinks(Path()), body); err != nil {
 		return fmt.Errorf("config save: %w", err)
 	}
 	return nil

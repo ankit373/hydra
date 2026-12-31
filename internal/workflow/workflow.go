@@ -23,6 +23,7 @@ import (
 
 	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/handoff"
+	"github.com/ankit373/hydra/internal/store"
 )
 
 // Max is the ceiling on stored workflows. Refusing new work is better than
@@ -334,9 +335,6 @@ func Save(w Workflow) error {
 	if len(w.Steps) == 0 {
 		return ErrNoSteps
 	}
-	if err := os.MkdirAll(Dir(), 0o700); err != nil {
-		return err
-	}
 	// Counted only for an id not already stored, so saving progress on a running
 	// workflow can never be refused by its own entry.
 	if _, statErr := os.Stat(path); os.IsNotExist(statErr) {
@@ -354,23 +352,7 @@ func Save(w Workflow) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(Dir(), "."+w.ID+".*.tmp")
-	if err != nil {
-		return err
-	}
-	name := tmp.Name()
-	defer func() { _ = os.Remove(name) }() // no-op once renamed
-	if _, err := tmp.Write(raw); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Chmod(name, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(name, path)
+	return store.Write(path, raw)
 }
 
 // Load reads one workflow.

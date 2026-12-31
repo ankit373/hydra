@@ -18,6 +18,7 @@ import (
 
 	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/provider"
+	"github.com/ankit373/hydra/internal/store"
 )
 
 // Change detection for head binaries, not provenance: it makes a rug-pull
@@ -226,12 +227,12 @@ func loadBinaryStore(path string) map[string]binaryRecord {
 	return out
 }
 
-func saveBinaryStore(path string, store map[string]binaryRecord) error {
-	raw, err := json.Marshal(store)
+func saveBinaryStore(path string, records map[string]binaryRecord) error {
+	raw, err := json.Marshal(records)
 	if err != nil {
 		return err
 	}
-	return writeState(path, raw)
+	return store.Write(path, raw)
 }
 
 // supplyChainCheck reports head-binary integrity.

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ankit373/hydra/internal/config"
+	"github.com/ankit373/hydra/internal/store"
 )
 
 // LLMEdition is the OWASP LLM Top-10 edition the category IDs in this build
@@ -127,7 +128,7 @@ func recordScore(path string, cov Coverage, now time.Time) error {
 			return err
 		}
 	}
-	return writeState(path, buf.Bytes())
+	return store.Write(path, buf.Bytes())
 }
 
 // foldRepeats keeps the first and last row of each run that differs only in time.
@@ -145,26 +146,6 @@ func foldRepeats(rows []scoreEntry) []scoreEntry {
 		out = append(out, r)
 	}
 	return out
-}
-
-// writeState replaces a state file in one step, so a reader never sees half of it.
-func writeState(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*") // 0600
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
 }
 
 // buildTrend compares cov against the earliest entry read *before* this run
