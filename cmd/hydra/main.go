@@ -149,10 +149,14 @@ func rootCmd() *cobra.Command {
 		SilenceErrors: true,
 		// Before any command discovers heads, so a key saved in the desktop
 		// app reaches every reader of the environment with no second lookup.
-		PersistentPreRun: func(cmd *cobra.Command, _ []string) {
+		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+			if err := config.CheckHome(); err != nil {
+				return err
+			}
 			if err := envprovider.LoadStoredKeys(); err != nil {
 				fmt.Fprintf(stderr, "  ⚠ stored API keys could not be read: %v\n", err)
 			}
+			return nil
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if !config.Exists() {
