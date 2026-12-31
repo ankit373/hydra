@@ -96,7 +96,7 @@ func TestLookup_ContainmentEitherWayIsAMiss(t *testing.T) {
 // ordered scan already found nothing, so it must not shadow a real hit.
 func TestLookup_TheLexicalRefusalDoesNotShadowAHit(t *testing.T) {
 	s := open(t)
-	put(t, s, "rotate signing key auth service", "x")
+	put(t, s, "rotate signing key for auth service", "x")
 
 	out := s.Lookup(Query{Prompt: "Please rotate the signing key for the auth service."}, nil, DefaultThreshold)
 
