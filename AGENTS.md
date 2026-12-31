@@ -1,5 +1,15 @@
 # Hydra, Agent Instructions
 
+Two kinds of tool read this file.
+
+**Working on this repository**, for someone changing Hydra: follow [CLAUDE.md](CLAUDE.md) and
+[CONTRIBUTING.md](CONTRIBUTING.md), and explain your work as usual. Stop here, the rest is not for you.
+
+**Sent one task by Hydra** (`hyctl dispatch`, `edit` or `parallel` ran you in this directory, and
+the prompt asks for one artifact or carries a HANDOFF block): the rest of this file is for you.
+
+---
+
 You are a model in the Hydra system. Another model, the orchestrator, routed this task to you.
 Your job: execute the delegated task precisely. No more, no less.
 
