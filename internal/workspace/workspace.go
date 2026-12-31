@@ -6,6 +6,7 @@
 package workspace
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -239,11 +240,8 @@ func CheckRooted(root, path string) (string, error) {
 	if !filepath.IsAbs(root) || !filepath.IsAbs(path) {
 		return "", fmt.Errorf("root and path must be absolute: %s, %s", root, path)
 	}
-	ws := Workspace{
-		Name: "hydra-worktree", Root: filepath.Clean(root), Git: "auto",
-		realRoot:     resolveScopePath(root),
-		AllowedGlobs: []string{"**"}, DeniedGlobs: defaultDeniedGlobs,
-	}
+	ws := rootedWorkspace(root)
+	ws.Name = "hydra-worktree"
 	resolved := resolveScopePath(path)
 	if !contains(ws.scopeRoot(), resolved) {
 		return "", resolvedNote(path, resolved, fmt.Errorf("worktree root %s does not contain %s", ws.Root, path))
@@ -252,9 +250,35 @@ func CheckRooted(root, path string) (string, error) {
 	return name, resolvedNote(path, resolved, err)
 }
 
+// rootedWorkspace is the default workspace's rules at a root of the caller's choosing.
+func rootedWorkspace(root string) Workspace {
+	return Workspace{
+		Name: DefaultWorkspaceName, Root: filepath.Clean(root), Git: "auto",
+		realRoot:     resolveScopePath(root),
+		AllowedGlobs: []string{"**"}, DeniedGlobs: defaultDeniedGlobs,
+	}
+}
+
 // check applies the workspace's glob rules to a path already known to be
 // contained under its root.
 func (ws Workspace) check(path string) (string, error) {
+	rel, err := ws.denied(path)
+	if err != nil {
+		return "", err
+	}
+
+	// Must match at least one allowed glob.
+	for _, pat := range ws.AllowedGlobs {
+		if matchGlob(rel, pat) {
+			return ws.Name, nil
+		}
+	}
+
+	return "", fmt.Errorf("not in any allowed_glob for workspace %q: %s", ws.Name, rel)
+}
+
+// denied returns path relative to the root, or an error naming the deny rule it matches.
+func (ws Workspace) denied(path string) (string, error) {
 	// filepath.Rel cleans both sides, so rel is already free of "." and ".."
 	// segments, and containment is established, so it cannot start with "..".
 	// ToSlash because the glob patterns are written with forward slashes
@@ -273,15 +297,7 @@ func (ws Workspace) check(path string) (string, error) {
 			return "", fmt.Errorf("denied by glob %q in workspace %q: %s", pat, ws.Name, path)
 		}
 	}
-
-	// Must match at least one allowed glob.
-	for _, pat := range ws.AllowedGlobs {
-		if matchGlob(rel, pat) {
-			return ws.Name, nil
-		}
-	}
-
-	return "", fmt.Errorf("not in any allowed_glob for workspace %q: %s", ws.Name, rel)
+	return rel, nil
 }
 
 // Resolve returns full workspace metadata for a validated path.
@@ -390,6 +406,49 @@ func (r *Registry) scopePath(path string) string {
 	return path
 }
 
+// errNoWorkspace is a path no configured root holds, as opposed to one a rule refuses.
+var errNoWorkspace = errors.New("no workspace contains")
+
+// Scope applies the rules to one directory a person chose to work in, which may
+// lie outside every workspace. There the default deny list holds, as in CheckRooted.
+type Scope struct {
+	reg  *Registry
+	root Workspace
+}
+
+// In is the scope for work inside dir, an absolute path.
+func (r *Registry) In(dir string) Scope { return Scope{reg: r, root: rootedWorkspace(dir)} }
+
+// CheckEdit refuses a path under dir that Registry.Check would, links resolved.
+func (s Scope) CheckEdit(rel string) error {
+	path := filepath.Join(s.root.Root, rel)
+	ws, resolved, err := s.workspace(path)
+	if err == nil {
+		_, err = ws.check(resolved)
+	}
+	return resolvedNote(path, resolved, err)
+}
+
+// CheckRead refuses a path under dir a deny rule names, links resolved. allowed_globs say
+// what may be edited, so a file outside them can still be read.
+func (s Scope) CheckRead(rel string) error {
+	path := filepath.Join(s.root.Root, rel)
+	ws, resolved, err := s.workspace(path)
+	if err == nil {
+		_, err = ws.denied(resolved)
+	}
+	return resolvedNote(path, resolved, err)
+}
+
+func (s Scope) workspace(path string) (Workspace, string, error) {
+	resolved := s.reg.scopePath(path)
+	ws, err := s.reg.find(resolved)
+	if errors.Is(err, errNoWorkspace) && contains(s.root.scopeRoot(), resolved) {
+		return s.root, resolved, nil
+	}
+	return ws, resolved, err
+}
+
 // find returns the workspace whose root contains path, the innermost when they nest.
 // Respects HYDRA_WORKSPACE override.
 func (r *Registry) find(path string) (Workspace, error) {
@@ -417,7 +476,7 @@ func (r *Registry) find(path string) (Workspace, error) {
 		}
 	}
 	if best == nil {
-		return Workspace{}, fmt.Errorf("no workspace contains %s", path)
+		return Workspace{}, fmt.Errorf("%w %s", errNoWorkspace, path)
 	}
 	return *best, nil
 }

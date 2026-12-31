@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -83,21 +84,34 @@ func (listTool) Def() loop.ToolDef {
 
 func (t listTool) Call(context.Context, json.RawMessage) (string, error) {
 	out := newClip(t.env.cap())
-	err := t.env.walk(func(path string, _ *os.Root) error {
+	hidden, err := t.env.walk(func(path string, _ *os.Root) error {
 		_, err := fmt.Fprintln(out, path)
 		return err
 	})
-	return out.String(), err
+	return out.String() + hiddenNote(hidden), err
 }
 
-// walk visits each regular file under the task directory through os.Root.
-func (e Env) walk(visit func(path string, root *os.Root) error) error {
+// hiddenNote tells the model that files were left out, or it takes the list for whole.
+func hiddenNote(n int) string {
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("\n[%d file(s) not shown: denied by the workspace rules]", n)
+}
+
+// walk visits each regular file under the task directory through os.Root, and
+// counts the ones a workspace rule denies instead of visiting them.
+func (e Env) walk(visit func(path string, root *os.Root) error) (hidden int, err error) {
+	scope, _, err := e.scope()
+	if err != nil {
+		return 0, err
+	}
 	root, err := os.OpenRoot(e.Dir)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer root.Close()
-	return fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, err error) error {
+	err = fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, err error) error {
 		switch {
 		case err != nil:
 			return err
@@ -105,9 +119,13 @@ func (e Env) walk(visit func(path string, root *os.Root) error) error {
 			return fs.SkipDir
 		case !d.Type().IsRegular():
 			return nil
+		case scope.CheckRead(filepath.FromSlash(path)) != nil:
+			hidden++
+			return nil
 		}
 		return visit(path, root)
 	})
+	return hidden, err
 }
 
 type searchTool struct{ env Env }
@@ -129,7 +147,7 @@ func (t searchTool) Call(_ context.Context, args json.RawMessage) (string, error
 	}
 	var hits strings.Builder
 	limit := t.env.cap()
-	err := t.env.walk(func(path string, root *os.Root) error {
+	hidden, err := t.env.walk(func(path string, root *os.Root) error {
 		f, err := root.Open(path)
 		if err != nil {
 			return nil
@@ -159,11 +177,11 @@ func (t searchTool) Call(_ context.Context, args json.RawMessage) (string, error
 		// Cut at a line end, so no match is shown half.
 		s := hits.String()[:limit]
 		s = s[:strings.LastIndexByte(s, '\n')+1]
-		return util.WrapUntrusted("search results", s+"[more matches not shown]"), nil
+		return util.WrapUntrusted("search results", s+"[more matches not shown]") + hiddenNote(hidden), nil
 	case err != nil:
 		return "", err
 	case hits.Len() == 0:
-		return "no matches", nil
+		return "no matches" + hiddenNote(hidden), nil
 	}
-	return util.WrapUntrusted("search results", hits.String()), nil
+	return util.WrapUntrusted("search results", hits.String()) + hiddenNote(hidden), nil
 }

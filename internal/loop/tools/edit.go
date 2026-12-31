@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/editor"
 	"github.com/ankit373/hydra/internal/ledger"
 	"github.com/ankit373/hydra/internal/loop"
@@ -50,6 +49,13 @@ func (t editTool) Call(ctx context.Context, args json.RawMessage) (string, error
 	} else if !info.Mode().IsRegular() {
 		return "", fmt.Errorf("%q is not a regular file", a.Path)
 	}
+	scope, reg, err := t.env.scope()
+	if err != nil {
+		return "", err
+	}
+	if err := scope.CheckEdit(a.Path); err != nil {
+		return "", err
+	}
 	before, err := root.ReadFile(a.Path)
 	if err != nil {
 		return "", fmt.Errorf("cannot read %q in the task directory: %w", a.Path, err)
@@ -63,11 +69,6 @@ func (t editTool) Call(ctx context.Context, args json.RawMessage) (string, error
 	}
 	after := strings.Replace(string(before), a.Old, a.New, 1)
 	if err := editor.AtomicWrite(file, after); err != nil {
-		return "", err
-	}
-	reg, err := workspace.Load(config.ScriptHome())
-	if err != nil {
-		editor.Rollback(file, string(before), true)
 		return "", err
 	}
 	if vtmpl := editor.ValidatorFor(reg, file, workspace.GitRoot(file)); vtmpl != "" {
