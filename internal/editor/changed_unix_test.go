@@ -76,7 +76,7 @@ func TestEdit_FailedRollbackIsReported(t *testing.T) {
 func TestRollback_RestoresAReadOnlyFile(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "a.txt")
 	writeFileMode(t, file, "rejected\n", 0o444)
-	if err := Rollback(file, "original\n", true); err != nil {
+	if err := Rollback(file, "original\n", "rejected\n", true); err != nil {
 		t.Fatal(err)
 	}
 	if got := readBack(t, file); got != "original\n" {

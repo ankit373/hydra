@@ -159,7 +159,7 @@ func TestRollback_RemovesAFileThatDidNotExistBefore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	Rollback(file, "", false)
+	Rollback(file, "", "generated", false)
 
 	if fileExists(file) {
 		t.Error("a file created by the edit survived rollback")
@@ -184,7 +184,7 @@ func TestRollback_PrefersThisEditsSnapshotOverAStaleBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	Rollback(file, "ACCEPTED BY THE PREVIOUS EDIT", true)
+	Rollback(file, "ACCEPTED BY THE PREVIOUS EDIT", "BROKEN", true)
 
 	got, err := os.ReadFile(file)
 	if err != nil {
@@ -207,7 +207,7 @@ func TestRollback_RestoresTheInMemoryOriginal(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	Rollback(file, "ORIGINAL", true)
+	Rollback(file, "ORIGINAL", "BROKEN", true)
 
 	got, err := os.ReadFile(file)
 	if err != nil {
@@ -226,9 +226,9 @@ func TestExtractContent_MarkerHandling(t *testing.T) {
 	cases := []struct {
 		name, in, want string
 	}{
-		{"both markers", tm.start + "\nhello\n" + tm.end, "hello"},
-		{"with surrounding prose", "sure!\n" + tm.start + "\nhello\n" + tm.end + "\ndone", "hello"},
-		{"empty body", tm.start + "\n" + tm.end, ""},
+		{"both markers", tm.Start + "\nhello\n" + tm.End, "hello"},
+		{"with surrounding prose", "sure!\n" + tm.Start + "\nhello\n" + tm.End + "\ndone", "hello"},
+		{"empty body", tm.Start + "\n" + tm.End, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -308,7 +308,7 @@ func TestRollback_DoesNotDiscardUncommittedWork(t *testing.T) {
 	if err := os.WriteFile(file, []byte("this does not compile\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	Rollback(file, precious, true)
+	Rollback(file, precious, "this does not compile\n", true)
 
 	got, err := os.ReadFile(file)
 	if err != nil {

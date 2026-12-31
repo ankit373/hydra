@@ -15,7 +15,7 @@ func TestEdit_UnreadableFileIsAnError(t *testing.T) {
 	if os.Geteuid() == 0 {
 		return // root reads it anyway
 	}
-	repo := editSandbox(t, marked("replacement"))
+	repo := editSandbox(t, marked("private\n", "replacement"))
 	file := filepath.Join(repo, "a.txt")
 	if err := os.WriteFile(file, []byte("private\n"), 0o200); err != nil {
 		t.Fatal(err)
@@ -51,7 +51,7 @@ func TestEdit_FailedRollbackIsReported(t *testing.T) {
 		return // root can put it back
 	}
 	original := "package main\n"
-	repo := editSandbox(t, marked("rejected"))
+	repo := editSandbox(t, marked(original, "rejected"))
 	writeWorkspaceYAML(t, repo, lockingValidator(t, repo))
 	file := filepath.Join(repo, "a.go")
 	if err := os.WriteFile(file, []byte(original), 0o644); err != nil {

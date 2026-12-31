@@ -71,8 +71,11 @@ func editSandbox(t *testing.T, reply string) (repo string) {
 	return cwd
 }
 
-func marked(content string) string {
-	return "<<<HYDRA_FILE_START>>>\n" + content + "\n<<<HYDRA_FILE_END>>>"
+// marked is an answer between the markers an edit of a file holding current asks
+// for. An empty current is a file that does not exist yet.
+func marked(current, content string) string {
+	_, m := editor.EditPrompt("", "", current, current != "")
+	return m.Start + "\n" + content + "\n" + m.End
 }
 
 func runEdit(t *testing.T, task Task) EditResult {
@@ -92,7 +95,7 @@ func runEdit(t *testing.T, task Task) EditResult {
 }
 
 func TestEdit_WritesTheModelsContentAndReportsTheDiff(t *testing.T) {
-	repo := editSandbox(t, marked("package main\n\nfunc main() {}"))
+	repo := editSandbox(t, marked("package main\n", "package main\n\nfunc main() {}"))
 	file := filepath.Join(repo, "main.go")
 	if err := os.WriteFile(file, []byte("package main\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -136,7 +139,7 @@ func TestEdit_WritesTheModelsContentAndReportsTheDiff(t *testing.T) {
 // matching path, mirrors editor.Edit's own resource-scoping test, since
 // parallel.runEditTask duplicates that flow.
 func TestEdit_LedgerResourceRuleBlocksAMatchingFile(t *testing.T) {
-	repo := editSandbox(t, marked("package main\n\nfunc main() {}"))
+	repo := editSandbox(t, marked("package main\n", "package main\n\nfunc main() {}"))
 	writeLedgerPolicy(t, ledger.Policy{Rules: []ledger.Rule{{Resource: "**/secrets/**", Decision: ledger.Deny}}})
 
 	blocked := filepath.Join(repo, "secrets", "key.go")
@@ -182,7 +185,7 @@ func writeLedgerPolicy(t *testing.T, p ledger.Policy) {
 // blast.go's recent-edit signal, and the desktop live-code panel all key off
 // it, and runEditTask used to write the file but never emit the event.
 func TestEdit_EmitsAKindEditRunLogEvent(t *testing.T) {
-	repo := editSandbox(t, marked("package main\n\nfunc main() {}"))
+	repo := editSandbox(t, marked("package main\n", "package main\n\nfunc main() {}"))
 	file := filepath.Join(repo, "main.go")
 	if err := os.WriteFile(file, []byte("package main\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -242,7 +245,7 @@ func TestEdit_EmitsAKindEditRunLogEvent(t *testing.T) {
 }
 
 func TestEdit_CreatesAFileThatDoesNotExistYet(t *testing.T) {
-	repo := editSandbox(t, marked("brand new"))
+	repo := editSandbox(t, marked("", "brand new"))
 	file := filepath.Join(repo, "sub", "dir", "new.txt")
 
 	got := runEdit(t, Task{
@@ -264,7 +267,7 @@ func TestEdit_CreatesAFileThatDoesNotExistYet(t *testing.T) {
 // A model that answers with nothing between the markers must not truncate the
 // user's file to empty. This is the worst outcome the edit path can produce.
 func TestEdit_EmptyReplacementIsRefusedAndTheFileIsUntouched(t *testing.T) {
-	repo := editSandbox(t, marked(""))
+	repo := editSandbox(t, marked("package main\n\n// do not lose me\n", ""))
 	file := filepath.Join(repo, "keep.go")
 	original := "package main\n\n// do not lose me\n"
 	if err := os.WriteFile(file, []byte(original), 0o644); err != nil {
@@ -294,9 +297,10 @@ func TestEdit_EmptyReplacementIsRefusedAndTheFileIsUntouched(t *testing.T) {
 // A reply cut off mid-answer used to be written as the whole file, so
 // everything after the cut was lost with status ok (#2341).
 func TestEdit_AnswerWithNoEndMarkerIsRefused(t *testing.T) {
-	repo := editSandbox(t, markerStart+"\nline1\nline2\nli")
-	file := filepath.Join(repo, "a.txt")
 	original := "line1\nline2\nline3\nline4\n"
+	start, _, _ := strings.Cut(marked(original, ""), "\n")
+	repo := editSandbox(t, start+"\nline1\nline2\nli")
+	file := filepath.Join(repo, "a.txt")
 	if err := os.WriteFile(file, []byte(original), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +339,7 @@ func TestEdit_NoMarkersIsRefused(t *testing.T) {
 // A relative path, a CORE task, and a file outside every workspace must all be
 // refused before anything is dispatched.
 func TestEdit_RefusesBeforeDispatching(t *testing.T) {
-	repo := editSandbox(t, marked("x"))
+	repo := editSandbox(t, marked("", "x"))
 
 	tests := []struct {
 		name    string
@@ -376,7 +380,7 @@ func TestEdit_FailedValidationRollsTheFileBack(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the workspace validator template is a POSIX command line here")
 	}
-	repo := editSandbox(t, marked("this will not validate"))
+	repo := editSandbox(t, marked("package main\n", "this will not validate"))
 
 	// A workspace registry whose validator for .go always fails.
 	writeWorkspaceYAML(t, repo, "/usr/bin/false {file}")
@@ -414,7 +418,7 @@ func TestEdit_FailedValidationRollsTheFileBack(t *testing.T) {
 // (`_ = eng.Decide(...)`), so a declared diff_size_cap_pct never rejected
 // anything. A cap this low must now reject and roll back a real edit.
 func TestEdit_DiffSizeCapExceededRollsTheFileBack(t *testing.T) {
-	repo := editSandbox(t, marked("package main\n\nfunc main() {\n\tprintln(\"hello\")\n}\n"))
+	repo := editSandbox(t, marked("package main\n", "package main\n\nfunc main() {\n\tprintln(\"hello\")\n}\n"))
 	writePolicyYAML(t, 1) // 1% cap, any real growth trips it
 
 	file := filepath.Join(repo, "a.go")
@@ -453,7 +457,7 @@ func TestEdit_DiffSizeCapExceededRollsTheFileBack(t *testing.T) {
 // raises the cap to 200% for files under 50 lines).
 func TestEdit_DiffWithinCapIsAccepted(t *testing.T) {
 	original := "package main\n" + strings.Repeat("// filler line\n", 20)
-	repo := editSandbox(t, marked(original+"func main() {}\n"))
+	repo := editSandbox(t, marked(original, original+"func main() {}\n"))
 	writePolicyYAML(t, 90) // the shipped default
 
 	file := filepath.Join(repo, "a.go")
@@ -482,7 +486,7 @@ func TestEdit_PassingValidationKeepsTheEdit(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the workspace validator template is a POSIX command line here")
 	}
-	repo := editSandbox(t, marked("validated content"))
+	repo := editSandbox(t, marked("package main\n", "validated content"))
 	writeWorkspaceYAML(t, repo, "/usr/bin/true {file}")
 
 	file := filepath.Join(repo, "a.go")
@@ -505,7 +509,7 @@ func TestEdit_PassingValidationKeepsTheEdit(t *testing.T) {
 // Results are persisted for `hyctl review` to read. A batch that writes nothing
 // leaves the user with no way to see what was changed.
 func TestEdit_ResultsArePersistedForReview(t *testing.T) {
-	repo := editSandbox(t, marked("content"))
+	repo := editSandbox(t, marked("", "content"))
 	file := filepath.Join(repo, "a.txt")
 
 	if _, err := Run(context.Background(), []Task{{
@@ -575,7 +579,7 @@ func TestTextTask_ReturnsTheAnswerAndReadsItsContextFile(t *testing.T) {
 // A task whose dispatch fails must be reported as a failed task, not as a
 // failed batch, the other tasks in the fan-out still ran.
 func TestRun_OneFailingTaskDoesNotFailTheBatch(t *testing.T) {
-	repo := editSandbox(t, marked("fine"))
+	repo := editSandbox(t, marked("", "fine"))
 
 	results, err := Run(context.Background(), []Task{
 		{Label: "good", Enum: "MODERATE", File: filepath.Join(repo, "a.txt"),
@@ -629,7 +633,7 @@ func TestEnumToTier_MatchesTheRouter(t *testing.T) {
 // The backup is a verbatim copy of the user's source, so other users must not
 // read it (#1945).
 func TestEdit_BackupIsPrivate(t *testing.T) {
-	repo := editSandbox(t, marked("package main\n\nfunc main() {}"))
+	repo := editSandbox(t, marked("package main\n", "package main\n\nfunc main() {}"))
 	writeWorkspaceYAML(t, repo, "true {file}") // git: "false", so a backup is made
 	file := filepath.Join(repo, "main.go")
 	if err := os.WriteFile(file, []byte("package main\n"), 0o644); err != nil {
@@ -654,7 +658,7 @@ func TestEdit_BackupIsPrivate(t *testing.T) {
 // A backup an earlier run left is review's baseline, not this run's snapshot:
 // a failed edit must restore the file from memory and leave it alone (#1945).
 func TestEdit_RollbackIgnoresAStaleBackup(t *testing.T) {
-	repo := editSandbox(t, marked("package main\n// current\n\nfunc main() {}\n"))
+	repo := editSandbox(t, marked("package main\n// current\n", "package main\n// current\n\nfunc main() {}\n"))
 	writeWorkspaceYAML(t, repo, "true {file}")
 	writePolicyYAML(t, 1) // any growth trips the diff-size cap, which rolls the edit back
 	file := filepath.Join(repo, "a.go")
@@ -786,7 +790,7 @@ func writePolicyApply(t *testing.T, apply string) {
 // reading a $2 ceiling had none. The enforcement already existed in dispatch's
 // preflight; the policy's number simply never reached it (#424).
 func TestEdit_CostCeilingRefusesTheHeadBeforeItRuns(t *testing.T) {
-	repo := editSandbox(t, marked("package main\n"))
+	repo := editSandbox(t, marked("package main\n", "package main\n"))
 	// A ceiling no head can be under, so the refusal is the policy's and not
 	// a pricing accident.
 	writePolicyApply(t, "      max_cost_usd: 0.0000000001\n")
@@ -827,7 +831,7 @@ func TestEdit_CostCeilingRefusesTheHeadBeforeItRuns(t *testing.T) {
 // passes even with the deadline deleted, which is how the first version of
 // this let a surviving mutant through.
 func TestEdit_WallClockLimitDeadlinesTheDispatch(t *testing.T) {
-	repo := editSandbox(t, marked("package main\n"))
+	repo := editSandbox(t, marked("package main\n", "package main\n"))
 	writePolicyApply(t, "      max_wall_seconds: 1\n      max_cost_usd: 0.0000000001\n")
 
 	file := filepath.Join(repo, "a.go")
@@ -863,7 +867,7 @@ func TestEdit_NoCapsDeclaredStillEdits(t *testing.T) {
 		body += "\tprintln(\"line\")\n"
 	}
 	body += "}\n"
-	repo := editSandbox(t, marked(body+"\n// one added line\n"))
+	repo := editSandbox(t, marked(body, body+"\n// one added line\n"))
 	writePolicyApply(t, "      atomic: true\n")
 
 	file := filepath.Join(repo, "a.go")
@@ -885,7 +889,7 @@ func TestEdit_NoCapsDeclaredStillEdits(t *testing.T) {
 // success, so a file type with no validator was reported exactly like one that
 // had passed (#998).
 func TestParallelEdit_AnExtensionWithNoValidatorReportsNoVerdict(t *testing.T) {
-	repo := editSandbox(t, marked("notes"))
+	repo := editSandbox(t, marked("notes\n", "notes"))
 
 	file := filepath.Join(repo, "a.txt")
 	if err := os.WriteFile(file, []byte("notes\n"), 0o644); err != nil {
@@ -905,7 +909,7 @@ func TestParallelEdit_AnExtensionWithNoValidatorReportsNoVerdict(t *testing.T) {
 // asked (#2356).
 func TestRun_ABrokenPolicyFailsTheTask(t *testing.T) {
 	const original = "package main\n"
-	repo := editSandbox(t, marked("package other\n"))
+	repo := editSandbox(t, marked(original, "package other\n"))
 	writePolicyApply(t, "      max_cost_usd: 0,5\n")
 	file := filepath.Join(repo, "a.go")
 	if err := os.WriteFile(file, []byte(original), 0o644); err != nil {

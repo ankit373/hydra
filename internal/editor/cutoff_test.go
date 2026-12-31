@@ -49,8 +49,8 @@ func TestEdit_CutOffAnswerIsRefused(t *testing.T) {
 	const original = "line1\nline2\nline3\nline4\n"
 	m := markersFor(original)
 	for _, tc := range []struct{ name, reply, stop string }{
-		{"no end marker", m.start + "\nline1\nline2\nli", "end_turn"},
-		{"length limit, no end marker", m.start + "\nline1\nline2\nli", "max_tokens"},
+		{"no end marker", m.Start + "\nline1\nline2\nli", "end_turn"},
+		{"length limit, no end marker", m.Start + "\nline1\nline2\nli", "max_tokens"},
 		{"length limit after the end marker", marked(original, "line1"), "max_tokens"},
 		{"context window full", marked(original, "line1"), "model_context_window_exceeded"},
 	} {
