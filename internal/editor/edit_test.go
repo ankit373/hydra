@@ -531,8 +531,8 @@ func TestAtomicWrite_PreservesModeAndLeavesNoTempFile(t *testing.T) {
 func TestReadFile_DistinguishesEmptyFromMissing(t *testing.T) {
 	dir := t.TempDir()
 
-	if content, existed := readFile(filepath.Join(dir, "absent")); existed || content != "" {
-		t.Errorf("readFile of a missing file = (%q, %v)", content, existed)
+	if content, existed, _ := ReadFile(filepath.Join(dir, "absent")); existed || content != "" {
+		t.Errorf("ReadFile of a missing file = (%q, %v)", content, existed)
 	}
 	// An empty file exists. That distinction decides "create" versus "modify"
 	// in the prompt the model is given.
@@ -540,8 +540,8 @@ func TestReadFile_DistinguishesEmptyFromMissing(t *testing.T) {
 	if err := os.WriteFile(empty, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if content, existed := readFile(empty); !existed || content != "" {
-		t.Errorf("readFile of an empty file = (%q, %v), want (\"\", true)", content, existed)
+	if content, existed, _ := ReadFile(empty); !existed || content != "" {
+		t.Errorf("ReadFile of an empty file = (%q, %v), want (\"\", true)", content, existed)
 	}
 }
 
@@ -920,8 +920,9 @@ func TestEdit_UnwritableTargetIsReportedNotSilent(t *testing.T) {
 	if res.Status != "fail" {
 		t.Fatalf("status = %q writing under a regular file, want fail", res.Status)
 	}
-	if !strings.Contains(res.Error, "write_failed") && !strings.Contains(res.Error, "scope") {
-		t.Errorf("Error = %q, want it to name the write failure", res.Error)
+	// Windows calls a path under a file missing, so there the write is what fails.
+	if !strings.Contains(res.Error, "write_failed") && !strings.Contains(res.Error, "read_failed") {
+		t.Errorf("Error = %q, want it to name the failure", res.Error)
 	}
 }
 
