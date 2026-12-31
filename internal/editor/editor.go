@@ -323,16 +323,9 @@ func (e *editRun) apply(ctx context.Context, r *dispatch.Result) (*Result, strin
 		res.RolledBack = true
 		return res
 	}
-	content, whole := extractContent(r.Output, e.m)
-	if !whole || r.Response.Truncated {
-		return fail(CutOff, nil), "", nil
-	}
-	newContent := stripOuterFence(content)
-	if newContent == "" {
-		if e.origExisted {
-			return fail("empty_replacement", nil), "", nil
-		}
-		return fail("marker_parse_failed", nil), "", nil
+	newContent, why := Answer(r, e.m.start, e.m.end, e.origExisted)
+	if why != "" {
+		return fail(why, nil), "", nil
 	}
 
 	// ── Atomic write ──────────────────────────────────────────────────────────
@@ -437,10 +430,9 @@ type VerifiedEdit struct {
 }
 
 // RecordVerifiedEdit is the one place both edit paths record what a validated
-// edit taught: the calibration outcome and the eval-set example. `hyctl parallel`
-// keeps its own edit mechanics by design, but sharing this is what stops the two
-// drifting, which they already had: parallel never trained the calibrator at
-// all (#999).
+// edit taught: the calibration outcome and the eval-set example. Sharing it stops
+// the two drifting, which they already had: parallel never trained the
+// calibrator at all (#999).
 //
 // Only ever call it where the validator actually ran. An extension with no
 // validator configured leaves an edit passing with nothing having checked it,
@@ -592,8 +584,7 @@ func failResult(req Request, wsName, gitRoot, errMsg string) *Result {
 // agent-tree node) and quietly respelling one, as Windows 8.3 expansion does,
 // orphans it.
 //
-// Shared with internal/parallel, which keeps its own edit mechanics, the same
-// reason RecordVerifiedEdit is (#1023).
+// Shared with internal/parallel, as every step of an edit is (#1023, #2346).
 func ResolveLink(path string) string {
 	info, err := os.Lstat(path)
 	if err != nil || info.Mode()&os.ModeSymlink == 0 {
@@ -706,6 +697,22 @@ func fileExt(path string) string {
 		return ext[1:] // strip leading dot
 	}
 	return ""
+}
+
+// Answer is the file content in r, written between the start and end markers.
+// why is the refusal when r holds no whole file; existed is whether one is replaced.
+func Answer(r *dispatch.Result, start, end string, existed bool) (content, why string) {
+	content, whole := extractContent(r.Output, markers{start: start, end: end})
+	content = stripOuterFence(content)
+	switch {
+	case !whole || r.Response.Truncated:
+		return "", CutOff
+	case content == "" && existed:
+		return "", "empty_replacement"
+	case content == "":
+		return "", "marker_parse_failed"
+	}
+	return content, ""
 }
 
 // extractContent gets the answer: between the markers, up to END when START is

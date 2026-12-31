@@ -5,7 +5,6 @@ package parallel
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -617,70 +616,6 @@ func TestStatusOf(t *testing.T) {
 	}
 }
 
-func TestRunValidate_DoesNotFragmentPathsWithSpaces(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX command lines")
-	}
-	// /usr/bin/test -f <path> succeeds only if the path reached it as one
-	// argument. strings.Fields would have split it at the space.
-	dir := t.TempDir()
-	spaced := filepath.Join(dir, "a file with spaces.go")
-	if err := os.WriteFile(spaced, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if rc, _, err := runValidate(context.Background(), "/bin/test -f {file}", spaced, nil); rc != 0 || err != nil {
-		t.Errorf("exit %d (err %v), the path was fragmented at its spaces", rc, err)
-	}
-
-	if rc, _, err := runValidate(context.Background(), "/usr/bin/false", "ignored", nil); rc == 0 || err != nil {
-		t.Errorf("a failing validator reported rc %d, err %v, want non-zero and no error", rc, err)
-	}
-	// A template naming a binary that does not exist is still not a pass: the
-	// caller rolls back on the error, so an unvalidated edit does not ship. It
-	// is not a verdict either, which is the part that changed, because blaming
-	// the head for a missing binary put confident false evidence in the corpus
-	// and the calibration (#998).
-	rc, _, err := runValidate(context.Background(), "definitely-not-installed-anywhere", "x", nil)
-	if !errors.Is(err, editor.ErrValidatorUnavailable) {
-		t.Errorf("a missing validator binary gave rc %d, err %v, want ErrValidatorUnavailable", rc, err)
-	}
-	// An empty template means no validator is configured, which is a pass.
-	if rc, _, err := runValidate(context.Background(), "", "x", nil); rc != 0 || err != nil {
-		t.Errorf("an empty template returned %d, %v, want 0 and no error (no validator configured)", rc, err)
-	}
-}
-
-func TestReadFileAndFileExists(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "a.txt")
-
-	if content, existed, _ := editor.ReadFile(path); existed || content != "" {
-		t.Errorf("ReadFile of a missing file = (%q, %v)", content, existed)
-	}
-	if fileExists(path) {
-		t.Error("fileExists = true for a missing file")
-	}
-
-	if err := os.WriteFile(path, []byte("hello"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if content, existed, _ := editor.ReadFile(path); !existed || content != "hello" {
-		t.Errorf("ReadFile = (%q, %v), want (hello, true)", content, existed)
-	}
-	if !fileExists(path) {
-		t.Error("fileExists = false for a file that exists")
-	}
-	// An empty file exists, distinguishing it from a missing one is what
-	// decides "create" versus "modify" in the edit prompt.
-	empty := filepath.Join(dir, "empty.txt")
-	if err := os.WriteFile(empty, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if content, existed, _ := editor.ReadFile(empty); !existed || content != "" {
-		t.Errorf("ReadFile of an empty file = (%q, %v), want (\"\", true)", content, existed)
-	}
-}
-
 func TestEnumToTier_MatchesTheRouter(t *testing.T) {
 	// Same mapping the router applies, or a fan-out routes differently from a
 	// single dispatch of the same enum.
@@ -776,103 +711,6 @@ func writePolicyYAML(t *testing.T, capPct int) {
 	body := fmt.Sprintf("version: \"1.0\"\nrules:\n  - name: test_cap\n    when:\n      always: true\n    apply:\n      diff_size_cap_pct: %d\n", capPct)
 	if err := os.WriteFile(filepath.Join(dir, "policy.yaml"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// Replaces the two single-case tests that were in parallel_test.go: these are
-// strict supersets of them, and two partial tests of one function is how a
-// shape goes uncovered while looking covered.
-//
-// A model can answer with both markers, with a terminator only (it started
-// writing straight away), or with an opener only: it was cut off (#2341).
-func TestExtractContent_EveryMarkerShape(t *testing.T) {
-	tests := []struct {
-		name  string
-		raw   string
-		want  string
-		whole bool
-	}{
-		{"both markers", "preamble\n" + marked("line one\nline two") + "\ntrailing prose", "line one\nline two", true},
-		{"terminator only", "line one\nline two\n" + markerEnd, "line one\nline two", true},
-		{"opener only", markerStart + "\nline one\nline two", "", false},
-		{"markers named in prose, then cut off",
-			"I write between " + markerStart + " and " + markerEnd + "\n" + markerStart + "\nline one", "", false},
-		{"no markers at all", "Sure, here is what I would do...", "", true},
-		{"empty input", "", "", true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got, whole := extractContent(tt.raw); got != tt.want || whole != tt.whole {
-				t.Errorf("extractContent = %q, whole %v, want %q, %v", got, whole, tt.want, tt.whole)
-			}
-		})
-	}
-}
-
-// Models wrap output in a code fence even when told not to. The fence must come
-// off, but a fence *inside* the file (a markdown file, a README) must not.
-func TestStripOuterFence(t *testing.T) {
-	tests := []struct {
-		name string
-		in   string
-		want string
-	}{
-		{"plain fence", "```\ncode\n```", "code"},
-		{"language-tagged fence", "```go\ncode\n```", "code"},
-		{"no fence", "code", "code"},
-		{"opening fence only", "```go\ncode", "code"},
-		{
-			// An inner fence belongs to the file's own content.
-			name: "inner fences survive",
-			in:   "```md\n# Title\n\n```sh\nrun me\n```\n```",
-			want: "# Title\n\n```sh\nrun me\n```",
-		},
-		{"empty", "", ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := stripOuterFence(tt.in); got != tt.want {
-				t.Errorf("stripOuterFence(%q) = %q, want %q", tt.in, got, tt.want)
-			}
-		})
-	}
-}
-
-// tscTemplate is only offered when the workspace actually has tsc installed,
-// naming a binary that is not there would fail every TypeScript edit at the
-// validation step and roll back a correct change.
-func TestTSCTemplate_OnlyWhenTSCIsInstalled(t *testing.T) {
-	root := t.TempDir()
-
-	if got := tscTemplate(root); got != "" {
-		t.Errorf("tscTemplate = %q with no node_modules, want empty", got)
-	}
-
-	bin := filepath.Join(root, "node_modules", ".bin")
-	if err := os.MkdirAll(bin, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(bin, "tsc"), []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	// No tsconfig.json: check the single file with explicit flags.
-	got := tscTemplate(root)
-	if !strings.Contains(got, "--noEmit") || !strings.Contains(got, "{file}") {
-		t.Errorf("tscTemplate = %q, want a single-file check naming {file}", got)
-	}
-
-	// With a tsconfig.json the project's own settings win, and the template
-	// checks the project rather than one file.
-	if err := os.WriteFile(filepath.Join(root, "tsconfig.json"), []byte("{}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	got = tscTemplate(root)
-	if !strings.Contains(got, "-p ") {
-		t.Errorf("tscTemplate = %q, want it to use the project's tsconfig.json", got)
-	}
-	if strings.Contains(got, "{file}") {
-		t.Errorf("tscTemplate = %q, a project-wide check takes no file argument", got)
 	}
 }
 

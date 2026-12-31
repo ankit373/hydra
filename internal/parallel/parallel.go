@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -28,7 +27,6 @@ import (
 	"github.com/ankit373/hydra/internal/pricing"
 	"github.com/ankit373/hydra/internal/runid"
 	"github.com/ankit373/hydra/internal/runlog"
-	"github.com/ankit373/hydra/internal/sandbox"
 	"github.com/ankit373/hydra/internal/usage"
 	"github.com/ankit373/hydra/internal/util"
 	"github.com/ankit373/hydra/internal/workspace"
@@ -243,10 +241,8 @@ func runTextTask(ctx context.Context, d *dispatch.Dispatcher, dispatchErr error,
 	})
 }
 
-// runEditTask performs an atomic file edit and returns the raw JSON result.
-// Self-contained port of edit.sh, its tests target this package's own
-// extractContent, but shares the KindEdit emission with internal/editor via
-// runlog.LogEdit rather than reimplementing it (#531).
+// runEditTask performs an atomic file edit and returns the raw JSON result. It
+// reads, extracts, writes, measures and validates through internal/editor (#2346).
 func runEditTask(ctx context.Context, d *dispatch.Dispatcher, dispatchErr error, task Task, runID, taskID string) json.RawMessage {
 	file := task.File
 	if !filepath.IsAbs(file) {
@@ -409,38 +405,16 @@ func (e *editTask) apply(ctx context.Context, r *dispatch.Result) (res EditResul
 	}
 
 	// Parse
-	content, whole := extractContent(r.Output)
-	if !whole || r.Response.Truncated {
-		return early(editor.CutOff), "", false
-	}
-	newContent := stripOuterFence(content)
-	if newContent == "" {
-		if origExisted {
-			return early("empty_replacement"), "", false
-		}
-		return early("marker_parse_failed"), "", false
+	newContent, why := editor.Answer(r, markerStart, markerEnd, origExisted)
+	if why != "" {
+		return early(why), "", false
 	}
 
 	if err := editor.CheckUnchanged(file, origContent, origExisted); err != nil {
 		return early(err.Error()), "", false
 	}
-
-	// Atomic write
-	_ = os.MkdirAll(filepath.Dir(file), 0o755)
-	tmpF, err := os.CreateTemp(filepath.Dir(file), ".hydra-tmp.*")
-	if err != nil {
+	if err := editor.AtomicWrite(file, newContent+"\n"); err != nil {
 		return early("write_failed: " + err.Error()), "", false
-	}
-	tmpPath := tmpF.Name()
-	if _, werr := fmt.Fprint(tmpF, newContent+"\n"); werr != nil {
-		_ = tmpF.Close()
-		_ = os.Remove(tmpPath)
-		return early("write_failed: " + werr.Error()), "", false
-	}
-	_ = tmpF.Close()
-	if err := os.Rename(tmpPath, file); err != nil {
-		_ = os.Remove(tmpPath)
-		return early("rename_failed: " + err.Error()), "", false
 	}
 
 	added, removed, why := editor.DiffStats(e.fp, origContent, newContent+"\n", origExisted)
@@ -455,13 +429,8 @@ func (e *editTask) apply(ctx context.Context, r *dispatch.Result) (res EditResul
 	}
 	var validatorPassed *bool
 	if validate {
-		ext := fileExt(file)
-		vtmpl := e.reg.ValidatorFor(ext)
-		if vtmpl == "" && (ext == "ts" || ext == "tsx") && gitRoot != "" {
-			vtmpl = tscTemplate(gitRoot)
-		}
-		if vtmpl != "" {
-			rc, out, verr := runValidate(ctx, vtmpl, file, e.reg.ValidatorEnv())
+		if vtmpl := editor.ValidatorFor(e.reg, file, gitRoot); vtmpl != "" {
+			out, rc, verr := editor.RunValidator(ctx, vtmpl, file, e.reg.ValidatorEnv())
 			if verr != nil {
 				// The deadline is the policy stopping the validator, not the
 				// validator rejecting the edit, the same distinction the
@@ -575,118 +544,12 @@ func mustMarshal(v any) json.RawMessage {
 	return b
 }
 
-func fileExists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
-}
-
 func fileExt(path string) string {
 	ext := filepath.Ext(path)
 	if len(ext) > 0 {
 		return ext[1:]
 	}
 	return ""
-}
-
-// extractContent's whole is false when START was never closed, so the content
-// is only part of the file.
-func extractContent(raw string) (content string, whole bool) {
-	switch {
-	case strings.Contains(raw, markerStart):
-		return extractBetween(raw)
-	case strings.Contains(raw, markerEnd):
-		lines := strings.Split(raw, "\n")
-		var out []string
-		for _, l := range lines {
-			if strings.Contains(l, markerEnd) {
-				break
-			}
-			out = append(out, l)
-		}
-		return strings.Join(out, "\n"), true
-	}
-	return "", true
-}
-
-func extractBetween(raw string) (content string, closed bool) {
-	// util.SplitLines, not bufio.Scanner: a Scanner stops at a token longer than
-	// its buffer and only says so via Err(), so a single >64 KiB line, minified
-	// JS, a data URI, one-line JSON, used to yield an empty extraction that was
-	// then written over the user's file as if it had succeeded (#168).
-	var out []string
-	inside := false
-	for _, line := range util.SplitLines(raw) {
-		if strings.Contains(line, markerStart) {
-			inside = true
-			continue
-		}
-		if inside && strings.Contains(line, markerEnd) {
-			return strings.Join(out, "\n"), true
-		}
-		if inside {
-			out = append(out, line)
-		}
-	}
-	return "", false
-}
-
-func stripOuterFence(s string) string {
-	lines := strings.Split(s, "\n")
-	if len(lines) == 0 {
-		return s
-	}
-	start, end := 0, len(lines)-1
-	if strings.HasPrefix(lines[0], "```") {
-		start = 1
-	}
-	if end > start && lines[end] == "```" {
-		end--
-	}
-	return strings.Join(lines[start:end+1], "\n")
-}
-
-// runValidate splits the validator template around {file} to prevent
-// paths-with-spaces from being fragmented by strings.Fields.
-// A non-nil error means the run was cancelled or ran past max_wall_seconds,
-// which is not an exit code: a killed validator exits non-zero exactly like a
-// failing one. env names the extra variables it may see.
-func runValidate(ctx context.Context, vtmpl, file string, env []string) (int, string, error) {
-	var parts []string
-	if idx := strings.Index(vtmpl, "{file}"); idx >= 0 {
-		parts = append(strings.Fields(vtmpl[:idx]), file)
-		parts = append(parts, strings.Fields(vtmpl[idx+len("{file}"):])...)
-	} else {
-		parts = strings.Fields(vtmpl)
-	}
-	if len(parts) == 0 {
-		return 0, "", nil
-	}
-	c := sandbox.FilterEnv(exec.CommandContext(ctx, parts[0], parts[1:]...), env)
-	out, err := c.CombinedOutput()
-	if err != nil {
-		if ctx.Err() != nil {
-			return 0, "", ctx.Err()
-		}
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			return exitErr.ExitCode(), string(out), nil
-		}
-		// The command never started, so nothing judged the answer, and a
-		// failing exit code here would blame the head for a missing binary and
-		// record that as ground truth (#998).
-		return 0, "", fmt.Errorf("%w: %w", editor.ErrValidatorUnavailable, err)
-	}
-	return 0, string(out), nil
-}
-
-func tscTemplate(gitRoot string) string {
-	tsc := filepath.Join(gitRoot, "node_modules", ".bin", "tsc")
-	if !fileExists(tsc) {
-		return ""
-	}
-	if fileExists(filepath.Join(gitRoot, "tsconfig.json")) {
-		return tsc + " --noEmit -p " + gitRoot + "/tsconfig.json"
-	}
-	return tsc + " --noEmit --allowJs --skipLibCheck --target es2022 --lib es2022,dom {file}"
 }
 
 func enumToTier(enum string) string { return dispatch.EnumToTier(enum) }
