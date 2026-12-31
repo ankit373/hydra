@@ -62,7 +62,7 @@ func TestSave_FailedRenameLeavesNoTempFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), ".config-") {
+		if strings.HasSuffix(e.Name(), ".tmp") {
 			t.Errorf("temp file %s survived a failed rename; every collision would "+
 				"leave another one in ~/.hydra", e.Name())
 		}

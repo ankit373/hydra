@@ -16,7 +16,7 @@ import (
 	"github.com/ankit373/hydra/internal/provider"
 )
 
-func store(t *testing.T) *Store {
+func newStore(t *testing.T) *Store {
 	t.Helper()
 	return Open(filepath.Join(t.TempDir(), "health.json"))
 }
@@ -24,7 +24,7 @@ func store(t *testing.T) *Store {
 // A missing binary is not going to appear in sixty seconds, and the run that
 // prompted all this tried eight heads that had each already proven it.
 func TestFatalFailureParksTheHeadOnFirstSight(t *testing.T) {
-	s, now := store(t), time.Now()
+	s, now := newStore(t), time.Now()
 	s.Fail("opus", "agy not found", Fatal, now)
 
 	why, parked := s.Blocked("opus", now)
@@ -42,7 +42,7 @@ func TestFatalFailureParksTheHeadOnFirstSight(t *testing.T) {
 // A timeout or a 500 might not recur, and parking a head on one is how a
 // working fleet talks itself into having no heads left.
 func TestTransientFailureGetsASecondChance(t *testing.T) {
-	s, now := store(t), time.Now()
+	s, now := newStore(t), time.Now()
 	s.Fail("flash", "timeout", Transient, now)
 	if _, parked := s.Blocked("flash", now); parked {
 		t.Fatal("one transient failure parked the head")
@@ -54,7 +54,7 @@ func TestTransientFailureGetsASecondChance(t *testing.T) {
 }
 
 func TestAParkedHeadComesBackOnItsOwn(t *testing.T) {
-	s, now := store(t), time.Now()
+	s, now := newStore(t), time.Now()
 	s.Fail("opus", "agy not found", Fatal, now)
 
 	if _, parked := s.Blocked("opus", now.Add(baseCooldown-time.Second)); !parked {
@@ -69,7 +69,7 @@ func TestAParkedHeadComesBackOnItsOwn(t *testing.T) {
 // through on trial that fails again must back off further, not be retried on
 // every dispatch.
 func TestOnlySuccessClosesTheBreaker(t *testing.T) {
-	s, now := store(t), time.Now()
+	s, now := newStore(t), time.Now()
 	s.Fail("opus", "boom", Fatal, now)
 	after := now.Add(baseCooldown + time.Second)
 
@@ -152,7 +152,7 @@ func TestClassify(t *testing.T) {
 // "agy is not installed" is a better answer than "failed 3 minutes ago", and
 // it is the cause of the other.
 func TestReasonPrefersThePreconditionOverTheBreaker(t *testing.T) {
-	s, now := store(t), time.Now()
+	s, now := newStore(t), time.Now()
 	broken := provider.Head{ID: "opus", Source: "registry"} // no resolved binary
 	s.Fail("opus", "failed earlier", Fatal, now)
 
@@ -162,7 +162,7 @@ func TestReasonPrefersThePreconditionOverTheBreaker(t *testing.T) {
 }
 
 func TestReasonFallsThroughToTheBreaker(t *testing.T) {
-	s, now := store(t), time.Now()
+	s, now := newStore(t), time.Now()
 	ok := provider.Head{ID: "opus", Source: "registry", Executable: "/usr/bin/agy"}
 
 	if why := Reason(s, ok, now); why != "" {
