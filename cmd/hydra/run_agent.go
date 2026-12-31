@@ -59,7 +59,7 @@ func cmdRun() *cobra.Command {
 			"than --keep-results are in.\n\n" +
 			"--net gives those commands the network back, for work such as go mod download or\n" +
 			"tests that open a local port. Where a machine cannot cut it, the run says so and\n" +
-			"goes on. --check commands are yours, not the model's, and keep the network.\n\n" +
+			"goes on. A cmd: check gets the same, since it can run code the model wrote.\n\n" +
 			"--check judges each answer, with the specs hyctl dispatch --check takes. A cmd:\n" +
 			"check runs in --dir and need not name {answer} or {file}. A failed check goes\n" +
 			"back to the model, at most --retries times, before the run ends not verified.\n" +
@@ -103,7 +103,7 @@ func cmdRun() *cobra.Command {
 	f.IntVar(&maxSteps, "max-steps", loop.DefaultMaxSteps, "most model turns")
 	f.Float64Var(&maxCost, "max-cost", 0, "stop once the run has cost this many USD (0 for no cap)")
 	f.BoolVar(&localOnly, "local", false, "only local models answer (the server this command starts)")
-	f.BoolVar(&net, "net", false, "let commands the model runs use the network")
+	f.BoolVar(&net, "net", false, "let the model's commands and cmd: checks use the network")
 	f.IntVar(&keepResult, "keep-results", tools.DefaultKeepResults, "recent tool results each request keeps whole")
 	f.StringArrayVar(&checkSpecs, "check", nil, "check each answer must pass (repeatable): "+strings.Join(checks.Specs, ", "))
 	f.StringArrayVar(&protect, "protect", nil, "files the --check reads, as a glob under --dir; a change to one ends the run not verified (repeatable)")
@@ -126,7 +126,8 @@ const agentSystem = "You work on the task in the directory you are given, with t
 
 func runAgent(ctx context.Context, w io.Writer, a agentRun) error {
 	// The local user typed these, so cmd: is allowed; it runs in the task directory.
-	opt := checks.Options{Cmd: true, Dir: a.dir}
+	// It can run code the model wrote, so it gets the network only when the model's commands do.
+	opt := checks.Options{Cmd: true, Dir: a.dir, Offline: !a.net}
 	for _, spec := range a.checks {
 		if _, err := checks.Parse(spec, "", opt); err != nil {
 			return fmt.Errorf("--check %q: %w", spec, err)
@@ -168,7 +169,8 @@ func runAgent(ctx context.Context, w io.Writer, a agentRun) error {
 	if len(a.checks) > 0 {
 		cfg.Check = judge.check
 	}
-	if slices.ContainsFunc(ts, func(t loop.Tool) bool { return t.Def().Function.Name == "run" }) {
+	if slices.ContainsFunc(ts, func(t loop.Tool) bool { return t.Def().Function.Name == "run" }) ||
+		slices.ContainsFunc(a.checks, isCmdCheck) {
 		fmt.Fprintln(w, networkLine(a.net, sandbox.NetworkIsolation()))
 	}
 	judge.before(ctx, w)
@@ -193,16 +195,18 @@ func runAgent(ctx context.Context, w io.Writer, a agentRun) error {
 	return nil
 }
 
-// networkLine says whether commands the model runs can reach the network.
+func isCmdCheck(spec string) bool { return strings.HasPrefix(spec, "cmd:") }
+
+// networkLine says whether the model's commands and cmd: checks can reach the network.
 // isolation is why this machine cannot cut it, nil when it can.
 func networkLine(net bool, isolation error) string {
 	switch {
 	case net:
-		return "network: on for commands the model runs (--net)"
+		return "network: on for the model's commands and cmd: checks (--net)"
 	case isolation != nil:
-		return util.SafeTerminal(fmt.Sprintf("network: ON for commands the model runs, this machine cannot turn it off (%v)", isolation))
+		return util.SafeTerminal(fmt.Sprintf("network: ON for the model's commands and cmd: checks, this machine cannot turn it off (%v)", isolation))
 	}
-	return "network: off for commands the model runs, --net turns it on"
+	return "network: off for the model's commands and cmd: checks, --net turns it on"
 }
 
 // agentChecks judges each answer with every --check and keeps the last verdicts.
@@ -215,6 +219,7 @@ type agentChecks struct {
 	weak    map[string]bool // specs that passed before the first step
 	seen    map[string]bool // specs whose output went back to the model
 	attempt int
+	cut     bool   // a check that failed had no network
 	changed string // the protected files that changed, "" when none did
 	last    verified
 }
@@ -222,6 +227,13 @@ type agentChecks struct {
 const checkFailedNotice = "The check failed, so the task is not done yet. Fix what it reports, then answer again."
 
 const checkFilesChanged = "check files changed"
+
+const offlineHint = " (it had no network, --net allows it)"
+
+// offline reports whether spec ran with the network cut, which can be why it failed.
+func (c *agentChecks) offline(spec string) bool {
+	return c.opt.Offline && isCmdCheck(spec) && sandbox.NetworkIsolation() == nil
+}
 
 // before runs each check that needs no answer once, ahead of the first step.
 // One that passes already says little when it passes again.
@@ -233,6 +245,9 @@ func (c *agentChecks) before(ctx context.Context, w io.Writer) {
 		}
 		v := c.run(ctx, spec, "", "")
 		state := "fails"
+		if c.offline(spec) {
+			state += offlineHint
+		}
 		switch {
 		case !v.Checked:
 			state = "could not run: " + oneLine(v.Detail)
@@ -263,7 +278,7 @@ func (c *agentChecks) check(ctx context.Context, answer string, history []loop.M
 	}
 	prompt := strings.Join(seen, "\n\n")
 	c.attempt++
-	c.last = verified{}
+	c.last, c.cut = verified{}, false
 	c.changed = c.changedFiles()
 	var failed []string
 	for _, spec := range c.specs {
@@ -279,7 +294,12 @@ func (c *agentChecks) check(ctx context.Context, answer string, history []loop.M
 			"attempt": c.attempt, "saw_output": c.seen[spec], "weak": c.weak[spec]})
 		c.last.add(v.Source, v.Checked, v.Passed, v.Detail)
 		if v.Checked && !v.Passed {
-			failed = append(failed, v.Source+": "+v.Detail)
+			line := v.Source + ": " + v.Detail
+			if c.offline(spec) {
+				c.cut = true
+				line += "\n" + tools.OfflineNote
+			}
+			failed = append(failed, line)
 			c.seen[spec] = true
 		}
 	}
@@ -319,7 +339,11 @@ func (c *agentChecks) verdict(res loop.Result) string {
 	}
 	switch c.last.status() {
 	case groundUnsupported:
-		return util.SafeTerminal("not verified, failed " + c.last.why())
+		hint := ""
+		if c.cut {
+			hint = offlineHint
+		}
+		return util.SafeTerminal("not verified, failed " + c.last.why() + hint)
 	case groundNotChecked:
 		return util.SafeTerminal("not checked: " + c.last.why())
 	}

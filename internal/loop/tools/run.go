@@ -22,9 +22,9 @@ type runTool struct{ env Env }
 // no credential variables, no network unless Env.Net, and cut off at the env's timeout.
 func Run(env Env) loop.Tool { return runTool{env} }
 
-// offlineNote ends the result of a command that failed offline, since a missing
-// network rarely says so itself.
-const offlineNote = "\n[commands run without network access; hyctl run --agent --net allows it]"
+// OfflineNote goes with the result of a command that failed offline, since a
+// missing network rarely says so itself.
+const OfflineNote = "[commands run without network access; hyctl run --agent --net allows it]"
 
 func (runTool) Def() loop.ToolDef {
 	return def("run", "Run a shell command in the task directory. Returns the exit status and the output.",
@@ -53,7 +53,7 @@ func (t runTool) Call(ctx context.Context, args json.RawMessage) (string, error)
 	}
 	note := ""
 	if !t.env.Net && sandbox.Offline(cmd) == nil {
-		note = offlineNote
+		note = "\n" + OfflineNote
 	}
 	out := newClip(t.env.cap())
 	cmd.Stdout, cmd.Stderr = out, out
