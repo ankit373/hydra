@@ -30,6 +30,7 @@ import (
 	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/policy"
 	"github.com/ankit373/hydra/internal/stats"
+	"github.com/ankit373/hydra/internal/store"
 	"github.com/ankit373/hydra/internal/trust"
 	"github.com/ankit373/hydra/internal/util"
 )
@@ -267,11 +268,7 @@ func writeIndex(corpus string, keys []string, corpusSize int64) error {
 		b.WriteString(k)
 		b.WriteByte('\n')
 	}
-	tmp := indexPath(corpus) + ".tmp"
-	if err := os.WriteFile(tmp, b.Bytes(), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, indexPath(corpus))
+	return store.Write(indexPath(corpus), b.Bytes())
 }
 
 // commitKey appends the key, then rewrites the header. Header last, because it
@@ -354,7 +351,6 @@ func Add(path string, e Example) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	line := append(raw, '\n')
 
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return false, err
@@ -379,18 +375,10 @@ func Add(path string, e Example) (bool, error) {
 		return false, nil
 	}
 
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
+	if err := store.AppendHeld(path, raw); err != nil {
 		return false, err
 	}
-	if _, err := f.Write(line); err != nil {
-		f.Close()
-		return false, err
-	}
-	if err := f.Close(); err != nil {
-		return false, err
-	}
-	return true, commitKey(path, key, size+int64(len(line)))
+	return true, commitKey(path, key, fileSize(path))
 }
 
 // Load reads every example. A missing file is not an error, nothing has been

@@ -12,6 +12,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/ankit373/hydra/internal/util"
 )
 
 const sealChildEnv = "HYDRA_TEST_SEAL_CHILD"
@@ -23,8 +25,12 @@ func TestSealChildProcess(t *testing.T) {
 		return
 	}
 	fmt.Println("ready")
-	if os.Getenv(sealChildEnv) == "loop" {
-		sealUntilClosed(t)
+	switch os.Getenv(sealChildEnv) {
+	case "loop":
+		untilClosed(t, func() error { _, err := Seal(0); return err })
+		return
+	case "append":
+		untilClosed(t, func() error { return New("r").Append(Event{Kind: KindDispatchFinished}) })
 		return
 	}
 	_, _ = io.Copy(io.Discard, os.Stdin)
@@ -33,15 +39,15 @@ func TestSealChildProcess(t *testing.T) {
 	}
 }
 
-// sealUntilClosed seals everything, over and over, until the gate opens.
-func sealUntilClosed(t *testing.T) {
+// untilClosed does do over and over, at least once, until the gate opens.
+func untilClosed(t *testing.T, do func() error) {
 	stop := make(chan struct{})
 	go func() {
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		close(stop)
 	}()
 	for {
-		if _, err := Seal(0); err != nil {
+		if err := do(); err != nil {
 			t.Fatal(err)
 		}
 		select {
@@ -166,5 +172,44 @@ func TestScoresSurviveASealRunningInAnotherProcess(t *testing.T) {
 		if sc.Name != fmt.Sprint(i) {
 			t.Fatalf("score %d is %q: order or content changed", i, sc.Name)
 		}
+	}
+}
+
+// Seal compares a log with its sealed copy and deletes it under the lock beside
+// Dir. An event written in between would go with the file (#2381).
+func TestNoEventIsWrittenWhileTheLockIsHeld(t *testing.T) {
+	t.Setenv("HYDRA_HOME", t.TempDir())
+	if err := New("r").Append(Event{Kind: KindDispatchFinished}); err != nil {
+		t.Fatal(err)
+	}
+	size := func() int64 {
+		info, err := os.Stat(Path("r"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info.Size()
+	}
+	stop, wait := startSealer(t, "append")
+	for range 100 {
+		lock, err := util.Lock(util.LockPath(Dir()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := size()
+		for range 200 {
+			if now := size(); now != before {
+				t.Fatalf("the log grew from %d to %d bytes under the lock", before, now)
+			}
+		}
+		if err := lock.Unlock(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stop()
+	if err := wait(); err != nil {
+		t.Error(err)
+	}
+	if events, err := Load("r"); err != nil || len(events) < 2 {
+		t.Errorf("%d events, err=%v: the other process wrote none", len(events), err)
 	}
 }
