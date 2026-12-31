@@ -41,6 +41,13 @@ func (t readTool) Call(_ context.Context, args json.RawMessage) (string, error) 
 	} else if !info.Mode().IsRegular() {
 		return "", fmt.Errorf("%q is not a regular file", a.Path)
 	}
+	scope, _, err := t.env.scope()
+	if err != nil {
+		return "", err
+	}
+	if err := scope.CheckRead(a.Path); err != nil {
+		return "", err
+	}
 	f, err := root.Open(a.Path)
 	if err != nil {
 		return "", fmt.Errorf("cannot read %q in the task directory: %w", a.Path, err)

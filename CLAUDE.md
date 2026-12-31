@@ -179,6 +179,8 @@ internal/loop/tools/    ← The loop's tools; may import hydra. `run`: a shell c
                           profile (`read` = read, list, search, notes; `code` = run, read, edit, notes) or tool names; `ProfileFor`
                           picks `read` for extraction, summary, answer and writing.
                           `notes`: text the model replaces (2 KB cap), pinned every step, saved at `NotesPath(run)`.
+                          `Env.scope` applies the workspace rules after links are resolved: `Scope.CheckRead` (deny only) for
+                          read, list and search, `Scope.CheckEdit` for edit. `run` is a shell and is not covered (#2390).
                           `Masker(k)` is `Compact` over `idle.Mask`: turns before the last k (3) tool results cut to one line.
 internal/decide/        ← Routes one decision: the first source answers alone when it clears the
                           target, otherwise the SPRT asks on. Logs a `KindDecision` span per answer.

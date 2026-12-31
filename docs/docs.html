@@ -1006,6 +1006,10 @@ curl -s http://127.0.0.1:8787/v1/chat/completions -H 'Content-Type: application/
 hyctl run <span class="fl">--agent</span> "fix the parser" <span class="fl">--check</span> 'cmd:go test ./parser' <span class="fl">--protect</span> 'parser/*_test.go'
 hyctl run <span class="fl">--agent</span> <span class="fl">--kind</span> summary "summarise the reports in ./q3" <span class="fl">--dir</span> ./q3
 hyctl run <span class="fl">--agent</span> <span class="fl">--tools</span> run,read "why does make build fail?" <span class="fl">--max-steps</span> 10</pre></div>
+      <div class="sub"><div class="lbl">Files it may not touch</div>
+        <p>The tools that take a path follow the <span class="fx">denied_globs</span> of <span class="fx">workspace.yaml</span>, after links are resolved. <span class="fx">read</span> and <span class="fx">edit</span> refuse a denied file and name the rule, and <span class="fx">list</span> and <span class="fx">search</span> leave such files out and say how many. <span class="fx">edit</span> also keeps to <span class="fx">allowed_globs</span>, as <span class="fx">hyctl edit</span> does. A directory outside every workspace gets the default list: <span class="fx">.env</span> files, keys, <span class="fx">secrets/</span>, <span class="fx">.ssh/</span>, <span class="fx">.aws/</span>, <span class="fx">.git/</span>, <span class="fx">vendor/</span> and <span class="fx">node_modules/</span>.</p>
+        <p>These rules do not cover <span class="fx">run</span>: a shell command can read or change any file you can. For work on files the model must not see, leave it out with <span class="fx">--tools read,edit,list,search</span>.</p>
+      </div>
     </section>
 
     <!-- ══ TRUST / GRAPH / CONTEXT ══ -->
