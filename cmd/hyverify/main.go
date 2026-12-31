@@ -219,7 +219,7 @@ func reaches(candidate string, argv []string) bool {
 // env names the extra variables it may see: validator_env and --env.
 func judge(argv, env []string) (passed bool, detail string) {
 	acc := util.NewAccumulator(maxOutput)
-	cmd := sandbox.Confine(exec.CommandContext(context.Background(), argv[0], argv[1:]...), env)
+	cmd := sandbox.FilterEnv(exec.CommandContext(context.Background(), argv[0], argv[1:]...), env)
 	cmd.Stdout, cmd.Stderr = acc, acc
 	err := cmd.Run()
 	out := firstLine(acc.String())

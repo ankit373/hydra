@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +22,7 @@ import (
 	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/loop"
 	"github.com/ankit373/hydra/internal/runlog"
+	"github.com/ankit373/hydra/internal/sandbox"
 	"github.com/ankit373/hydra/internal/testutil"
 )
 
@@ -269,5 +271,29 @@ func TestRunAgent_BadCheckRefusedFirst(t *testing.T) {
 	}
 	if *requests != 0 {
 		t.Errorf("%d model requests, want none before the spec is refused", *requests)
+	}
+}
+
+func TestRunAgent_SaysWhetherCommandsHaveTheNetwork(t *testing.T) {
+	testutil.NewSandbox(t)
+	if got := networkLine(false, errors.New("no network isolation: windows")); !strings.Contains(got, "network: ON") || !strings.Contains(got, "windows") {
+		t.Errorf("a machine that cannot cut the network printed %q", got)
+	}
+	for _, tc := range []struct {
+		tools, want string
+		net         bool
+	}{
+		{"code", networkLine(false, sandbox.NetworkIsolation()), false},
+		{"run", "network: on for commands the model runs (--net)", true},
+		{"read", "", false},
+	} {
+		answerServe(t, 0, nil)
+		var out bytes.Buffer
+		if err := runAgent(context.Background(), &out, agentRun{task: "t", dir: t.TempDir(), tools: tc.tools, net: tc.net}); err != nil {
+			t.Fatal(err)
+		}
+		if got := out.String(); tc.want == "" && strings.Contains(got, "network:") || !strings.Contains(got, tc.want) {
+			t.Errorf("--tools %s --net=%v printed:\n%s\nwant %q", tc.tools, tc.net, got, tc.want)
+		}
 	}
 }

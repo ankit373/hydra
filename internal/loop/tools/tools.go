@@ -25,6 +25,9 @@ type Env struct {
 	Cap     int           // bytes per result; 0 means DefaultCap
 	Timeout time.Duration // per run call; 0 means DefaultTimeout
 
+	// Net leaves commands the network. Without it they run offline, where the platform can do that.
+	Net bool
+
 	// MemMB and CPUSeconds cap each command through sandbox.WithLimits; 0 is no cap.
 	MemMB      int
 	CPUSeconds int

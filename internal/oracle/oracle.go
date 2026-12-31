@@ -126,7 +126,7 @@ func (o *CommandOracle) Verify(ctx context.Context, candidate string, _ trust.Ta
 	}
 	// A verifier is `go test ./...` or a linter: it spawns a tree, and without
 	// this a cancelled run leaves the compile jobs behind (#738).
-	cmd := sandbox.Confine(exec.CommandContext(ctx, parts[0], parts[1:]...), o.Env)
+	cmd := sandbox.FilterEnv(exec.CommandContext(ctx, parts[0], parts[1:]...), o.Env)
 	cmd.Dir = o.Dir
 	if err := sandbox.WithLimits(cmd, o.MemMB, o.CPUSeconds); err != nil {
 		return Verdict{}, err
