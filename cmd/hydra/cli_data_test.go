@@ -500,30 +500,6 @@ func TestCLI_GraphBlast_DistinguishesAHubFromALeaf(t *testing.T) {
 	}
 }
 
-// `hyctl graph parallel` answers how many agents to fan out. One file cannot
-// need more than one agent.
-func TestCLI_GraphParallel_ScalesWithTheWork(t *testing.T) {
-	populated(t)
-	g := seedGraph(t)
-
-	one, cobraOut, err := run(t, "graph", "parallel", "internal/auth/token.go", "--graph", g)
-	if err != nil {
-		t.Fatalf("`hyctl graph parallel` failed: %v (%s)", err, cobraOut)
-	}
-	if strings.TrimSpace(one) == "" {
-		t.Fatal("`hyctl graph parallel` printed nothing")
-	}
-
-	many, _, err := run(t, "graph", "parallel",
-		"internal/auth/token.go", "internal/api/login.go", "cmd/server/main.go", "--graph", g)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.TrimSpace(many) == "" {
-		t.Fatal("`hyctl graph parallel` printed nothing for three files")
-	}
-}
-
 // `hyctl graph generate` must produce a graph.json that `hyctl graph blast`
 // can actually read, against a real Go module, not a hand-built fixture.
 func TestCLI_GraphGenerate_ProducesAGraphBlastCanRead(t *testing.T) {
@@ -900,45 +876,6 @@ func TestCLI_OracleVerify_EmptyTemplateIsNotAPass(t *testing.T) {
 
 // ── context ───────────────────────────────────────────────────────────────────
 
-// `hyctl context entropy` measures signal density. Repetitive text and dense
-// text must not measure the same, or the compaction governor has no signal.
-func TestCLI_ContextEntropy_DistinguishesDenseFromRepetitive(t *testing.T) {
-	populated(t)
-
-	dir := t.TempDir()
-	dense := filepath.Join(dir, "dense.txt")
-	repetitive := filepath.Join(dir, "repetitive.txt")
-	if err := os.WriteFile(dense, []byte(strings.Repeat(
-		"func RotateSigningKey(ctx context.Context, ks KeyStore) error { return ks.Commit(ctx) }\n", 40)),
-		0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(repetitive, []byte(strings.Repeat("a", 4000)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	denseOut, cobraOut, err := run(t, "context", "entropy", dense)
-	if err != nil {
-		t.Fatalf("`hyctl context entropy` failed: %v (%s)", err, cobraOut)
-	}
-	repOut, _, err := run(t, "context", "entropy", repetitive)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.TrimSpace(denseOut) == "" || strings.TrimSpace(repOut) == "" {
-		t.Fatal("`hyctl context entropy` printed nothing")
-	}
-	if denseOut == repOut {
-		t.Errorf("dense and highly repetitive text measure identically, so the "+
-			"compaction governor has no signal:\n%s", denseOut)
-	}
-
-	// A file that is not there must be an error, not a density of zero.
-	if _, _, err := run(t, "context", "entropy", filepath.Join(dir, "absent.txt")); err == nil {
-		t.Error("entropy of a missing file exited 0")
-	}
-}
-
 // ── parallel ──────────────────────────────────────────────────────────────────
 
 // `hyctl parallel` takes a batch spec. A malformed one must be refused before
@@ -1001,22 +938,14 @@ func TestCLI_JSONSurfaces_ParseAgainstRealData(t *testing.T) {
 		{"cost json", []string{"cost", "json"}, "array"},
 		{"models list --json", []string{"models", "list", "--json"}, "any"},
 		{"graph blast --json", []string{"graph", "blast", "internal/auth/token.go"}, "object"},
-		{"context entropy --json", []string{"context", "entropy"}, "object"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			populated(t)
 			args := append([]string(nil), tc.args...)
 
-			switch {
-			case tc.name == "graph blast --json":
+			if tc.name == "graph blast --json" {
 				g = seedGraph(t)
 				args = append(args, "--graph", g, "--json")
-			case tc.name == "context entropy --json":
-				f := filepath.Join(t.TempDir(), "sample.go")
-				if err := os.WriteFile(f, []byte(strings.Repeat("func f() {}\n", 50)), 0o600); err != nil {
-					t.Fatal(err)
-				}
-				args = append(args, f, "--json")
 			}
 
 			out, cobraOut, err := run(t, args...)

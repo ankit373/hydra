@@ -213,7 +213,6 @@
       <a href="#parallel"><code translate="no">hyctl parallel</code></a>
       <a href="#serve"><code translate="no">hyctl serve</code></a>
       <a href="#run-agent"><code translate="no">hyctl run --agent</code></a>
-      <a href="#context"><code translate="no">context entropy</code></a>
       <a href="#idle"><code translate="no">idle, context packs</code></a>
 
       <div class="grp" data-grp>Check the answer</div>
@@ -228,7 +227,6 @@
       <a href="#review"><code translate="no">hyctl review</code></a>
       <a href="#vet"><code translate="no">hyctl vet</code></a>
       <a href="#graph-blast"><code translate="no">graph blast</code></a>
-      <a href="#graph-parallel"><code translate="no">graph parallel</code></a>
 
       <div class="grp" data-grp>Accountability</div>
       <a href="#mcp"><code translate="no">hyctl mcp</code></a>
@@ -417,8 +415,6 @@ hyctl trust joint                       <span class="c"># how often two checks p
 hyctl edit --file /abs/path/f.go --enum SIMPLE --prompt "..."  <span class="c"># apply, then validate what was written: the verdict that counts</span>
 hyctl trust benchmark                   <span class="c"># measured SPRT numbers (samples saved, accuracy)</span>
 hyctl graph blast &lt;file&gt;                <span class="c"># a file's blast radius + the confidence it demands</span>
-hyctl graph parallel &lt;files...&gt;         <span class="c"># optimal number of parallel agents (Law 4)</span>
-hyctl context entropy &lt;file|-&gt;          <span class="c"># signal density + useful tokens + compact hint</span>
 hyctl idle status                      <span class="c"># conversations, their last pack, why one was refused</span>
 hyctl context packs [conversation]     <span class="c"># staged packs, their checks, how often one was used</span>
 hyctl context restore &lt;conversation&gt;   <span class="c"># send its next request as it came, stop compacting it</span>
@@ -938,9 +934,8 @@ hyctl dispatch <span class="fl">--swarm</span> <span class="fl">--swarm-mode</sp
 
     <section class="doc" id="parallel">
       <h2><span class="cmd">hyctl parallel</span> <span class="tagline">fan independent tasks</span></h2>
-      <p class="sum">Fan a set of independent tasks across models. Optimal count follows <span class="fx">n*=√((1−s)/k)</span>. An edit task whose validator fails gets the same one rerun as <span class="fx">hyctl edit</span>.</p>
+      <p class="sum">Fan a set of independent tasks across models. An edit task whose validator fails gets the same one rerun as <span class="fx">hyctl edit</span>.</p>
       <div class="sub"><div class="lbl">Usage</div><pre translate="no">hyctl parallel <span class="fl">--tasks</span> tasks.txt</pre></div>
-      <a class="more" href="#graph-parallel">graph parallel →</a>
     </section>
 
     <section class="doc" id="serve">
@@ -993,15 +988,6 @@ hyctl run <span class="fl">--agent</span> <span class="fl">--tools</span> run,re
         <p>The tools that take a path follow the <span class="fx">denied_globs</span> of <span class="fx">workspace.yaml</span>, after links are resolved. <span class="fx">read</span> and <span class="fx">edit</span> refuse a denied file and name the rule, and <span class="fx">list</span> and <span class="fx">search</span> leave such files out and say how many. <span class="fx">edit</span> also keeps to <span class="fx">allowed_globs</span>, as <span class="fx">hyctl edit</span> does. A directory outside every workspace gets the default list: <span class="fx">.env</span> files, keys, <span class="fx">secrets/</span>, <span class="fx">.ssh/</span>, <span class="fx">.aws/</span>, <span class="fx">.git/</span>, <span class="fx">vendor/</span> and <span class="fx">node_modules/</span>.</p>
         <p>These rules do not cover <span class="fx">run</span>: a shell command can read or change any file you can. For work on files the model must not see, leave it out with <span class="fx">--tools read,edit,list,search</span>.</p>
       </div>
-    </section>
-
-    <section class="doc" id="context">
-      <h2><span class="cmd">hyctl context entropy</span> <span class="tagline">signal, not length</span></h2>
-      <p class="sum">Measures context density and tells you when to compact.</p>
-      <div class="sub"><div class="lbl">How it works</div><p><span class="fx">ρ = |gzip(C)|/|C|</span> proxies the entropy rate; <span class="fx">useful = L·ρ</span>. Compact on falling ρ, not raw length.</p></div>
-      <div class="sub"><div class="lbl">Usage</div><pre translate="no">hyctl context entropy internal/foo.go
-cat notes.md | hyctl context entropy -</pre></div>
-      <a class="more" href="/first-principles.html#entropy">See useful-tokens fall →</a>
     </section>
 
     <section class="doc" id="idle">
@@ -1127,14 +1113,6 @@ hyctl vet <span class="fl">--local</span> <span class="fl">--json</span></pre></
       <div class="sub"><div class="lbl">How it works</div><p>From <span class="fx">graph.json</span> it counts transitive dependents and computes <span class="fx">κ = ⟨k²⟩/⟨k⟩</span> (Molloy-Reed). <b>κ ≥ 2</b> ⟹ cascade-capable core ⟹ higher confidence bar.</p></div>
       <div class="sub"><div class="lbl">Usage</div><pre translate="no">hyctl graph blast internal/auth/token.go</pre></div>
       <a class="more" href="/first-principles.html#percolation">Drag the percolation threshold →</a>
-    </section>
-
-    <section class="doc" id="graph-parallel">
-      <h2><span class="cmd">hyctl graph parallel</span> <span class="tagline">how many agents?</span></h2>
-      <p class="sum">Returns the optimal number of parallel agents for a set of files.</p>
-      <div class="sub"><div class="lbl">How it works</div><p>Amdahl + coordination cost: minimizing <span class="fx">T(n)=s+(1−s)/n+kn</span> gives <span class="fx">n*=√((1−s)/k)</span>. Independent files → ~6; coupled → ~2.</p></div>
-      <div class="sub"><div class="lbl">Usage</div><pre translate="no">hyctl graph parallel internal/a.go internal/b.go</pre></div>
-      <a class="more" href="/first-principles.html#parallelism">See the speedup curve →</a>
     </section>
 
     <!-- ══ ACCOUNTABILITY ══ -->
@@ -1575,7 +1553,7 @@ config.toml to allow it out</pre>
 
     <section class="doc" id="math">
       <h2>The math <span class="tagline">what each part rests on</span></h2>
-      <p class="sum">Six ideas behind the router: Wald's SPRT, calibration diagnostic power (KL), the Bayes defect-cost bar, Molloy-Reed percolation-κ, Amdahl optimal parallelism, and context entropy. Each is marked proven, measured or modeled, and each is interactive.</p>
+      <p class="sum">Four ideas behind the router: Wald's SPRT, calibration diagnostic power (KL), the Bayes defect-cost bar, and Molloy-Reed percolation-κ. Each is marked proven, measured or modeled, and each is interactive.</p>
       <a class="more" href="/first-principles.html">Open First Principles, the math behind it, interactive →</a>
     </section>
 

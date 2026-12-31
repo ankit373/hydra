@@ -49,7 +49,7 @@ type Report struct {
 	N     int     `json:"n"`
 	Brier float64 `json:"brier"`
 
-	// Murphy decomposition: Brier = Reliability - Resolution + Uncertainty.
+	// Murphy decomposition: Brier = Reliability - Resolution + Uncertainty + WithinBins.
 	// Reliability alone is the miscalibration, and lower is better. Resolution
 	// is how much the forecasts discriminate, and higher is better: a
 	// forecaster that always states the base rate is perfectly reliable and
@@ -57,6 +57,9 @@ type Report struct {
 	Reliability float64 `json:"reliability"`
 	Resolution  float64 `json:"resolution"`
 	Uncertainty float64 `json:"uncertainty"`
+	// WithinBins is what grouping leaves out: the first three read every forecast as its
+	// bin's mean. 0 when each bin holds one stated value, and it can be negative.
+	WithinBins float64 `json:"within_bins"`
 
 	ECE      float64 `json:"ece"` // expected calibration error, count-weighted
 	MCE      float64 `json:"mce"` // worst single bin
@@ -161,6 +164,7 @@ func Evaluate(obs []Observation, bins int) (Report, error) {
 	rep.Reliability /= n
 	rep.Resolution /= n
 	rep.ECE /= n
+	rep.WithinBins = rep.Brier - (rep.Reliability - rep.Resolution + rep.Uncertainty)
 	sort.Slice(rep.Bins, func(i, j int) bool { return rep.Bins[i].Lo < rep.Bins[j].Lo })
 	return rep, nil
 }

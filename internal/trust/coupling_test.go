@@ -4,6 +4,7 @@ package trust
 
 import (
 	"math"
+	"math/rand/v2"
 	"path/filepath"
 	"testing"
 )
@@ -48,7 +49,7 @@ func TestRecordCoAgreement_SkipsUnfamiliedSourcesAndTinyRuns(t *testing.T) {
 }
 
 // loadCoAgreement caches its result per path, an SPRT run or swarm judge may
-// call FamilyDiscount/FamilyCoupling several times against the same file
+// call FamilyDiscount several times against the same file
 // while it's stable, but a real append (the next run's RecordCoAgreement)
 // must never be masked by a stale cache entry.
 func TestLoadCoAgreement_CacheInvalidatesOnRealAppend(t *testing.T) {
@@ -70,8 +71,8 @@ func TestFamilyCoupling_BelowThresholdIsNotOK(t *testing.T) {
 	for i := 0; i < minCoAgreementSamples-1; i++ {
 		RecordCoAgreement(path, "go", []string{"a", "b"}, []string{"fam", "fam"}, []string{"x", "x"}, TextEquivalence)
 	}
-	if _, ok := FamilyCoupling(path, "fam"); ok {
-		t.Error("FamilyCoupling reported ok below minCoAgreementSamples")
+	if AllFamilyCoupling(path)["fam"].OK {
+		t.Error("coupling reported ok below minCoAgreementSamples")
 	}
 	if got := FamilyDiscount(path, "fam", nil); got != defaultCorrelationDiscount {
 		t.Errorf("FamilyDiscount = %v below threshold, want the flat default %v", got, defaultCorrelationDiscount)
@@ -90,17 +91,17 @@ func TestFamilyCoupling_HighExcessAgreementMeasuresNearOne(t *testing.T) {
 			[]string{"same-answer", "same-answer", "different-answer"},
 			TextEquivalence)
 	}
-	j, ok := FamilyCoupling(path, "famX")
-	if !ok {
-		t.Fatal("FamilyCoupling reported not-ok with plenty of samples")
+	got := AllFamilyCoupling(path)["famX"]
+	if !got.OK {
+		t.Fatal("coupling reported not-ok with plenty of samples")
 	}
-	if j < 0.9 {
-		t.Errorf("J = %.3f, want close to 1 for a family that always agrees while cross-family never does", j)
+	if got.J < 0.9 {
+		t.Errorf("J = %.3f, want close to 1 for a family that always agrees while cross-family never does", got.J)
 	}
 	if discount := FamilyDiscount(path, "famX", nil); discount > 0.15 {
 		t.Errorf("FamilyDiscount = %.3f, want close to 0 for a near-perfectly-coupled family", discount)
 	}
-	if _, warn := FalseConsensusWarning(path, "famX"); !warn {
+	if !got.Warn {
 		t.Error("a family measured at J≈1 did not trigger the false-consensus warning")
 	}
 }
@@ -127,63 +128,61 @@ func TestFamilyCoupling_NoExcessAgreementMeasuresNearZero(t *testing.T) {
 			[]string{"x", bAnswer, cAnswer},
 			TextEquivalence)
 	}
-	j, ok := FamilyCoupling(path, "famX")
-	if !ok {
-		t.Fatal("FamilyCoupling reported not-ok with plenty of samples")
+	got := AllFamilyCoupling(path)["famX"]
+	if !got.OK {
+		t.Fatal("coupling reported not-ok with plenty of samples")
 	}
-	if j > 0.1 {
-		t.Errorf("J = %.3f, want close to 0 when same-family agreement matches cross-family baseline", j)
+	if got.J > 0.1 {
+		t.Errorf("J = %.3f, want close to 0 when same-family agreement matches cross-family baseline", got.J)
 	}
 	if discount := FamilyDiscount(path, "famX", nil); discount < 0.9 {
 		t.Errorf("FamilyDiscount = %.3f, want close to 1 (no discount) for an uncorrelated family", discount)
 	}
-	if _, warn := FalseConsensusWarning(path, "famX"); warn {
+	if got.Warn {
 		t.Error("an uncorrelated family triggered the false-consensus warning")
 	}
 }
 
-// AllFamilyCoupling derives every family's J by complementation (diff bucket
-// = all pairs minus this family's own same-family pairs) instead of rescanning
-// the log once per family. It must agree exactly with calling FamilyCoupling
-// per family, three families (not two) is the minimum shape that actually
-// exercises the "every other family counts toward MY cross-family baseline"
-// case the complementation trick depends on.
-func TestAllFamilyCoupling_MatchesPerFamilyFamilyCoupling(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "coagreement.jsonl")
-	for i := 0; i < minCoAgreementSamples; i++ {
-		aAnswer, bAnswer := "x", "x"
-		if i%3 == 0 {
-			bAnswer = "y" // famA's two members occasionally disagree
+// Two of family A and three of family B. A family copies one member's answer with
+// chance 0.55, else all answer on their own: right 60% of the time, or one of two wrong
+// answers. Two that answer on their own agree 0.6^2 + 2 x 0.2^2 = 44% of the time, so
+// the true excess is 0.55 x (1 - 0.44) = 0.308. Counting B's own pairs as "different"
+// raised that rate for A, and read 0.20.
+func TestAllFamilyCoupling_RecoversTheTrueExcess(t *testing.T) {
+	const truth = 0.308
+	rng := rand.New(rand.NewPCG(2370, 1))
+	draw := func() string {
+		switch u := rng.Float64(); {
+		case u < 0.6:
+			return "right"
+		case u < 0.8:
+			return "wrong one way"
 		}
-		cAnswer, dAnswer := "x", "x"
-		if i%2 == 0 {
-			dAnswer = "y" // famB's two members disagree half the time
-		}
-		RecordCoAgreement(path, "go",
-			[]string{"a1", "a2", "b1", "b2", "c1", "c2"},
-			[]string{"famA", "famA", "famB", "famB", "famC", "famC"},
-			[]string{aAnswer, bAnswer, cAnswer, dAnswer, "x", "y"}, // famC's two members always disagree
-			TextEquivalence)
+		return "wrong another"
 	}
-
-	all := AllFamilyCoupling(path)
-	for _, fam := range []string{"famA", "famB", "famC"} {
-		wantJ, wantOK := FamilyCoupling(path, fam)
-		got, present := all[fam]
-		if !present {
-			t.Fatalf("%s: missing from AllFamilyCoupling's result", fam)
+	family := func(n int) []string {
+		out := make([]string, n)
+		copied, one := rng.Float64() < 0.55, draw()
+		for i := range out {
+			if out[i] = one; !copied {
+				out[i] = draw()
+			}
 		}
-		if got.OK != wantOK {
-			t.Errorf("%s: AllFamilyCoupling.OK=%v, FamilyCoupling ok=%v", fam, got.OK, wantOK)
-			continue
+		return out
+	}
+	path := filepath.Join(t.TempDir(), "coagreement.jsonl")
+	for range 6000 {
+		RecordCoAgreement(path, "summary", []string{"a1", "a2", "b1", "b2", "b3"},
+			[]string{"A", "A", "B", "B", "B"}, append(family(2), family(3)...), TextEquivalence)
+	}
+	for fam, got := range AllFamilyCoupling(path) {
+		t.Logf("family %s: J = %.3f, true %.3f", fam, got.J, truth)
+		if !got.OK || math.Abs(got.J-truth) > 0.03 {
+			t.Errorf("family %s: J = %.3f, want %.3f", fam, got.J, truth)
 		}
-		if wantOK && math.Abs(got.J-wantJ) > 1e-9 {
-			t.Errorf("%s: AllFamilyCoupling.J=%.6f, FamilyCoupling J=%.6f, batched computation diverged from the per-family one", fam, got.J, wantJ)
-		}
-		wantWarn := wantOK && wantJ >= criticalCoupling
-		if got.Warn != wantWarn {
-			t.Errorf("%s: AllFamilyCoupling.Warn=%v, want %v", fam, got.Warn, wantWarn)
-		}
+	}
+	if got, want := FamilyDiscount(path, "A", nil), 1-truth; math.Abs(got-want) > 0.03 {
+		t.Errorf("discount = %.3f, want %.3f", got, want)
 	}
 }
 
@@ -201,7 +200,7 @@ func TestKnownFamilies_ReturnsDistinctSortedNames(t *testing.T) {
 // A missing log must degrade to "not enough data," never a panic or error.
 func TestFamilyCoupling_MissingLogIsGracefullyNotOK(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "does-not-exist.jsonl")
-	if _, ok := FamilyCoupling(path, "anything"); ok {
+	if AllFamilyCoupling(path)["anything"].OK {
 		t.Error("a missing co-agreement log reported ok")
 	}
 	if got := FamilyDiscount(path, "anything", nil); math.Abs(got-defaultCorrelationDiscount) > 1e-9 {

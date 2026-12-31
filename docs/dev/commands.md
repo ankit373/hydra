@@ -40,8 +40,6 @@ hyctl dispatch --confidence 0.95 "is this migration safe for prod?"
 hyctl graph blast internal/auth/token.go
 hyctl dispatch --confidence 0.90 --file internal/auth/token.go "rotate signing key"
 
-# Optimal parallelism (Law 4): how many agents to fan out for these files
-hyctl graph parallel internal/a.go internal/b.go
 # Handoffs (last_handoff.json) now carry a vector clock for causal ordering.
 
 # Answer checking: calibration, defect-cost, run stats, and the LLR ledger

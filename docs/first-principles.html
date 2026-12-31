@@ -4,18 +4,18 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>First principles: the math behind Hydra</title>
-  <meta name="description" content="The math behind how Hydra picks a model and can check the answer: SPRT, calibration, percolation-κ and optimal parallelism, with interactive derivations you can check.">
-  <meta name="keywords" content="SPRT sequential probability ratio test, KL divergence calibration, Molloy-Reed percolation, Amdahl's law parallelism, LLM router math, verified answers, Bayes decision theory, Hydra">
+  <meta name="description" content="The math behind how Hydra picks a model and can check the answer: SPRT, calibration, defect cost and percolation-κ, with interactive derivations you can check.">
+  <meta name="keywords" content="SPRT sequential probability ratio test, KL divergence calibration, Molloy-Reed percolation, LLM router math, verified answers, Bayes decision theory, Hydra">
 
   <meta property="og:type" content="article">
   <meta property="og:url" content="https://hydra.uvansa.com/first-principles.html">
   <meta property="og:title" content="First principles: the math behind Hydra">
-  <meta property="og:description" content="The math behind how Hydra routes work and checks answers, each item marked proven, measured or modeled. Interactive: SPRT, calibration D, percolation κ, optimal parallelism.">
+  <meta property="og:description" content="The math behind how Hydra routes work and checks answers, each item marked proven, measured or modeled. Interactive: SPRT, calibration D, defect cost, percolation κ.">
   <meta property="og:image" content="https://hydra.uvansa.com/social-preview.png">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:site" content="@ankit373">
   <meta name="twitter:title" content="First principles: the math behind Hydra">
-  <meta name="twitter:description" content="Wald's SPRT, KL-divergence calibration, Molloy-Reed percolation, Amdahl optimal parallelism: the math behind the router, made interactive.">
+  <meta name="twitter:description" content="Wald's SPRT, KL-divergence calibration, Bayes defect cost, Molloy-Reed percolation: the math behind the router, made interactive.">
   <meta name="twitter:image" content="https://hydra.uvansa.com/social-preview.png">
 
   <link rel="canonical" href="https://hydra.uvansa.com/first-principles.html">
@@ -27,15 +27,15 @@
     "@context": "https://schema.org",
     "@type": "TechArticle",
     "headline": "First principles: the math behind Hydra",
-    "description": "The theorems and measurements behind Hydra's routing: Wald's sequential probability ratio test, calibration diagnostic power via KL divergence, Bayes defect-cost, Molloy-Reed percolation, Amdahl optimal parallelism, and context entropy.",
+    "description": "The theorems and measurements behind Hydra's routing: Wald's sequential probability ratio test, calibration diagnostic power via KL divergence, Bayes defect-cost, and Molloy-Reed percolation.",
     "url": "https://hydra.uvansa.com/first-principles.html",
     "image": "https://hydra.uvansa.com/logo.png",
     "datePublished": "2026-07-25",
     "dateModified": "2026-07-25",
     "author": { "@type": "Person", "name": "Ankit Jha", "url": "https://github.com/ankit373" },
     "publisher": { "@type": "Organization", "name": "Hydra", "url": "https://hydra.uvansa.com/" },
-    "about": ["Sequential analysis", "Information theory", "Percolation theory", "Parallel computing", "Bayesian decision theory"],
-    "keywords": "SPRT, KL divergence, Molloy-Reed, Amdahl's law, LLM routing, verified answers"
+    "about": ["Sequential analysis", "Information theory", "Percolation theory", "Bayesian decision theory"],
+    "keywords": "SPRT, KL divergence, Molloy-Reed, LLM routing, verified answers"
   }
   </script>
 
@@ -155,7 +155,7 @@ figure.viz{margin:var(--hy-space-6) 0 var(--hy-space-2);}
 <div class="hero wrap">
   <div class="eyebrow">the math, checkable</div>
   <h1>The math behind <span class="grad">routing and checking</span>.</h1>
-  <p class="sub">Six ideas Hydra uses to pick a model and to check an answer. Each one is marked: a <b>proven</b> theorem it applies, a quantity it <b>measures</b>, or a <b>modeled</b> estimate. Each one is interactive.</p>
+  <p class="sub">Four ideas Hydra uses to pick a model and to check an answer. Each one is marked: a <b>proven</b> theorem it applies, a quantity it <b>measures</b>, or a <b>modeled</b> estimate. Each one is interactive.</p>
   <div class="legend">
     <span class="tag proven"><span class="g">⊢ proven</span> established theorem</span>
     <span class="tag measured"><span class="g">▣ measured</span> computed in-repo</span>
@@ -167,8 +167,6 @@ figure.viz{margin:var(--hy-space-6) 0 var(--hy-space-2);}
     <a href="#calibration">Calibration</a>
     <a href="#defect">Defect cost</a>
     <a href="#percolation">Percolation</a>
-    <a href="#parallelism">Parallelism</a>
-    <a href="#entropy">Entropy</a>
     <a href="#numbers">Numbers</a>
   </nav>
 </div>
@@ -309,80 +307,11 @@ figure.viz{margin:var(--hy-space-6) 0 var(--hy-space-2);}
     <div class="src"><span>source <a href="https://github.com/ankit373/hydra/tree/main/internal/graph">internal/graph</a></span><span><code translate="no">hyctl graph blast &lt;file&gt;</code></span></div>
   </section>
 
-  <!-- ═══ 5 · PARALLELISM ════════════════════════════════════════════════════ -->
-  <section class="pillar reveal" id="parallelism">
-    <div class="head"><span class="idx">05</span><h2>Optimal parallelism</h2></div>
-    <div class="kicker">Amdahl's law + coordination cost</div>
-    <p class="lede">Fanning work across <i>n</i> agents speeds the parallel part but adds coordination cost that grows with <i>n</i>. With serial fraction <i>s</i> and per-agent coupling <i>k</i>, minimizing wall-clock time gives a closed-form optimum. Independent files → ~6 agents; tightly-coupled edits → ~2. <b>More is slower.</b></p>
-
-    <div class="eq" aria-label="T of n equals s plus one minus s over n plus k n; n star equals square root of one minus s over k">
-      <i>T</i>(<i>n</i>) <span class="op">=</span> <i>s</i> <span class="op">+</span>
-      <span class="frac"><span class="num">1 − <i>s</i></span><span class="den"><i>n</i></span></span>
-      <span class="op">+</span> <i>k</i><i>n</i>
-      &nbsp;&nbsp;<span class="op">⟹</span>&nbsp;&nbsp;
-      <i>n</i><sup>★</sup> <span class="op">=</span>
-      <span class="op" style="font-size:1.3em;">√</span><span class="rt"><span class="frac"><span class="num">1 − <i>s</i></span><span class="den"><i>k</i></span></span></span>
-    </div>
-
-    <figure class="viz">
-      <div class="canvas-wrap"><canvas id="c-amdahl" width="1040" height="360" role="img" aria-label="Speedup curve versus number of agents, with the optimal n-star marker"></canvas></div>
-      <div class="ctl">
-        <label><span>serial fraction <i>s</i></span> <span class="v" id="v-amd-s">0.05</span>
-          <input type="range" id="s-amd-s" min="0" max="0.5" step="0.01" value="0.05" aria-label="serial fraction">
-        </label>
-        <label><span>coupling <i>k</i></span> <span class="v" id="v-amd-k">0.02</span>
-          <input type="range" id="s-amd-k" min="0.005" max="0.3" step="0.005" value="0.02" aria-label="coupling cost">
-        </label>
-        <div class="readout">optimum <b class="tnum" id="o-amd-n">6.9</b> agents &nbsp;·&nbsp; peak speedup <b class="tnum" id="o-amd-s">×3.1</b></div>
-      </div>
-      <figcaption class="vizcap">Interactive: the speedup curve versus agent count, with the optimal n★ marked.</figcaption>
-    </figure>
-
-    <p class="analogy">Adding cooks to a kitchen: past n★ they spend more time coordinating than cooking.</p>
-    <div class="tags">
-      <span class="tag proven"><span class="g">⊢ proven</span> Amdahl (1967) + coordination term</span>
-      <span class="tag measured"><span class="g">▣ measured</span> k from graph coupling</span>
-    </div>
-    <div class="src"><span>source <a href="https://github.com/ankit373/hydra/tree/main/internal/optimal">internal/optimal</a></span><span><code translate="no">hyctl graph parallel &lt;files…&gt;</code></span></div>
-  </section>
-
-  <!-- ═══ 6 · ENTROPY ════════════════════════════════════════════════════════ -->
-  <section class="pillar reveal" id="entropy">
-    <div class="head"><span class="idx">06</span><h2>Context governor</h2></div>
-    <div class="kicker">signal density, not length</div>
-    <p class="lede">A context window's value is its information density, not its token count. Hydra proxies the entropy rate with a compression ratio <i>ρ</i> and counts only the <b>useful</b> tokens. Highly compressible context (repetitive, stale) has low <i>ρ</i>, so Hydra compacts on <b>falling ρ</b>, not on raw length.</p>
-
-    <div class="eq" aria-label="rho equals size of gzip of C over size of C; useful tokens equals L times rho">
-      <i>ρ</i> <span class="op">=</span>
-      <span class="frac"><span class="num">|gzip(<i>C</i>)|</span><span class="den">|<i>C</i>|</span></span>
-      <span class="op">,</span>&nbsp;&nbsp;&nbsp;
-      useful <span class="op">=</span> <i>L</i> <span class="op">·</span> <i>ρ</i>
-    </div>
-
-    <figure class="viz">
-      <div class="canvas-wrap"><canvas id="c-entropy" width="1040" height="260" role="img" aria-label="Useful tokens shrinking as context redundancy rises"></canvas></div>
-      <div class="ctl">
-        <label>context redundancy <span class="v" id="v-ent-r">40%</span>
-          <input type="range" id="s-ent-r" min="0" max="92" step="1" value="40" aria-label="context redundancy">
-        </label>
-        <div class="readout">ρ = <b class="tnum" id="o-ent-rho">0.60</b> &nbsp;·&nbsp; useful <b class="tnum" id="o-ent-u">120k</b> of 200k</div>
-      </div>
-      <figcaption class="vizcap">Interactive: useful tokens shrinking as context redundancy rises.</figcaption>
-    </figure>
-
-    <p class="analogy">Signal-to-noise: a short, sharp briefing beats a rambling transcript ten times its length.</p>
-    <div class="tags">
-      <span class="tag proven"><span class="g">⊢ proven</span> Shannon source-coding</span>
-      <span class="tag modeled"><span class="g">○ modeled</span> gzip is a proxy, not a proof</span>
-    </div>
-    <div class="src"><span>source <a href="https://github.com/ankit373/hydra/tree/main/internal/entropy">internal/entropy</a></span><span><code translate="no">hyctl context entropy &lt;file&gt;</code></span></div>
-  </section>
-
   <!-- ═══ NUMBERS ═══════════════════════════════════════════════════════════ -->
   <section class="pillar reveal" id="numbers">
-    <div class="head"><span class="idx">07</span><h2>By the numbers</h2></div>
+    <div class="head"><span class="idx">05</span><h2>By the numbers</h2></div>
     <div class="kicker">measured, and how</div>
-    <p class="lede">What each of the six costs and buys, with the command or test that measures it. Routing overhead, discovery, calibration and the SPRT figures are <b>measured</b>, and the SPRT numbers come from <b>synthetic</b> trials with known ground truth, not production traffic.</p>
+    <p class="lede">What each of the four costs and buys, with the command or test that measures it. Routing overhead, discovery, calibration and the SPRT figures are <b>measured</b>, and the SPRT numbers come from <b>synthetic</b> trials with known ground truth, not production traffic.</p>
     <table class="nums">
       <thead><tr><th>What</th><th>Value</th><th>How it is measured</th></tr></thead>
       <tbody>
@@ -392,8 +321,6 @@ figure.viz{margin:var(--hy-space-6) 0 var(--hy-space-2);}
         <tr><td>SPRT, easy tasks</td><td>2.6 samples, −49% vs fixed-5</td><td>98.8% accuracy over 20k seeded synthetic trials (<code translate="no">TestSPRT_Law3</code>)</td></tr>
         <tr><td>SPRT, mixed workload</td><td>3.8 samples, −24% vs fixed-5</td><td>98.2% accuracy; 71% easy and 29% hard tasks</td></tr>
         <tr><td>SPRT, hard tasks</td><td>6.8 samples</td><td>96.7% accuracy. It asks <i>more</i> than five when accuracy needs it, which a fixed-size ensemble cannot do</td></tr>
-        <tr><td>Optimal parallelism</td><td>6 agents → 2</td><td>independent work vs edits to the same subgraph; <i>n</i>★ = √((1 − <i>s</i>)/<i>k</i>), <i>k</i> from graph coupling (<code translate="no">internal/optimal</code>)</td></tr>
-        <tr><td>Context density</td><td>useful = length × ρ</td><td>a dense 100k window beats a noisy 1M one; ρ from the gzip ratio (<code translate="no">internal/entropy</code>)</td></tr>
         <tr><td>Output capture</td><td>33 MB per subprocess</td><td>bounded in <code translate="no">internal/util.Accumulator</code>; no unbounded buffers</td></tr>
       </tbody>
     </table>
@@ -686,89 +613,6 @@ figure.viz{margin:var(--hy-space-6) 0 var(--hy-space-2);}
     // each build() advances the PRNG, so redrawing already yields a fresh graph
     reBtn.addEventListener('click', draw);
     addEventListener('resize',draw); Hydra.onTheme(function(){ draw(true); }); draw();
-  })();
-
-  // ══ 5 · AMDAHL ═════════════════════════════════════════════════════════════
-  (function(){
-    var cv=document.getElementById('c-amdahl'); if(!cv) return;
-    var sEl=document.getElementById('s-amd-s'), kEl=document.getElementById('s-amd-k'),
-        sV=document.getElementById('v-amd-s'), kV=document.getElementById('v-amd-k'),
-        nOut=document.getElementById('o-amd-n'), spOut=document.getElementById('o-amd-s');
-    function T(n,s,k){ return s + (1-s)/n + k*n; }
-    function draw(){
-      var s=parseFloat(sEl.value), k=parseFloat(kEl.value);
-      sV.textContent=s.toFixed(2); kV.textContent=k.toFixed(3);
-      var nstar=Math.sqrt((1-s)/k);
-      var t1=T(1,s,k), peak=t1/T(nstar,s,k);
-      nOut.textContent=nstar.toFixed(1); spOut.textContent='×'+peak.toFixed(1);
-      var d=fit(cv), ctx=d.ctx, w=d.w, h=d.h, padL=52, padR=24, padT=24, padB=38;
-      ctx.clearRect(0,0,w,h);
-      var Nmax=24;
-      // find max speedup for y-scale
-      var yMax=1; for(var n=1;n<=Nmax;n+=0.5){ yMax=Math.max(yMax, t1/T(n,s,k)); } yMax*=1.12;
-      function X(n){ return padL+(w-padL-padR)*((n-1)/(Nmax-1)); }
-      function Y(v){ return padT+(h-padT-padB)*(1-v/yMax); }
-      // grid
-      ctx.strokeStyle=Hydra.rgba('accent-secondary',.10); ctx.font=mono(10); ctx.fillStyle=C.faint; ctx.textAlign='right';
-      for(var g=1;g<=Math.floor(yMax);g++){ ctx.beginPath(); ctx.moveTo(padL,Y(g)); ctx.lineTo(w-padR,Y(g)); ctx.stroke(); ctx.fillText('×'+g, padL-6, Y(g)+3); }
-      ctx.textAlign='center';
-      [1,6,12,18,24].forEach(function(n){ ctx.fillText(n, X(n), h-8); });
-      ctx.textAlign='left'; ctx.fillStyle=C.faint; ctx.fillText('speedup  S(n)=T(1)/T(n)', padL, padT-8);
-      ctx.textAlign='right'; ctx.fillText('agents n →', w-padR, h-8);
-      // curve
-      var grad=ctx.createLinearGradient(padL,0,w-padR,0);
-      grad.addColorStop(0,C.cyan); grad.addColorStop(0.5,C.violet); grad.addColorStop(1,C.magenta);
-      ctx.strokeStyle=grad; ctx.lineWidth=2.6; glow(ctx,C.violet,7); ctx.beginPath();
-      var first=true; for(var nn=1;nn<=Nmax;nn+=0.25){ var v=t1/T(nn,s,k),x=X(nn),y=Y(v); if(first){ctx.moveTo(x,y);first=false;} else ctx.lineTo(x,y);} ctx.stroke(); noGlow(ctx);
-      // n* marker
-      var nx=X(Math.min(nstar,Nmax)), ny=Y(peak);
-      ctx.strokeStyle=Hydra.rgba('accent-default',.45); ctx.setLineDash([4,4]); ctx.beginPath(); ctx.moveTo(nx,ny); ctx.lineTo(nx,h-padB); ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle=C.aqua; glow(ctx,C.aqua,15); ctx.beginPath(); ctx.arc(nx,ny,6,0,7); ctx.fill(); noGlow(ctx);
-      ctx.fillStyle=C.aqua; ctx.font=mono(12); ctx.textAlign='center';
-      ctx.fillText('n★ ≈ '+nstar.toFixed(1), nx, ny-12);
-    }
-    sEl.addEventListener('input',draw); kEl.addEventListener('input',draw); addEventListener('resize',draw); Hydra.onTheme(draw); draw();
-  })();
-
-  // ══ 6 · ENTROPY ════════════════════════════════════════════════════════════
-  (function(){
-    var cv=document.getElementById('c-entropy'); if(!cv) return;
-    var rEl=document.getElementById('s-ent-r'), rV=document.getElementById('v-ent-r'),
-        rhoOut=document.getElementById('o-ent-rho'), uOut=document.getElementById('o-ent-u');
-    var L=200000;
-    function draw(){
-      var r=parseFloat(rEl.value)/100; rV.textContent=Math.round(r*100)+'%';
-      var rho=1-r; var useful=Math.round(L*rho);
-      rhoOut.textContent=rho.toFixed(2);
-      uOut.textContent=(useful/1000).toFixed(0)+'k';
-      uOut.style.color = rho<0.35?V.bad:rho<0.6?V.warn:V.ok;
-      var d=fit(cv), ctx=d.ctx, w=d.w, h=d.h, padL=20, padR=20, padT=40, padB=56; // room for both lines under the bar
-      ctx.clearRect(0,0,w,h);
-      var bx=padL, bw=w-padL-padR, by=padT+20, bh=h-padT-padB-20;
-      // full window (faint)
-      ctx.fillStyle=Hydra.rgba('accent-secondary',.10); ctx.strokeStyle=Hydra.rgba('accent-secondary',.25);
-      ctx.fillRect(bx,by,bw,bh); ctx.strokeRect(bx,by,bw,bh);
-      // useful portion
-      var uw=bw*rho;
-      var grad=ctx.createLinearGradient(bx,0,bx+uw,0);
-      grad.addColorStop(0,C.cyan); grad.addColorStop(1,C.violet);
-      ctx.fillStyle=grad; glow(ctx,C.violet,14); ctx.fillRect(bx,by,uw,bh); noGlow(ctx);
-      // redundant (noise) hatch
-      ctx.fillStyle=Hydra.rgba('status-danger',.12);
-      ctx.fillRect(bx+uw,by,bw-uw,bh);
-      // labels
-      ctx.font=mono(12); ctx.textAlign='left'; ctx.fillStyle=C.ink;
-      ctx.fillText('useful signal · '+(useful/1000).toFixed(0)+'k tokens', bx+10, by-10);
-      ctx.textAlign='right'; ctx.fillStyle=C.bad;
-      if(r>0.05) ctx.fillText('redundant · compacted away', bx+bw-10, by-10);
-      ctx.textAlign='center'; ctx.fillStyle=C.faint; ctx.font=mono(11);
-      ctx.fillText('a '+(L/1000)+'k window carries only '+(useful/1000).toFixed(0)+'k of real signal at ρ='+rho.toFixed(2), w/2, by+bh+26);
-      // compaction threshold
-      var thr=0.4, tx=bx+bw*thr;
-      ctx.strokeStyle=C.warn; ctx.setLineDash([5,5]); ctx.beginPath(); ctx.moveTo(tx,by-4); ctx.lineTo(tx,by+bh+4); ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle=C.warn; ctx.font=mono(10); ctx.textAlign='center'; ctx.fillText('compact below ρ=0.40', tx, by+bh+40);
-    }
-    rEl.addEventListener('input',draw); addEventListener('resize',draw); Hydra.onTheme(draw); draw();
   })();
 
 })();

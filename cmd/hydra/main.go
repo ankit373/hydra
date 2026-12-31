@@ -39,7 +39,6 @@ import (
 	"github.com/ankit373/hydra/internal/dispatch"
 	"github.com/ankit373/hydra/internal/editor"
 	"github.com/ankit373/hydra/internal/egress"
-	"github.com/ankit373/hydra/internal/entropy"
 	"github.com/ankit373/hydra/internal/evalset"
 	"github.com/ankit373/hydra/internal/executor"
 	"github.com/ankit373/hydra/internal/graph"
@@ -47,7 +46,6 @@ import (
 	"github.com/ankit373/hydra/internal/ledger"
 	"github.com/ankit373/hydra/internal/mcpregistry"
 	"github.com/ankit373/hydra/internal/ope"
-	"github.com/ankit373/hydra/internal/optimal"
 	"github.com/ankit373/hydra/internal/oracle"
 	"github.com/ankit373/hydra/internal/otlp"
 	"github.com/ankit373/hydra/internal/parallel"
@@ -4242,50 +4240,13 @@ func cmdModels() *cobra.Command {
 	return cmd
 }
 
-// cmdContext inspects context-window quality (signal density, useful tokens).
+// cmdContext works with the packs `hyctl idle` staged for quiet conversations.
 func cmdContext() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "context",
-		Short: "Measure context-window quality, signal density, not just length",
+		Short: "List, show and undo the shorter versions Hydra staged for quiet conversations",
 	}
-	var jsonOut bool
-	var minDensity float64
-	entropyCmd := &cobra.Command{
-		Use:   "entropy [file]",
-		Short: "Signal density + useful tokens of a file (or stdin), with a compact recommendation",
-		Args:  cobra.MaximumNArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
-			var raw []byte
-			var err error
-			if len(args) == 1 && args[0] != "-" {
-				raw, err = os.ReadFile(args[0])
-			} else {
-				raw, err = io.ReadAll(os.Stdin)
-			}
-			if err != nil {
-				return err
-			}
-			rec := entropy.Governor{MinDensity: minDensity}.Assess(string(raw))
-			if jsonOut {
-				return json.NewEncoder(os.Stdout).Encode(map[string]any{
-					"tokens": rec.Snap.Tokens, "density": rec.Snap.Density,
-					"useful_tokens": rec.Snap.UsefulTokens, "compact": rec.Compact, "reason": rec.Reason,
-				})
-			}
-			fmt.Fprintf(stdout, "\n  tokens (est)     %d\n", rec.Snap.Tokens)
-			fmt.Fprintf(stdout, "  signal density   %.1f%%\n", rec.Snap.Density*100)
-			fmt.Fprintf(stdout, "  useful tokens    %.0f\n", rec.Snap.UsefulTokens)
-			if rec.Compact {
-				fmt.Fprintf(stdout, "  %s %s\n\n", cortexStyle.Render("⚠ compact:"), rec.Reason)
-			} else {
-				fmt.Fprintf(stdout, "  %s\n\n", dimStyle.Render("✓ "+rec.Reason))
-			}
-			return nil
-		},
-	}
-	entropyCmd.Flags().BoolVar(&jsonOut, "json", false, "machine-readable JSON output")
-	entropyCmd.Flags().Float64Var(&minDensity, "min-density", 0, "signal-density floor for the compact recommendation (default 0.35)")
-	cmd.AddCommand(entropyCmd, cmdContextPacks(), cmdContextRestore(), cmdContextShowPack())
+	cmd.AddCommand(cmdContextPacks(), cmdContextRestore(), cmdContextShowPack())
 	return cmd
 }
 
@@ -4371,65 +4332,6 @@ func cmdGraph() *cobra.Command {
 	blast.Flags().StringVar(&graphPath, "graph", "graph.json", "path to the dependency graph (graph.json)")
 	blast.Flags().BoolVar(&jsonOut, "json", false, "machine-readable JSON output")
 
-	var parGraph string
-	var parJSON bool
-	var serial float64
-	parallelCmd := &cobra.Command{
-		Use:   "parallel <file> [file...]",
-		Short: "Optimal number of parallel agents for editing these files (Law 4)",
-		Args:  cobra.MinimumNArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
-			g, err := graph.Load(parGraph)
-			if err != nil {
-				return err
-			}
-			k := g.Coupling(args)
-			n, speedup := optimal.Agents(serial, k)
-			loaded := !g.Empty()
-			var unknown []string
-			if loaded {
-				for _, f := range args {
-					if !g.Knows(f) {
-						unknown = append(unknown, f)
-					}
-				}
-			}
-			if parJSON {
-				return json.NewEncoder(os.Stdout).Encode(map[string]any{
-					"files": args, "serial_fraction": serial, "coordination_k": k,
-					"optimal_agents": n, "speedup": speedup,
-					"graph_loaded": loaded, "unknown_files": unknown,
-				})
-			}
-			fmt.Fprintf(stdout, "\n  %s\n", cortexStyle.Render(fmt.Sprintf("%d file(s)", len(args))))
-			// Coupling silently treats an unmatched file as having no impact set,
-			// which biases k toward kMin (looks "safe to parallelize"), say so
-			// rather than let a default read as a measurement (#448).
-			if !loaded {
-				fmt.Fprintf(stdout, "    %s\n", warnStyle.Render(
-					"no graph at "+parGraph+", coordination cost k is a default, not a measurement"))
-			} else if len(unknown) > 0 {
-				fmt.Fprintf(stdout, "    %s\n", warnStyle.Render(
-					"not in the graph: "+strings.Join(unknown, ", ")+", their contribution to k is a default, not a measurement"))
-			}
-			suffix := ""
-			if !loaded || len(unknown) > 0 {
-				suffix = "  " + dimStyle.Render("(partially default)")
-			}
-			fmt.Fprintf(stdout, "    coordination cost k    %.3f%s\n", k, suffix)
-			fmt.Fprintf(stdout, "    optimal agents n*      %d\n", n)
-			fmt.Fprintf(stdout, "    speedup S(n*)          %.2f×\n", speedup)
-			if speedup < 1 {
-				fmt.Fprintf(stdout, "    %s\n", dimStyle.Render("→ heavily coupled, parallelism doesn't pay; edit serially"))
-			}
-			fmt.Fprintln(stdout)
-			return nil
-		},
-	}
-	parallelCmd.Flags().StringVar(&parGraph, "graph", "graph.json", "path to the dependency graph (graph.json)")
-	parallelCmd.Flags().BoolVar(&parJSON, "json", false, "machine-readable JSON output")
-	parallelCmd.Flags().Float64Var(&serial, "serial", optimal.DefaultSerialFraction, "serial (non-parallelizable) work fraction s")
-
 	var genOut, genExclude string
 	generate := &cobra.Command{
 		Use:   "generate [path]",
@@ -4468,7 +4370,7 @@ func cmdGraph() *cobra.Command {
 	generate.Flags().StringVar(&genOut, "out", "graph.json", "output path")
 	generate.Flags().StringVar(&genExclude, "exclude", "", "comma-separated module-relative path prefixes to skip (e.g. bench,cmd/specstest)")
 
-	cmd.AddCommand(blast, parallelCmd, generate)
+	cmd.AddCommand(blast, generate)
 	return cmd
 }
 

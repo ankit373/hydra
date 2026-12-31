@@ -144,40 +144,6 @@ func TestFromDoc_HandlesUndeclaredEndpointsAndIsolatedNodes(t *testing.T) {
 	}
 }
 
-// Coupling drives the optimal parallel-agent count. Disjoint files must yield
-// the low bound and identical files the high one, or `graph parallel` advises
-// the wrong fan-out.
-func TestCoupling_BoundsAndDegenerateInputs(t *testing.T) {
-	g := fromDoc(Doc{
-		Nodes: []Node{{ID: "a", File: "a.go"}, {ID: "b", File: "b.go"}, {ID: "shared", File: "shared.go"}},
-		Edges: []Edge{{From: "a", To: "shared"}, {From: "b", To: "shared"}},
-	})
-
-	if got := g.Coupling(nil); got != kMin {
-		t.Errorf("Coupling(nil) = %v, want kMin", got)
-	}
-	if got := g.Coupling([]string{"a.go"}); got != kMin {
-		t.Errorf("Coupling of one file = %v, want kMin", got)
-	}
-
-	var nilGraph *Graph
-	if got := nilGraph.Coupling([]string{"a.go", "b.go"}); got != kMin {
-		t.Errorf("nil graph Coupling = %v, want kMin", got)
-	}
-
-	same := g.Coupling([]string{"shared.go", "shared.go"})
-	disjoint := g.Coupling([]string{"a.go", "b.go"})
-	if same < disjoint {
-		t.Errorf("identical files coupled %v, less than disjoint files at %v, "+
-			"parallelism advice would be inverted", same, disjoint)
-	}
-	for _, c := range []float64{same, disjoint} {
-		if c < kMin || c > kMax {
-			t.Errorf("coupling %v outside [%v, %v]", c, kMin, kMax)
-		}
-	}
-}
-
 // A file the graph does not know yields the neutral blast radius, and the
 // caller can tell that apart with Knows, which is the #251 distinction.
 func TestBlastRadiusForFile_UnknownFileIsNeutralButKnowable(t *testing.T) {

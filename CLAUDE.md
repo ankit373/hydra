@@ -16,7 +16,7 @@ each on its measured record per task type, and routes with automatic fallback, e
 (PII/local-only) and logging spend. Answers are checked against a target P(correct): per-source
 calibration (`internal/trust`) + an optimal-stopping SPRT ensemble (`hyctl dispatch --confidence`),
 verification oracles (`internal/oracle`), graph-aware routing for code (`internal/graph`), causal
-handoffs between agents (`internal/handoff`), a context-entropy governor (`internal/entropy`) and a local MCP
+handoffs between agents (`internal/handoff`) and a local MCP
 accountability ledger (`internal/ledger`), all shipped, not roadmap. Not yet shipped: the RFC's
 `quality`/`balanced`/`cost` objective; today an unpinned request goes to the lowest-cost model
 measured competent at the task type, priced with that model's own cache hits over 14 days. See

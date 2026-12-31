@@ -955,30 +955,6 @@ func TestCLI_MCPReport_JSONShape(t *testing.T) {
 	}
 }
 
-// ── context entropy --json ────────────────────────────────────────────────────
-
-func TestCLI_ContextEntropy_JSONAndStdin(t *testing.T) {
-	populated(t)
-
-	f := filepath.Join(t.TempDir(), "sample.go")
-	if err := os.WriteFile(f, []byte(strings.Repeat("func f() {}\n", 60)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	out, _, err := run(t, "context", "entropy", f, "--json")
-	if err != nil {
-		t.Fatalf("`context entropy --json` failed: %v", err)
-	}
-	var doc map[string]any
-	if jerr := json.Unmarshal([]byte(strings.TrimSpace(out)), &doc); jerr != nil {
-		t.Fatalf("not a JSON object: %v\n%s", jerr, out)
-	}
-	// The useful-token figure is what the compaction governor acts on.
-	if len(doc) == 0 {
-		t.Errorf("the JSON carries no fields:\n%s", out)
-	}
-}
-
 // ── mcp: the whole surface ────────────────────────────────────────────────────
 
 // The ledger is the accountability record for what agents touched. Every view
@@ -1195,7 +1171,7 @@ func TestCLI_Probe_MarksUnroutableHeads(t *testing.T) {
 
 // `hyctl probe --json` is the one data-producing command that lacked machine-
 // readable output, every sibling (models/cost/stats/pricing/mcp report/
-// security/graph/context entropy) has one (#464).
+// security/graph) has one (#464).
 func TestCLI_Probe_JSONIsValidAndMarksRoutability(t *testing.T) {
 	s, _ := dispatchable(t, "answered")
 	s.FakeBinary(t, "ollama")
@@ -1592,25 +1568,10 @@ func TestCLI_ModelsRemove_CannotRemoveABuiltIn(t *testing.T) {
 	}
 }
 
-// ── graph: json and parallel ──────────────────────────────────────────────────
+// ── graph ──────────────────────────────────────────────────
 
-func TestCLI_Graph_ParallelAndJSON(t *testing.T) {
+func TestCLI_Graph_MissingFileSaysSo(t *testing.T) {
 	populated(t)
-	g := seedGraph(t)
-
-	out, cobraOut, err := run(t, "graph", "parallel",
-		"internal/auth/token.go", "internal/api/login.go", "--graph", g, "--json")
-	if err != nil {
-		t.Fatalf("`graph parallel --json` failed: %v (%s)", err, cobraOut)
-	}
-	var doc map[string]any
-	if jerr := json.Unmarshal([]byte(strings.TrimSpace(out)), &doc); jerr != nil {
-		t.Fatalf("not a JSON object: %v\n%s", jerr, out)
-	}
-	if len(doc) == 0 {
-		t.Errorf("the JSON carries no fields:\n%s", out)
-	}
-
 	// A graph file that is not there must be an error, not a silent empty graph
 	// that reports every file as safe to change.
 	if _, _, err := run(t, "graph", "blast", "x.go",
