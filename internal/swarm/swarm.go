@@ -4,6 +4,7 @@ package swarm
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -328,15 +329,15 @@ func (s *Swarm) admit(ctx context.Context, prompt string, opts *Options, dryRun 
 	}
 	opts.guard, opts.LocalOnly = g, g.LocalOnly
 	selected, err := s.pick(*opts)
-	if err != nil || len(selected) > 0 {
+	if len(selected) > 0 || (err != nil && !errors.Is(err, dispatch.ErrNoneFit)) {
 		return selected, err
 	}
 	// Nothing local for a secret: refused, or with egress.strict off sent anyway.
-	if err := g.NoLocalHead(); err != nil {
-		return nil, fmt.Errorf("swarm: %w", err)
+	if secretErr := g.NoLocalHead(); secretErr != nil {
+		return nil, fmt.Errorf("swarm: %w", secretErr)
 	}
 	if g.LocalOnly == opts.LocalOnly {
-		return nil, nil
+		return nil, err
 	}
 	opts.LocalOnly = g.LocalOnly
 	return s.pick(*opts)
@@ -364,7 +365,7 @@ func (s *Swarm) pick(opts Options) ([]provider.Head, error) {
 	} else {
 		selected, err = resolveSelector(opts).Select(live(s.heads), opts)
 	}
-	if len(selected) == 0 && len(parked) > 0 {
+	if len(selected) == 0 && len(parked) > 0 && !errors.Is(err, dispatch.ErrNoneFit) {
 		return nil, fmt.Errorf("%w: every head this could use is parked (%s)", dispatch.ErrNoHeads, strings.Join(parked, "; "))
 	}
 	return selected, err

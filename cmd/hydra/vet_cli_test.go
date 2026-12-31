@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ankit373/hydra/internal/capabilities"
 	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/dispatch"
 	"github.com/ankit373/hydra/internal/graph"
@@ -470,26 +471,48 @@ func TestVetRouter_NoRoutableHeadStopsTheWholeRun(t *testing.T) {
 	}
 }
 
-// Dispatch refuses a file on a secret path with ErrNoHeads when no local head
-// can take it. That is a fact about one file, so it must not stop the run
-// and skip every other file in the diff.
-func TestVetRouter_ASecretInOneFileDoesNotStopTheRun(t *testing.T) {
+// Dispatch refuses a file on a secret path, or one too long for every head, with
+// ErrNoHeads. That is a fact about one file, so it must not stop the run and skip
+// every other file in the diff.
+func TestVetRouter_ARefusalAboutOneFileDoesNotStopTheRun(t *testing.T) {
 	dispatchable(t, "[]")
 
 	ctx := context.Background()
+	probed, err := dispatch.New(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer probed.Close()
+	var small []capabilities.Entry
+	for _, h := range probed.Heads() {
+		small = append(small, capabilities.Entry{ID: h.ID, Name: h.Name, Provider: h.Provider, CapScore: h.CapScore, EffectiveContext: 1000})
+	}
+	if err := capabilities.SaveOverlay(capabilities.DefaultOverlayPath(), small); err != nil {
+		t.Fatal(err)
+	}
 	d, err := dispatch.New(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer d.Close()
 
-	r := vetRouter{d: d, runID: "run-1", enum: "MODERATE", tier: dispatch.EnumToTier("MODERATE")}
-	_, err = r.Review(ctx, "review this", "env", "config/.env")
-	if !errors.Is(err, dispatch.ErrNoHeads) {
-		t.Fatalf("want the egress refusal for this file, got %v", err)
+	routers := map[string]vetRouter{
+		"single dispatch": {d: d, runID: "run-1", enum: "MODERATE", tier: dispatch.EnumToTier("MODERATE")},
+		"ensemble":        {d: d, runID: "run-1", sw: swarm.New(d, d.Heads(), d), floor: 0.7},
 	}
-	if errors.Is(err, vet.ErrNoHeads) {
-		t.Fatalf("one file's secret was scoped to the whole run: %v", err)
+	for name, r := range routers {
+		for why, tc := range map[string]struct{ prompt, domain, file string }{
+			"a secret path": {"review this", "env", "config/.env"},
+			"too long":      {strings.Repeat("word ", 1600), "go", "a.go"},
+		} {
+			_, err := r.Review(ctx, tc.prompt, tc.domain, tc.file)
+			if !errors.Is(err, dispatch.ErrNoHeads) {
+				t.Errorf("%s, %s: want a refusal for this file, got %v", name, why, err)
+			}
+			if errors.Is(err, vet.ErrNoHeads) {
+				t.Errorf("%s, %s: scoped to the whole run: %v", name, why, err)
+			}
+		}
 	}
 }
 
