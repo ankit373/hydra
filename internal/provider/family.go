@@ -15,3 +15,13 @@ func Family(h Head) string {
 	}
 	return h.Provider
 }
+
+// Model is the model behind a head, spelled the same through any provider, or ""
+// when the head does not say. A LiteLLM alias alone is whatever its operator typed.
+func Model(h Head) string {
+	m := h.Meta["model"]
+	if h.Meta["litellm_upstream"] != "" {
+		m = h.Meta["litellm_upstream_model"]
+	}
+	return strings.ToLower(m[strings.LastIndex(m, "/")+1:])
+}

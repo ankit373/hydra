@@ -73,7 +73,7 @@ func TestFamilyCoupling_BelowThresholdIsNotOK(t *testing.T) {
 	if _, ok := FamilyCoupling(path, "fam"); ok {
 		t.Error("FamilyCoupling reported ok below minCoAgreementSamples")
 	}
-	if got := FamilyDiscount(path, "fam"); got != defaultCorrelationDiscount {
+	if got := FamilyDiscount(path, "fam", nil); got != defaultCorrelationDiscount {
 		t.Errorf("FamilyDiscount = %v below threshold, want the flat default %v", got, defaultCorrelationDiscount)
 	}
 }
@@ -97,7 +97,7 @@ func TestFamilyCoupling_HighExcessAgreementMeasuresNearOne(t *testing.T) {
 	if j < 0.9 {
 		t.Errorf("J = %.3f, want close to 1 for a family that always agrees while cross-family never does", j)
 	}
-	if discount := FamilyDiscount(path, "famX"); discount > 0.15 {
+	if discount := FamilyDiscount(path, "famX", nil); discount > 0.15 {
 		t.Errorf("FamilyDiscount = %.3f, want close to 0 for a near-perfectly-coupled family", discount)
 	}
 	if _, warn := FalseConsensusWarning(path, "famX"); !warn {
@@ -134,7 +134,7 @@ func TestFamilyCoupling_NoExcessAgreementMeasuresNearZero(t *testing.T) {
 	if j > 0.1 {
 		t.Errorf("J = %.3f, want close to 0 when same-family agreement matches cross-family baseline", j)
 	}
-	if discount := FamilyDiscount(path, "famX"); discount < 0.9 {
+	if discount := FamilyDiscount(path, "famX", nil); discount < 0.9 {
 		t.Errorf("FamilyDiscount = %.3f, want close to 1 (no discount) for an uncorrelated family", discount)
 	}
 	if _, warn := FalseConsensusWarning(path, "famX"); warn {
@@ -204,7 +204,32 @@ func TestFamilyCoupling_MissingLogIsGracefullyNotOK(t *testing.T) {
 	if _, ok := FamilyCoupling(path, "anything"); ok {
 		t.Error("a missing co-agreement log reported ok")
 	}
-	if got := FamilyDiscount(path, "anything"); math.Abs(got-defaultCorrelationDiscount) > 1e-9 {
+	if got := FamilyDiscount(path, "anything", nil); math.Abs(got-defaultCorrelationDiscount) > 1e-9 {
 		t.Errorf("FamilyDiscount = %v, want the flat default with no log at all", got)
+	}
+}
+
+// Records from before families were the model's vendor name the provider. Two Claude
+// models through two providers were filed as two families.
+func TestFamilyDiscount_ReadsRecordsFiledUnderProviders(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "coagreement.jsonl")
+	ids, byProvider := []string{"openrouter/opus", "claude", "codex"}, []string{"openrouter", "anthropic", "openai"}
+	for range 40 {
+		RecordCoAgreement(path, "summary", ids, byProvider, []string{"x", "x", "y"}, TextEquivalence)
+	}
+	if got := FamilyDiscount(path, "anthropic", nil); got != defaultCorrelationDiscount {
+		t.Fatalf("one source under anthropic is no pair, got discount %v", got)
+	}
+	now := map[string]string{"openrouter/opus": "anthropic", "claude": "anthropic", "codex": "openai"}
+	if got := FamilyDiscount(path, "anthropic", now); got > 0.01 {
+		t.Errorf("discount %v, want near 0: the two always agreed in 40 old records", got)
+	}
+	// The reports know no current sources, so they follow the newest record of each.
+	if _, ok := AllFamilyCoupling(path)["anthropic"]; ok {
+		t.Error("nothing has filed openrouter/opus under anthropic yet")
+	}
+	RecordCoAgreement(path, "summary", ids, []string{"anthropic", "anthropic", "openai"}, []string{"x", "x", "y"}, TextEquivalence)
+	if got := AllFamilyCoupling(path)["anthropic"]; !got.OK || got.J < 0.99 {
+		t.Errorf("coupling %+v, want the old records counted once the family is known", got)
 	}
 }

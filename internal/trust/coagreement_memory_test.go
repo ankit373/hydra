@@ -35,7 +35,7 @@ func TestCoAgreement_DiscountMatchesFamilyDiscount(t *testing.T) {
 	RecordCoAgreement(path, "d", []string{"a", "q"}, []string{"fam", ""}, []string{"x", "x"}, TextEquivalence)
 	mem.Add("d", []string{"a", "q"}, []string{"fam", ""}, []string{"x", "x"}, TextEquivalence)
 	for _, fam := range []string{"fam", "other", "none"} {
-		if got, want := mem.Discount(fam), FamilyDiscount(path, fam); got != want {
+		if got, want := mem.Discount(fam), FamilyDiscount(path, fam, nil); got != want {
 			t.Errorf("%s: in memory %v, from file %v", fam, got, want)
 		}
 	}

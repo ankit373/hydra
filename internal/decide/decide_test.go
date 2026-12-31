@@ -164,6 +164,25 @@ func TestDecide_AsksMoreOnlyWhenNeeded(t *testing.T) {
 	}
 }
 
+func TestDecide_OneModelThroughTwoProvidersIsAskedOnce(t *testing.T) {
+	testutil.NewSandbox(t)
+	cal := newCal(t)
+	calibrate(t, cal, "a", 8)
+	calibrate(t, cal, "b", 8)
+	ask := &fakeAsker{answers: map[string]decision.Result{"a": answered(0.4, 0.6), "b": answered(0.4, 0.6)}}
+	r := router(ask, cal, "a", "b")
+	r.Heads[0].Meta = map[string]string{"model": "vendor/one"}
+	r.Heads[1].Meta = map[string]string{"model": "one"}
+
+	out, err := r.Decide(context.Background(), Call{Request: tone, RunID: "run-same-model"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(ask.asked, []string{"a"}) || out.Decision == Accepted {
+		t.Errorf("asked %v, decision %q at %.3f; one model agreeing with itself is one opinion", ask.asked, out.Decision, out.Confidence)
+	}
+}
+
 func TestDecide_BudgetSkipsASourceItCannotAfford(t *testing.T) {
 	testutil.NewSandbox(t)
 	ask := &fakeAsker{answers: map[string]decision.Result{

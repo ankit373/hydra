@@ -171,3 +171,25 @@ func TestRankByCalibratedScore_PrefersCalibratedOverCapScore(t *testing.T) {
 		}
 	}
 }
+
+// Three heads serve one model and agree; one better-measured head dissents alone.
+func TestCalibratedJudge_OneModelThroughThreeProvidersVotesOnce(t *testing.T) {
+	cal := newTestCalibrator(t)
+	var attempts []Attempt
+	for i, p := range []string{"openrouter", "litellm", "typesafe"} {
+		seedReliable(t, cal, p, testDomain)
+		attempts = append(attempts, attemptWith(p, p, 80, "42"))
+		attempts[i].Head.Meta = map[string]string{"model": "vendor/one"}
+	}
+	seedReliable(t, cal, "strong", testDomain)
+	seedReliable(t, cal, "strong", testDomain)
+	attempts = append(attempts, attemptWith("strong", "other", 80, "43"))
+
+	verdict, err := newCalibratedJudge(cal, testDomain, nil).Judge(context.Background(), "prompt", attempts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if verdict.WinnerIndex != 3 {
+		t.Errorf("winner %d (%s), want the dissenter: three copies of one model are one vote", verdict.WinnerIndex, verdict.Reason)
+	}
+}

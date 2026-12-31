@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/ankit373/hydra/internal/provider"
 	"github.com/ankit373/hydra/internal/trust"
 )
 
@@ -54,7 +55,8 @@ func (j *CalibratedJudge) Judge(_ context.Context, _ string, attempts []Attempt)
 	}
 
 	groups := clusterByAgreement(attempts, successful, j.equiv)
-	recordSwarmCoAgreement(j.domain, successful, attempts, j.equiv)
+	voters := onePerModel(successful, attempts)
+	recordSwarmCoAgreement(j.domain, voters, attempts, j.equiv)
 
 	// Each successful attempt's LLR only ever takes one of two values, agree
 	// or disagree with whichever hypothesis is being scored, so both are
@@ -63,14 +65,16 @@ func (j *CalibratedJudge) Judge(_ context.Context, _ string, attempts []Attempt)
 	// pair: O(N) lookups total instead of O(N×K) for K hypotheses.
 	llrTrue := make(map[int]float64, len(successful))
 	llrFalse := make(map[int]float64, len(successful))
+	families := make(map[string]string, len(successful)) // by head ID
 	for _, idx := range successful {
+		families[attempts[idx].Head.ID] = provider.Family(attempts[idx].Head)
 		llrTrue[idx] = j.cal.LLR(attempts[idx].Head.ID, j.domain, true)
 		llrFalse[idx] = j.cal.LLR(attempts[idx].Head.ID, j.domain, false)
 	}
 
 	lambda := make([]float64, len(groups))
 	for k := range groups {
-		lambda[k] = j.lambdaFor(groups[k], successful, attempts, llrTrue, llrFalse)
+		lambda[k] = j.lambdaFor(groups[k], voters, attempts, families, llrTrue, llrFalse)
 	}
 
 	best := 0
@@ -104,25 +108,40 @@ func (j *CalibratedJudge) Judge(_ context.Context, _ string, attempts []Attempt)
 	}, nil
 }
 
-// lambdaFor computes Λ_k: every attempt votes agree/disagree with hypothesis,
+// onePerModel keeps the first attempt of each model: the same model through another
+// provider is not a second opinion. A head that does not name its model is kept.
+func onePerModel(successful []int, attempts []Attempt) []int {
+	seen := map[string]bool{}
+	var out []int
+	for _, idx := range successful {
+		m := provider.Model(attempts[idx].Head)
+		if m != "" && seen[m] {
+			continue
+		}
+		seen[m] = true
+		out = append(out, idx)
+	}
+	return out
+}
+
+// lambdaFor computes Λ_k: every voter votes agree/disagree with hypothesis,
 // weighted by its calibrated LLR (precomputed once per attempt by Judge, not
 // recomputed here), same-family repeats discounted.
-func (j *CalibratedJudge) lambdaFor(hypothesis agreementGroup, successful []int, attempts []Attempt, llrTrue, llrFalse map[int]float64) float64 {
+func (j *CalibratedJudge) lambdaFor(hypothesis agreementGroup, voters []int, attempts []Attempt, families map[string]string, llrTrue, llrFalse map[int]float64) float64 {
 	inGroup := make(map[int]bool, len(hypothesis.members))
 	for _, idx := range hypothesis.members {
 		inGroup[idx] = true
 	}
 	seenFamily := map[string]bool{}
 	var lambda float64
-	for _, idx := range successful {
+	for _, idx := range voters {
 		llr := llrFalse[idx]
 		if inGroup[idx] {
 			llr = llrTrue[idx]
 		}
-		// Keyed by Provider, not provider.Family: co-agreement history is stored under it.
-		if fam := attempts[idx].Head.Provider; fam != "" {
+		if fam := provider.Family(attempts[idx].Head); fam != "" {
 			if seenFamily[fam] {
-				llr *= trust.FamilyDiscount(trust.DefaultCoAgreementPath(), fam)
+				llr *= trust.FamilyDiscount(trust.DefaultCoAgreementPath(), fam, families)
 			}
 			seenFamily[fam] = true
 		}
@@ -167,13 +186,13 @@ func clusterByAgreement(attempts []Attempt, successful []int, equiv trust.Answer
 // recordSwarmCoAgreement feeds ModeBest's own agreement structure into the
 // same coupling measurement trust.Run's SPRT path feeds, so a family's
 // FamilyDiscount improves from every ensembling path, not just --confidence.
-func recordSwarmCoAgreement(domain string, successful []int, attempts []Attempt, equiv trust.AnswerEquivalence) {
-	ids := make([]string, len(successful))
-	families := make([]string, len(successful))
-	texts := make([]string, len(successful))
-	for i, idx := range successful {
+func recordSwarmCoAgreement(domain string, voters []int, attempts []Attempt, equiv trust.AnswerEquivalence) {
+	ids := make([]string, len(voters))
+	families := make([]string, len(voters))
+	texts := make([]string, len(voters))
+	for i, idx := range voters {
 		ids[i] = attempts[idx].Head.ID
-		families[i] = attempts[idx].Head.Provider
+		families[i] = provider.Family(attempts[idx].Head)
 		texts[i] = attempts[idx].Output
 	}
 	trust.RecordCoAgreement(trust.DefaultCoAgreementPath(), domain, ids, families, texts, equiv)
