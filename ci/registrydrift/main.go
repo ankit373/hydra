@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 
-// Command registrydrift reports where the registry has drifted from OpenRouter's
-// catalog: models gone or retiring, prices moved, a stale "as of" date. Read-only.
+// Command registrydrift reports where the registry and the executor's fallback models
+// have drifted from OpenRouter's catalog: models gone, retiring or dropped by their
+// host, prices moved, a stale "as of" date. Read-only.
 // Usage: go run ./ci/registrydrift -md drift.md -json drift.json
 package main
 
@@ -11,17 +12,21 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/ankit373/hydra/internal/executor"
 )
 
 const (
@@ -37,6 +42,9 @@ type options struct {
 	maxMovePct  float64
 	maxAgeDays  int
 	today       time.Time
+	fallbacks   map[string]string // provider to the model its head uses by default
+	// hosts lists who serves an OpenRouter model, nil to skip that check.
+	hosts func(model string) ([]string, error)
 }
 
 func main() {
@@ -52,6 +60,7 @@ func main() {
 	flag.Float64Var(&opts.maxMovePct, "max-price-move", 25, "flag an upstream price this many percent off the recorded one")
 	flag.IntVar(&opts.maxAgeDays, "max-age-days", 90, "flag a pricing.yaml \"as of\" date older than this")
 	flag.Parse()
+	opts.fallbacks = executor.FallbackModels()
 
 	if err := run(opts, *modelsIn, *today, *mdOut, *jsonOut); err != nil {
 		fmt.Fprintf(os.Stderr, "registrydrift: %v\n", err)
@@ -81,6 +90,7 @@ func run(opts options, modelsIn, today, mdOut, jsonOut string) error {
 		if body, err = fetch(context.Background(), catalogURL); err != nil {
 			return err
 		}
+		opts.hosts = func(model string) ([]string, error) { return fetchHosts(catalogURL + "/" + model + "/endpoints") }
 	}
 	cat, err := parseCatalog(io.LimitReader(body, maxBody))
 	body.Close()
@@ -126,6 +136,30 @@ func fetch(ctx context.Context, url string) (io.ReadCloser, error) {
 		return nil, fmt.Errorf("fetch catalog: HTTP %d", resp.StatusCode)
 	}
 	return cancelOnClose{resp.Body, cancel}, nil
+}
+
+// fetchHosts reads the names of the providers behind one model's endpoints.
+func fetchHosts(url string) ([]string, error) {
+	body, err := fetch(context.Background(), url)
+	if err != nil {
+		return nil, err
+	}
+	defer body.Close()
+	var raw struct {
+		Data struct {
+			Endpoints []struct {
+				Provider string `json:"provider_name"`
+			} `json:"endpoints"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(io.LimitReader(body, maxBody)).Decode(&raw); err != nil {
+		return nil, fmt.Errorf("parse %s: %w", url, err)
+	}
+	var hosts []string
+	for _, e := range raw.Data.Endpoints {
+		hosts = append(hosts, e.Provider)
+	}
+	return hosts, nil
 }
 
 type cancelOnClose struct {
@@ -196,7 +230,7 @@ type report struct {
 type missing struct {
 	Source  string `json:"source"`
 	Model   string `json:"model"`
-	Status  string `json:"status"` // "missing" or "retiring"
+	Status  string `json:"status"` // "missing", "retiring" or "not served by <host>"
 	Expires string `json:"expires,omitempty"`
 }
 
@@ -254,14 +288,14 @@ func check(opts options, cat catalog) (report, error) {
 	if err != nil {
 		return rep, err
 	}
-	ids := make([]string, 0, len(watch))
-	for id := range watch {
+	ids := make([]string, 0, len(watch.Upstream))
+	for id := range watch.Upstream {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
 
 	for _, id := range ids {
-		model := strings.ToLower(watch[id])
+		model := strings.ToLower(watch.Upstream[id])
 		tier, ok := tiers[id]
 		if !ok {
 			return rep, fmt.Errorf("%s: %q is not a tier id in %s", opts.watchlist, id, pricingPath)
@@ -281,6 +315,10 @@ func check(opts options, cat catalog) (report, error) {
 			exceeds(mv.OutputMovePct, tier.Output, up.output, opts.maxMovePct) {
 			rep.PriceMoves = append(rep.PriceMoves, mv)
 		}
+	}
+
+	if err := rep.checkFallbacks(opts, cat, watch.Fallbacks); err != nil {
+		return rep, err
 	}
 
 	refs, err := scanRegistry(opts.registryDir, cat)
@@ -313,18 +351,53 @@ func (r *report) lookup(cat catalog, source, model string) (upstream, bool) {
 	return up, ok
 }
 
-func loadWatchlist(path string) (map[string]string, error) {
+// checkFallbacks looks up the model each keyed provider falls back to, and whether
+// that provider still serves it. A fallback the watchlist does not name is an error.
+func (r *report) checkFallbacks(opts options, cat catalog, watched map[string]watchedFallback) error {
+	for _, id := range slices.Sorted(maps.Keys(opts.fallbacks)) {
+		w := watched[id]
+		if w.Fallback != opts.fallbacks[id] {
+			return fmt.Errorf("%s: fallbacks.%s names %q, the executor falls back to %q",
+				opts.watchlist, id, w.Fallback, opts.fallbacks[id])
+		}
+		source, model := filepath.ToSlash(opts.watchlist)+": "+id, strings.ToLower(w.Model)
+		if _, found := r.lookup(cat, source, model); !found || w.Host == "" || opts.hosts == nil {
+			continue
+		}
+		hosts, err := opts.hosts(model)
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(hosts, w.Host) {
+			r.Missing = append(r.Missing, missing{Source: source, Model: model, Status: "not served by " + w.Host})
+		}
+	}
+	return nil
+}
+
+type watchlist struct {
+	Upstream  map[string]string          `yaml:"upstream"`
+	Fallbacks map[string]watchedFallback `yaml:"fallbacks"`
+}
+
+// watchedFallback is a fallback as its provider spells it and as OpenRouter lists it,
+// with OpenRouter's name for the host that has to serve it.
+type watchedFallback struct {
+	Fallback string `yaml:"fallback"`
+	Model    string `yaml:"model"`
+	Host     string `yaml:"host"`
+}
+
+func loadWatchlist(path string) (watchlist, error) {
+	var w watchlist
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, err
-	}
-	var w struct {
-		Upstream map[string]string `yaml:"upstream"`
+		return w, err
 	}
 	if err := yaml.Unmarshal(raw, &w); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return w, fmt.Errorf("%s: %w", path, err)
 	}
-	return w.Upstream, nil
+	return w, nil
 }
 
 func movePct(recorded, now float64) *float64 {
