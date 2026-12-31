@@ -5,6 +5,7 @@ package swarm
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -184,5 +185,50 @@ func TestExecuteHead_RefusesWithoutAGuard(t *testing.T) {
 	withStubExecutor(t, countingExecutor{&calls})
 	if a := executeHead(context.Background(), registryHead("h1", "H1", 90), Options{}, nil); a.Status != StatusFailed || calls != 0 {
 		t.Errorf("status %q after %d calls, want a refusal", a.Status, calls)
+	}
+}
+
+// replying answers every call with the same result.
+type replying struct {
+	resp *executor.Response
+	err  error
+}
+
+func (r replying) Execute(context.Context, executor.Request) (*executor.Response, error) {
+	return r.resp, r.err
+}
+
+// Only a model's own failure is counted: twice is what parks it.
+func TestFanOut_OnlyAModelFailureIsCounted(t *testing.T) {
+	refused := &executor.StatusError{HeadID: "h", Code: http.StatusBadRequest}
+	for name, tc := range map[string]struct {
+		exec   executor.Executor
+		opts   Options
+		status HeadStatus
+		parked bool
+	}{
+		"complete":                {exec: replying{resp: &executor.Response{Output: "ok"}}, status: StatusOK},
+		"cut off":                 {exec: replying{resp: &executor.Response{Output: "o", Truncated: true}}, status: StatusOK},
+		"refused for every model": {exec: replying{err: executor.ErrUnaskable}, status: StatusFailed},
+		"refused by this model":   {exec: replying{err: refused}, status: StatusFailed},
+		"model failed":            {exec: failing{}, status: StatusFailed, parked: true},
+		"timed out": {
+			exec: hangingExecutor{}, opts: Options{PerHeadTimeout: 20 * time.Millisecond},
+			status: StatusTimeout, parked: true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			policyConfig(t, "")
+			withStubExecutor(t, tc.exec)
+			for range 2 {
+				attempts, err := runs(newSwarm(t, registryHead("h", "H", 90)), "q", tc.opts)["swarm"]()
+				if err != nil || attempts[0].Status != tc.status {
+					t.Errorf("attempts %+v, err %v; want status %q", attempts, err, tc.status)
+				}
+			}
+			if _, parked := health.Open(health.DefaultPath()).Blocked("h", time.Now()); parked != tc.parked {
+				t.Errorf("parked = %v, want %v", parked, tc.parked)
+			}
+		})
 	}
 }
