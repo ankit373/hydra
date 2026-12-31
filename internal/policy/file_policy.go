@@ -75,17 +75,25 @@ type policyFile struct {
 // UnmarshalYAML refuses a top-level key nothing reads. With `default:` for
 // `defaults:`, every limit in the block is off (#2478).
 func (p *policyFile) UnmarshalYAML(n *yaml.Node) error {
+	if err := knownKeys(n, topKeys); err != nil {
+		return err
+	}
+	type plain policyFile
+	return n.Decode((*plain)(p))
+}
+
+// knownKeys is knownKey for every key of a block.
+func knownKeys(n *yaml.Node, known []string) error {
 	var got map[string]yaml.Node
 	if err := n.Decode(&got); err != nil {
 		return err
 	}
 	for _, key := range slices.Sorted(maps.Keys(got)) {
-		if err := knownKey(n, key, topKeys); err != nil {
+		if err := knownKey(n, key, known); err != nil {
 			return err
 		}
 	}
-	type plain policyFile
-	return n.Decode((*plain)(p))
+	return nil
 }
 
 // knownKey is an error when key is not one of known, naming the closest that is.
@@ -100,9 +108,20 @@ func knownKey(n *yaml.Node, key string, known []string) error {
 }
 
 type policyRule struct {
-	Name  string                 `yaml:"name"`
-	When  map[string]interface{} `yaml:"when"`
-	Apply settings               `yaml:"apply"`
+	Name        string                 `yaml:"name"`
+	Description interface{}            `yaml:"description"` // a note; nothing reads it
+	When        map[string]interface{} `yaml:"when"`
+	Apply       settings               `yaml:"apply"`
+}
+
+// UnmarshalYAML refuses a rule key nothing reads: `whn:` for `when:` matched
+// every task, and `aply:` for `apply:` dropped the rule's limits (#2506).
+func (r *policyRule) UnmarshalYAML(n *yaml.Node) error {
+	if err := knownKeys(n, ruleKeys); err != nil {
+		return err
+	}
+	type plain policyRule
+	return n.Decode((*plain)(r))
 }
 
 // settings are the FilePolicy keys a block sets.
@@ -223,9 +242,10 @@ func Keys() []string { return slices.Clone(settingKeys) }
 // EnforcedKeys lists the keys some caller reads, per the enforced tag.
 func EnforcedKeys() []string { return yamlKeys(reflect.TypeFor[FilePolicy](), true) }
 
-// The keys a settings block and the file itself may hold.
+// The keys a settings block, a rule and the file itself may hold.
 var (
 	settingKeys = yamlKeys(reflect.TypeFor[FilePolicy](), false)
+	ruleKeys    = yamlKeys(reflect.TypeFor[policyRule](), false)
 	topKeys     = yamlKeys(reflect.TypeFor[policyFile](), false)
 )
 
