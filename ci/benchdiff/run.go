@@ -32,7 +32,6 @@ import (
 	_ "github.com/ankit373/hydra/internal/provider/env"
 	_ "github.com/ankit373/hydra/internal/provider/port"
 	"github.com/ankit373/hydra/internal/rank"
-	"github.com/ankit373/hydra/internal/signals"
 	"github.com/ankit373/hydra/internal/swarm"
 	"github.com/ankit373/hydra/internal/testutil"
 	"github.com/ankit373/hydra/internal/trust"
@@ -328,15 +327,11 @@ func route(ctx context.Context, d *dispatch.Dispatcher, sw *swarm.Swarm, cal *tr
 
 	// As cmdDispatch does: personal data raises the bar to the defect model's
 	// and keeps the ensemble local (#500), as does a require_confidence rule.
-	target, localOnly := p.Confidence, dec.Action.LocalOnly
-	if dec.Action.Type == signals.ActionRequireConfidence {
-		target = max(target, dec.Action.Value)
+	class, bar := policy.Classify(prompt), 0.0
+	if class.PII {
+		bar = trust.NewDefectModel().RequiredConfidence(trust.Task{Domain: domain, BlastRadius: 1, TouchesPII: true})
 	}
-	if policy.Classify(prompt).PII {
-		pii := trust.Task{Domain: domain, BlastRadius: 1, TouchesPII: true}
-		target = max(target, trust.NewDefectModel().RequiredConfidence(pii))
-		localOnly = localOnly || d.PIILocalOnly()
-	}
+	target, localOnly := d.EnsembleTarget(dec, p.Confidence, bar, class)
 	if target > 0 {
 		r.SPRT = ensemble(ctx, sw, cal, p, prompt, opts, localOnly, target)
 		if r.SPRT.Samples > 0 {
