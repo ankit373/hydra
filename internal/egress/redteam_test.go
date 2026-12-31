@@ -3,6 +3,7 @@
 package egress
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -48,6 +49,17 @@ func TestRedTeam_LocalConfigCannotReachARemoteHead(t *testing.T) {
 		}
 		if v := Guard([]Part{part}, remote(), true); v.Decision != Deny {
 			t.Errorf("%s was allowed to reach a remote head", path)
+		}
+	}
+}
+
+// Callers pass filepath.Abs, whose separator on Windows is not the one the rules
+// are written with.
+func TestRedTeam_SecretPathInTheHostsOwnSpelling(t *testing.T) {
+	r := rules(t)
+	for _, path := range []string{"/p/app/.env", "/p/secrets/notes.txt", "/p/.aws/credentials"} {
+		if sens, _ := r.ClassifyPath(filepath.FromSlash(path)); sens != Secret {
+			t.Errorf("%s classified %s, want secret", filepath.FromSlash(path), sens)
 		}
 	}
 }

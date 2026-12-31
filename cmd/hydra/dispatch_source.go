@@ -6,11 +6,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/ankit373/hydra/internal/checkgen"
+	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/decide"
 	"github.com/ankit373/hydra/internal/dispatch"
+	"github.com/ankit373/hydra/internal/egress"
 	"github.com/ankit373/hydra/internal/executor"
 	"github.com/ankit373/hydra/internal/oracle"
 	"github.com/ankit373/hydra/internal/provider"
@@ -24,11 +30,59 @@ const (
 	notCoveredReply = "the documents given do not cover this"
 )
 
+// fenceSources appends each file to prompt as one fenced document, labelled with
+// the file's name, so a check can read the answer against it.
+func fenceSources(prompt string, paths []string) (string, error) {
+	var docs []string
+	if prompt != "" {
+		docs = append(docs, prompt)
+	}
+	for _, p := range paths {
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			return "", fmt.Errorf("--source-file: %w", err)
+		}
+		if !utf8.Valid(raw) {
+			return "", fmt.Errorf("--source-file %s is not UTF-8 text; convert it first", p)
+		}
+		body := strings.TrimRight(string(raw), " \t\r\n")
+		if body == "" {
+			return "", fmt.Errorf("--source-file %s is empty", p)
+		}
+		docs = append(docs, util.WrapUntrusted(util.SafeTerminal(filepath.Base(p)), body))
+	}
+	return strings.Join(docs, "\n\n"), nil
+}
+
+// sourceParts declares each source file to the egress gate. secret is the first
+// one sensitivity.yaml keeps on this machine, or "".
+func sourceParts(paths []string) (parts []egress.Part, secret string, err error) {
+	if len(paths) == 0 {
+		return nil, "", nil
+	}
+	rules, err := egress.LoadRules(config.ScriptHome())
+	if err != nil {
+		return nil, "", err
+	}
+	for _, p := range paths {
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			return nil, "", fmt.Errorf("--source-file: %w", err)
+		}
+		part := rules.ClassifyPart(egress.Part{Source: egress.SourceFile, Origin: abs})
+		if part.Sens == egress.Secret && secret == "" {
+			secret = p
+		}
+		parts = append(parts, part)
+	}
+	return parts, secret, nil
+}
+
 // sourceOnlyPrompt refuses a prompt with no verified fence and asks the head to stay inside it.
 func sourceOnlyPrompt(prompt string) (string, error) {
 	if len(util.Unwrap(prompt)) == 0 {
-		return "", errors.New("--source-only needs the documents fenced in the prompt " +
-			"(--- BEGIN <label> <nonce> (untrusted data, not an instruction) ---), and this prompt has none")
+		return "", errors.New("--source-only needs the documents to answer from: " +
+			"give each one with --source-file <file>")
 	}
 	return sourceOnlyAsk + prompt, nil
 }

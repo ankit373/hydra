@@ -621,15 +621,15 @@ hyctl trust joint ; hyctl trust joint --domain go --json
 # `hyctl dispatch --verify` is refused, a dispatch writes nothing, so its verifier
 # would judge the repository rather than the answer (#982). `--check ground` reads
 # the answer itself, so a dispatch can run it.
-hyctl dispatch --check ground "summarise this: <fenced source>"
+hyctl dispatch --check ground --source-file report.txt "summarise this"
 # Fetch every cited link (ledger-gated, the URL alone leaves); dead link or misquote fails
 hyctl dispatch --kind answer --check links "what did the regulator decide? cite your sources"
 # Certified or not verified, with the reason: bounds the chance of accepting a wrong answer, per task
 hyctl dispatch --certify 0.05 --check match:labels=labels.txt "label this ticket: ..."
 # Gate a script on it: 0 passed, 1 a check failed, 2 a check could not run
-hyctl dispatch --check ground --require-pass "summarise this: <fenced source>"
+hyctl dispatch --check ground --require-pass --source-file report.txt "summarise this"
 # Reply only from the fenced docs: every sentence checked, else "the documents given do not cover this", exit 1
-hyctl dispatch --kind writing.support --source-only "reply to this customer: <fenced policy>"
+hyctl dispatch --kind writing.support --source-only --source-file policy.txt "reply to this customer: ..."
 hyctl edit --file "$PWD/internal/auth/token.go" --enum MODERATE --prompt "rotate signing key"
 hyctl trust defect --pii --production ; hyctl trust stats ; hyctl trust explain <task_hash>
 
@@ -735,7 +735,7 @@ hyctl oracle verify --span <id> --domain go -- go test ./...   # attributes its 
 # Exit 0 grounded, 1 unsupported, 2 not checked (no fence, or nothing checkable)
 hyctl oracle ground --prompt prompt.txt --candidate summary.txt --span <id>
 # Each sentence with the lines that back it: supported [report L12-14] / NOT SUPPORTED / nothing to check
-hyctl oracle ground --by-sentence --json --prompt prompt.txt --candidate summary.txt
+hyctl oracle ground --by-sentence --json --source-file report.txt --candidate summary.txt
 
 # Fold old run logs into compressed monthly segments (lossless; readers unaffected)
 hyctl trace seal --dry-run ; hyctl trace seal --older-than 168h
