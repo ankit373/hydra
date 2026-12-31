@@ -88,6 +88,9 @@ type Options struct {
 	HandoffFile string // path to handoff JSON; prepends structured context to prompt
 	Enum        string // enum key (e.g. "SIMPLE") for cost logging
 
+	// MaxCompletion says the client named MaxTokens max_completion_tokens.
+	MaxCompletion bool
+
 	// AnswerTokens is about how long the answer should be, see executor.Request.
 	AnswerTokens int
 
@@ -401,7 +404,7 @@ func (d *Dispatcher) Resume(ctx context.Context, taskID, answer string) (*Result
 // it was parked under, with approval for the one head the human was shown.
 func resumeOptions(q pending.Question) Options {
 	return Options{
-		TierHint: q.TierHint, LocalOnly: q.LocalOnly, MaxTokens: q.MaxTokens,
+		TierHint: q.TierHint, LocalOnly: q.LocalOnly, MaxTokens: q.MaxTokens, MaxCompletion: q.MaxCompletion,
 		System: q.System, Enum: q.Enum, Resource: q.Resource,
 		Domain: q.Domain, Temperature: q.Temperature, NoCache: q.NoCache,
 		Objective: rank.Objective(q.Objective), Redact: q.Redact, RedactNames: q.RedactNames,
@@ -1164,7 +1167,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 				Question: askText(h, opts.Resource, class),
 				Prompt:   prompt, Head: h.ID, Resource: opts.Resource,
 				Enum: opts.Enum, TierHint: opts.TierHint, System: opts.System,
-				LocalOnly: localOnly, MaxTokens: opts.MaxTokens,
+				LocalOnly: localOnly, MaxTokens: opts.MaxTokens, MaxCompletion: opts.MaxCompletion,
 				Domain: opts.Domain, Temperature: opts.Temperature,
 				MaxCostUSD: opts.MaxCostUSD, MaxCostSource: opts.MaxCostSource,
 				NoCache: opts.NoCache, Objective: string(opts.Objective),
@@ -1245,6 +1248,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 			Prompt:        out.prompt,
 			Head:          h,
 			MaxTokens:     opts.MaxTokens,
+			MaxCompletion: opts.MaxCompletion,
 			AnswerTokens:  opts.AnswerTokens,
 			Temperature:   opts.Temperature,
 			System:        out.system,

@@ -232,6 +232,7 @@ func (r serveRouter) options(req serve.Request) (dispatch.Options, *serve.Eviden
 	fp := servePolicy()
 	opts.MaxCostUSD, opts.MaxCostSource = requestCeiling(fp, req.MaxCostUSD)
 	opts.PromptCache = fp.PromptCache
+	opts.MaxCompletion = req.MaxCompletion
 
 	// A class is reported only where it routes. A pinned head is the client's
 	// choice of model, so a class can neither reorder nor be claimed for it.

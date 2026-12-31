@@ -58,7 +58,9 @@ type Request struct {
 	Tools      []executor.ToolDef
 	ToolChoice json.RawMessage
 	MaxTokens  int
-	Route      Route
+	// MaxCompletion says the client sent MaxTokens as max_completion_tokens.
+	MaxCompletion bool
+	Route         Route
 	// NeedsJSON is a response_format asking for a JSON object or schema.
 	NeedsJSON bool
 
@@ -369,6 +371,7 @@ func request(in chatRequest, base Request, on func(Event)) Request {
 		base.NeedsJSON = f.Type == "json_object" || f.Type == "json_schema"
 	}
 	base.MaxTokens = firstPositive(in.MaxCompletionTokens, in.MaxTokens)
+	base.MaxCompletion = in.MaxCompletionTokens > 0
 	base.OnEvent = on
 	return base
 }

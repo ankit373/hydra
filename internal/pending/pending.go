@@ -53,6 +53,8 @@ type Question struct {
 
 	LocalOnly bool `json:"localOnly,omitempty"`
 	MaxTokens int  `json:"maxTokens,omitempty"`
+	// MaxCompletion says the client named that cap max_completion_tokens.
+	MaxCompletion bool `json:"maxCompletion,omitempty"`
 
 	// What a served request routed with, so an answered task resumes on the
 	// same class, temperature, ceiling and cache rule it was parked under.

@@ -15,8 +15,13 @@ import (
 type geminiUsage struct {
 	PromptTokenCount        int `json:"promptTokenCount"`
 	CandidatesTokenCount    int `json:"candidatesTokenCount"`
+	ThoughtsTokenCount      int `json:"thoughtsTokenCount"`
 	CachedContentTokenCount int `json:"cachedContentTokenCount"`
 }
+
+// output is what the answer cost to write. Gemini counts thinking apart from the
+// candidates and bills the sum as output: https://aistudio.google.com/docs/thinking
+func (u geminiUsage) output() int { return u.CandidatesTokenCount + u.ThoughtsTokenCount }
 
 // geminiChunk is one SSE payload of streamGenerateContent. usageMetadata
 // repeats and is cumulative, so the last one is the whole call's count and the
@@ -83,6 +88,7 @@ func (e *HTTPExecutor) streamGemini(ctx context.Context, req Request, onDelta On
 		if u := chunk.UsageMetadata; u != nil {
 			keepReported(&usage.PromptTokenCount, u.PromptTokenCount)
 			keepReported(&usage.CandidatesTokenCount, u.CandidatesTokenCount)
+			keepReported(&usage.ThoughtsTokenCount, u.ThoughtsTokenCount)
 			keepReported(&usage.CachedContentTokenCount, u.CachedContentTokenCount)
 		}
 		// Only the first candidate, the one the buffered path returns. With
@@ -116,7 +122,7 @@ func (e *HTTPExecutor) streamGemini(ctx context.Context, req Request, onDelta On
 		return nil, err
 	}
 
-	answer := httpResponse(req, sink.output(), gotModel, usage.PromptTokenCount, usage.CandidatesTokenCount, start)
+	answer := httpResponse(req, sink.output(), gotModel, usage.PromptTokenCount, usage.output(), start)
 	answer.CacheReadTokens = usage.CachedContentTokenCount
 	answer.Truncated = sink.truncated()
 	answer.TTFT = sink.firstTokenAt()
