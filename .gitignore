@@ -42,6 +42,7 @@ auth_required.json
 /hyctl*
 /hyverify*
 /hydra
+/benchdiff
 
 # ── Node / Bun ─────────────────────────────────────────────────────────────
 node_modules/
