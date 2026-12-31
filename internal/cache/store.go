@@ -430,10 +430,10 @@ func atLeastAsStrong(entry, want int) bool {
 }
 
 // sameQuestionLocked is the first stored entry asking the same thing, or -1.
-// The same thing means the same content tokens in the same order *and* the
-// same referents: without the second, "review my changes" and "review your
-// changes" were one question and the cache answered whichever came first
-// (#1035).
+// The same thing means the same content tokens in the same order, the same small
+// words and symbols between them (#2459, #2350) *and* the same referents: without
+// those, "review my changes" and "review your changes" were one question and the
+// cache answered whichever came first (#1035).
 //
 // Scanned rather than indexed, for the reason nearestLocked gives: the entry
 // count is bounded, and a map to keep in step with eviction is a second way to
@@ -489,7 +489,8 @@ func (s *Store) sameQuestionLocked(terms []string, q Query) int {
 		// a second structure to hold in step with eviction is a second way to
 		// be wrong, and the scan is already linear (#1035).
 		if s.inScopeLocked(i, q) && sameQuestion(terms, s.terms[i]) &&
-			sameReferents(q.Prompt, s.entries[i].Prompt) && sameMarks(q.Prompt, s.entries[i].Prompt) {
+			sameReferents(q.Prompt, s.entries[i].Prompt) && sameWording(q.Prompt, s.entries[i].Prompt) &&
+			sameMarks(q.Prompt, s.entries[i].Prompt) {
 			return i
 		}
 	}
