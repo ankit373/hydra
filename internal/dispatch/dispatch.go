@@ -1037,6 +1037,9 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 	// run that sent nothing can say it was the request and not the heads.
 	var tooWarm, overCost, sent int
 	for i, h := range candidates {
+		if ctx.Err() != nil {
+			break
+		}
 		// Past a rejected answer only a head measured in this class to beat it is
 		// asked, whatever the objective ordered; with none, the answers held stand.
 		if last != nil {
@@ -1273,6 +1276,18 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 				}
 				return nil, err
 			}
+			// The caller went away or ran out of time, which is not this head
+			// failing, and every later head would fail the same way.
+			if ctx.Err() != nil {
+				_ = rl.Append(runlog.Event{
+					Kind: runlog.KindError, TaskID: taskID,
+					SpanID: span, ParentSpanID: taskSpan, Level: runlog.LevelWarn,
+					Head: h.ID, Model: h.Name, Tier: tier,
+					Status: "canceled", DurationMS: time.Since(started).Milliseconds(),
+					Detail: truncate(err.Error(), 200),
+				})
+				break
+			}
 			// Parks the head so the rest of this run, and the next one, skip
 			// it. A missing binary or an unknown model opens the breaker at
 			// once; anything that might not recur gets a second chance first.
@@ -1397,6 +1412,13 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 			Head: last.Head.ID, Model: last.Response.Model, Tier: rank.UITier(last.Head), Status: "ok",
 		})
 		return last, nil
+	}
+	if err := ctx.Err(); err != nil {
+		_ = rl.Append(runlog.Event{
+			Kind: runlog.KindTaskFinished, TaskID: taskID, SpanID: taskSpan,
+			Level: runlog.LevelWarn, Status: "canceled", Detail: err.Error(),
+		})
+		return nil, fmt.Errorf("stopped before any head answered: %w", err)
 	}
 	// Closed on the way out too, or the span stays open and its bar ends at
 	// whichever attempt happened to log last. A parked task is deliberately not

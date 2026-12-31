@@ -4,6 +4,7 @@ package health
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ankit373/hydra/internal/executor"
 	"github.com/ankit373/hydra/internal/provider"
 )
 
@@ -130,6 +132,12 @@ func TestClassify(t *testing.T) {
 		{"model agy does not have", errors.New(`invalid model selection (--model "gemini-3.5-flash")`), Fatal},
 		{"timeout", errors.New("context deadline exceeded"), Transient},
 		{"overloaded", errors.New("model overloaded, try again"), Transient},
+		{"prompt too long", &executor.StatusError{Code: 400, Body: "maximum context length is 8192 tokens"}, RequestFault},
+		{"body too large", fmt.Errorf("wrapped: %w", &executor.StatusError{Code: 413}), RequestFault},
+		{"bad key as a 400", &executor.StatusError{Code: 400, Body: "API key not valid"}, Transient},
+		{"empty balance as a 400", &executor.StatusError{Code: 400, Body: "Your credit balance is too low"}, Transient},
+		{"unknown model as a 400", &executor.StatusError{Code: 400, Body: "model not found"}, Fatal},
+		{"server error", &executor.StatusError{Code: 500}, Transient},
 		{"none", nil, Transient},
 	}
 	for _, c := range cases {
