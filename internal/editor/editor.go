@@ -37,14 +37,14 @@ import (
 // newFileBlock stands in for the content of a file that does not exist yet.
 const newFileBlock = "<empty, file does not exist yet>"
 
-// markers delimit the answer. Each carries a nonce derived from the file's
+// Markers delimit the answer. Each carries a nonce derived from the file's
 // content, so a file containing a marker cannot end its own answer (#1165).
-type markers struct{ start, end string }
+type Markers struct{ Start, End string }
 
-func markersFor(current string) markers {
+func markersFor(current string) Markers {
 	nonce := util.FenceNonce(current)
 	tag := func(kind string) string { return "<<<HYDRA_FILE_" + kind + " " + nonce + ">>>" }
-	return markers{start: tag("START"), end: tag("END")}
+	return Markers{Start: tag("START"), End: tag("END")}
 }
 
 // Request is the input to Edit.
@@ -173,19 +173,7 @@ func Edit(ctx context.Context, req Request) (*Result, error) {
 	}
 
 	// ── Build prompt ──────────────────────────────────────────────────────────
-	var ctxNote string
-	if origExisted {
-		ctxNote = "The file currently exists. Modify it per the instruction below."
-	} else {
-		ctxNote = "The file does NOT yet exist. Create it per the instruction below."
-	}
-	currentBlock := origContent
-	if !origExisted {
-		currentBlock = newFileBlock
-	}
-	m := markersFor(currentBlock)
-
-	editPrompt := buildEditPrompt(req.File, ctxNote, req.Prompt, currentBlock)
+	editPrompt, m := EditPrompt(req.File, req.Prompt, origContent, origExisted)
 
 	// ── Dispatch ──────────────────────────────────────────────────────────────
 	d, err := dispatch.New(ctx)
@@ -245,19 +233,20 @@ type editRun struct {
 	resolved    workspace.Resolved
 	origContent string
 	origExisted bool
-	m           markers
+	m           Markers
 	fp          policy.FilePolicy
 	emb         embed.Embedder
 
+	written        string // what the last answer put in the file
 	rollbackFailed bool
 }
 
 // rollback puts the file back, remembering when it could not.
 func (e *editRun) rollback() error {
-	err := Rollback(e.req.File, e.origContent, e.origExisted)
+	err := Rollback(e.req.File, e.origContent, e.written, e.origExisted)
 	if err != nil {
 		e.rollbackFailed = true
-		return fmt.Errorf("rollback_failed, the file still holds the rejected answer: %w", err)
+		return fmt.Errorf("rollback_failed, the edit was not undone: %w", err)
 	}
 	return nil
 }
@@ -327,7 +316,7 @@ func (e *editRun) apply(ctx context.Context, r *dispatch.Result) (*Result, strin
 		res.RolledBack = true
 		return res
 	}
-	newContent, why := Answer(r, e.m.start, e.m.end, e.origExisted)
+	newContent, why := Answer(r, e.m, e.origExisted)
 	if why != "" {
 		return fail(why, nil), "", nil
 	}
@@ -343,6 +332,7 @@ func (e *editRun) apply(ctx context.Context, r *dispatch.Result) (*Result, strin
 	if err := AtomicWrite(req.File, written); err != nil {
 		return fail("write_failed: "+err.Error(), nil), "", nil
 	}
+	e.written = written
 
 	// ── Validate ──────────────────────────────────────────────────────────────
 	// Nil until a validator actually runs, so "not checked" can never be
@@ -517,6 +507,16 @@ const CutOff = "answer_cut_off: the answer stopped before the end of the file, u
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
+// EditPrompt is what an edit asks the head for, and the markers its answer comes
+// back between. `hyctl edit` and `hyctl parallel` both send it.
+func EditPrompt(file, instruction, content string, existed bool) (string, Markers) {
+	note := "The file currently exists. Modify it per the instruction below."
+	if !existed {
+		note, content = "The file does NOT yet exist. Create it per the instruction below.", newFileBlock
+	}
+	return buildEditPrompt(file, note, instruction, content), markersFor(content)
+}
+
 // buildEditPrompt renders the prompt sent to the head.
 //
 // currentBlock is the file's own on-disk content: untrusted data, not an
@@ -556,8 +556,8 @@ snippet) between these exact markers and nothing else:
 		ctxNote,
 		instruction,
 		util.WrapUntrusted(file, currentBlock),
-		m.start,
-		m.end,
+		m.Start,
+		m.End,
 	)
 }
 
@@ -750,10 +750,10 @@ func fileExt(path string) string {
 	return ""
 }
 
-// Answer is the file content in r, written between the start and end markers.
+// Answer is the file content in r, written between m's markers.
 // why is the refusal when r holds no whole file; existed is whether one is replaced.
-func Answer(r *dispatch.Result, start, end string, existed bool) (content, why string) {
-	content, whole := extractContent(r.Output, markers{start: start, end: end})
+func Answer(r *dispatch.Result, m Markers, existed bool) (content, why string) {
+	content, whole := extractContent(r.Output, m)
 	content = stripOuterFence(content)
 	switch {
 	case !whole || r.Response.Truncated:
@@ -769,16 +769,16 @@ func Answer(r *dispatch.Result, start, end string, existed bool) (content, why s
 // extractContent gets the answer: between the markers, up to END when START is
 // missing, or a reply that is one fenced block (#1164). whole is false when START
 // was never closed, so the content is only part of the file.
-func extractContent(raw string, m markers) (content string, whole bool) {
+func extractContent(raw string, m Markers) (content string, whole bool) {
 	switch {
-	case strings.Contains(raw, m.start):
+	case strings.Contains(raw, m.Start):
 		return extractBetween(raw, m)
-	case strings.Contains(raw, m.end):
+	case strings.Contains(raw, m.End):
 		// Everything before END
 		lines := strings.Split(raw, "\n")
 		var out []string
 		for _, l := range lines {
-			if strings.Contains(l, m.end) {
+			if strings.Contains(l, m.End) {
 				break
 			}
 			out = append(out, l)
@@ -788,7 +788,7 @@ func extractContent(raw string, m markers) (content string, whole bool) {
 	return util.SoleFencedBlock(raw), true
 }
 
-func extractBetween(raw string, m markers) (content string, closed bool) {
+func extractBetween(raw string, m Markers) (content string, closed bool) {
 	// util.SplitLines, not bufio.Scanner: a Scanner stops at a token longer than
 	// its buffer and only says so via Err(), so a single >64 KiB line, minified
 	// JS, a data URI, one-line JSON, used to yield an empty extraction that was
@@ -796,11 +796,11 @@ func extractBetween(raw string, m markers) (content string, closed bool) {
 	var out []string
 	inside := false
 	for _, line := range util.SplitLines(raw) {
-		if strings.Contains(line, m.start) {
+		if strings.Contains(line, m.Start) {
 			inside = true
 			continue
 		}
-		if inside && strings.Contains(line, m.end) {
+		if inside && strings.Contains(line, m.End) {
 			return strings.Join(out, "\n"), true
 		}
 		if inside {
@@ -827,7 +827,8 @@ func stripOuterFence(s string) string {
 }
 
 // Rollback puts back exactly what was on disk before this edit, which is the
-// only thing a rollback may mean. An error means the file was not put back.
+// only thing a rollback may mean. An error means the file was not put back: it
+// is left alone when it no longer holds written, what the edit put there (#2415).
 //
 // It used to ask git or a .hydra-bak instead, and both answer a different
 // question. `git checkout -- <file>` restores HEAD, so a developer's
@@ -836,14 +837,21 @@ func stripOuterFence(s string) string {
 // a second edit has been accepted it restores the file to before the first and
 // loses the accepted one too. The correct bytes were a parameter the whole
 // time.
-func Rollback(file, origContent string, origExisted bool) error {
+func Rollback(file, origContent, written string, origExisted bool) error {
+	now, exists, err := ReadFile(file)
+	if err != nil {
+		return fmt.Errorf("read_failed: %w", err)
+	}
+	if !exists && !origExisted {
+		return nil
+	}
+	if !exists || now != written {
+		return errors.New("file_changed: the file was changed after the edit was written, so it was left as it is")
+	}
 	if origExisted {
 		return AtomicWrite(file, origContent)
 	}
-	if err := os.Remove(file); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	return nil
+	return os.Remove(file)
 }
 
 // RunValidator executes a validator template safely.

@@ -22,7 +22,7 @@ import (
 // model wrote bad code when the run was simply interrupted, the same
 // distinction the dispatch above it already draws for a deadline (#424).
 func TestEdit_CancelledValidatorIsNotAValidationFailure(t *testing.T) {
-	repo := editSandbox(t, marked("package main\n\nfunc main() {}\n"))
+	repo := editSandbox(t, marked("package main\n\nfunc main() {}\n", "package main\n\nfunc main() {}\n"))
 	tmpl, fifo := testutil.HangingValidator(t)
 	writeWorkspaceYAML(t, repo, tmpl)
 	stalled := testutil.HeadAnswered(t, "cody")
