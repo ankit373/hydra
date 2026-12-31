@@ -234,3 +234,20 @@ func TestClopperPearsonLower_ZeroSuccessesIsZero(t *testing.T) {
 		}
 	}
 }
+
+func TestWilsonMean_FractionalTrials(t *testing.T) {
+	// Between the whole-number trials either side of it, and equal to Wilson on them.
+	lo9, _, _ := Wilson(9, 10, Z95)
+	lo, hi, err := WilsonMean(0.9, 10, Z95)
+	if err != nil || lo != lo9 {
+		t.Fatalf("WilsonMean(0.9, 10) = %v, %v, want Wilson(9, 10) = %v", lo, err, lo9)
+	}
+	if mid, midHi, _ := WilsonMean(0.9, 10.5, Z95); !(mid > lo && midHi < hi) {
+		t.Errorf("more effective trials did not narrow [%v, %v] to [%v, %v]", lo, hi, mid, midHi)
+	}
+	for _, c := range [][2]float64{{-0.1, 10}, {1.1, 10}, {math.NaN(), 10}, {0.5, -1}, {0.5, math.NaN()}, {0.5, math.Inf(1)}} {
+		if _, _, err := WilsonMean(c[0], c[1], Z95); err == nil {
+			t.Errorf("WilsonMean(%v, %v) answered", c[0], c[1])
+		}
+	}
+}

@@ -50,14 +50,18 @@ func (s routerSim) log(rng *rand.Rand, n int) (ds []Decision, values, probs []fl
 	return ds, values, probs
 }
 
-func (s routerSim) evaluate(rng *rand.Rand, n int) (Estimate, error) {
+func (s routerSim) samples(rng *rand.Rand, n int) []CounterfactualSample {
 	ds, values, probs := s.log(rng, n)
 	target, _, _ := Score(PinnedTier{Tier: 5}, ds)
 	samples := make([]CounterfactualSample, n)
 	for i := range samples {
 		samples[i] = CounterfactualSample{Value: values[i], LoggedProb: probs[i], TargetProb: target[i]}
 	}
-	return Evaluate(samples, Options{Seed: 1, Bootstrap: 200})
+	return samples
+}
+
+func (s routerSim) evaluate(rng *rand.Rand, n int) (Estimate, error) {
+	return Evaluate(s.samples(rng, n), Options{Seed: 1, PassRate: true})
 }
 
 func TestEvaluate_RefusesATierTheRouterChoseByRequest(t *testing.T) {

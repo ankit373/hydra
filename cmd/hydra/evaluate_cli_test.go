@@ -303,6 +303,9 @@ func TestTraceEvaluate_RowsWithoutVerdictAreNotFails(t *testing.T) {
 	if got.Refused != "" || got.PassRate.Mean != 1 {
 		t.Errorf("pass rate = %v (refused %q), want 1 over the judged rows", got.PassRate.Mean, got.Refused)
 	}
+	if got.PassRate.Lo >= 1 || got.PassRate.Lo < 0.9 {
+		t.Errorf("lower bound %v, want below 1: every judged answer passing is not certainty", got.PassRate.Lo)
+	}
 	if got.Verdicts != 1500 {
 		t.Errorf("rows_with_verdict = %d, want 1500", got.Verdicts)
 	}
