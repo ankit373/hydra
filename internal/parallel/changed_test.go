@@ -17,7 +17,7 @@ func TestEdit_ChangeSavedMidDispatchIsKept(t *testing.T) {
 	if err := os.WriteFile(file, []byte("line1\nline2\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	anthropicReply(t, marked("line1 edited\nline2"), "end_turn", func() {
+	anthropicReply(t, marked("line1\nline2\n", "line1 edited\nline2"), "end_turn", func() {
 		_ = os.WriteFile(file, []byte(saved), 0o644)
 	})
 

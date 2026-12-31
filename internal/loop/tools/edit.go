@@ -74,13 +74,16 @@ func (t editTool) Call(ctx context.Context, args json.RawMessage) (string, error
 	if vtmpl := editor.ValidatorFor(reg, file, workspace.GitRoot(file)); vtmpl != "" {
 		out, rc, verr := editor.RunValidator(ctx, vtmpl, file, reg.ValidatorEnv())
 		if verr != nil || rc != 0 {
-			editor.Rollback(file, string(before), true)
+			undone := "edit undone"
+			if err := editor.Rollback(file, string(before), after, true); err != nil {
+				undone = fmt.Sprintf("edit NOT undone (%v)", err)
+			}
 			c := newClip(t.env.cap())
 			_, _ = c.Write([]byte(out))
 			if verr != nil {
-				return "", fmt.Errorf("edit undone, the check could not run: %w\n%s", verr, c)
+				return "", fmt.Errorf("%s, the check could not run: %w\n%s", undone, verr, c)
 			}
-			return "", fmt.Errorf("edit undone, the check failed (exit %d):\n%s", rc, c)
+			return "", fmt.Errorf("%s, the check failed (exit %d):\n%s", undone, rc, c)
 		}
 	}
 	added, removed := strings.Count(a.New, "\n")+1, strings.Count(a.Old, "\n")+1

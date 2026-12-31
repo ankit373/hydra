@@ -14,7 +14,7 @@ import (
 var tm = markersFor("package p\n")
 
 func TestExtractContent(t *testing.T) {
-	body := tm.start + "\nhello\nworld\n" + tm.end
+	body := tm.Start + "\nhello\nworld\n" + tm.End
 	tests := []struct {
 		name  string
 		in    string
@@ -22,10 +22,10 @@ func TestExtractContent(t *testing.T) {
 		whole bool
 	}{
 		{"both markers", "prose\n" + body + "\ntrailing", "hello\nworld", true},
-		{"end only", "hello\nworld\n" + tm.end + "\njunk", "hello\nworld", true},
-		{"start only", "prose\n" + tm.start + "\nhello\nworld", "", false},
+		{"end only", "hello\nworld\n" + tm.End + "\njunk", "hello\nworld", true},
+		{"start only", "prose\n" + tm.Start + "\nhello\nworld", "", false},
 		{"markers named in prose, then cut off",
-			"I write between " + tm.start + " and " + tm.end + "\n" + tm.start + "\nhello", "", false},
+			"I write between " + tm.Start + " and " + tm.End + "\n" + tm.Start + "\nhello", "", false},
 		{"neither", "just some text", "", true},
 	}
 	for _, tt := range tests {
@@ -118,7 +118,7 @@ func TestRunValidatorCmd(t *testing.T) {
 func TestExtractBetween_LineBeyondScannerLimit(t *testing.T) {
 	for _, n := range []int{1000, 65000, 70000, 1 << 20} {
 		long := strings.Repeat("x", n)
-		raw := tm.start + "\n" + long + "\n" + tm.end + "\n"
+		raw := tm.Start + "\n" + long + "\n" + tm.End + "\n"
 		got, _ := extractBetween(raw, tm)
 		if got != long {
 			t.Errorf("line of %d chars: extracted %d chars, want %d", n, len(got), n)
@@ -129,7 +129,7 @@ func TestExtractBetween_LineBeyondScannerLimit(t *testing.T) {
 // A long line among ordinary ones must not disturb the surrounding lines.
 func TestExtractBetween_LongLineAmongShort(t *testing.T) {
 	long := strings.Repeat("y", 200000)
-	raw := tm.start + "\nfirst\n" + long + "\nlast\n" + tm.end + "\ntrailing junk\n"
+	raw := tm.Start + "\nfirst\n" + long + "\nlast\n" + tm.End + "\ntrailing junk\n"
 	want := "first\n" + long + "\nlast"
 	if got, _ := extractBetween(raw, tm); got != want {
 		t.Errorf("got %d chars, want %d", len(got), len(want))

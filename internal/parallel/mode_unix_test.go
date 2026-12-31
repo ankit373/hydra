@@ -22,10 +22,14 @@ func TestEdit_KeepsTheFileMode(t *testing.T) {
 		{"a new file", 0, 0o644},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			repo := editSandbox(t, marked("#!/bin/sh\necho new"))
+			current := "#!/bin/sh\necho old\n"
+			if tc.before == 0 {
+				current = ""
+			}
+			repo := editSandbox(t, marked(current, "#!/bin/sh\necho new"))
 			file := filepath.Join(repo, "run.txt")
 			if tc.before != 0 {
-				if err := os.WriteFile(file, []byte("#!/bin/sh\necho old\n"), tc.before); err != nil {
+				if err := os.WriteFile(file, []byte(current), tc.before); err != nil {
 					t.Fatal(err)
 				}
 				if err := os.Chmod(file, tc.before); err != nil {

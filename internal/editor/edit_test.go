@@ -72,7 +72,7 @@ func editSandbox(t *testing.T, reply string) string {
 // marked frames content as a head's answer to an edit of a file holding current.
 func marked(current, content string) string {
 	m := markersFor(current)
-	return m.start + "\n" + content + "\n" + m.end
+	return m.Start + "\n" + content + "\n" + m.End
 }
 
 func TestEdit_WritesTheContentAndRecordsTheEdit(t *testing.T) {
@@ -562,7 +562,7 @@ func TestRollback_RestoresFromEachSource(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		Rollback(file, "original\n", true)
+		Rollback(file, "original\n", "bad\n", true)
 
 		if raw, _ := os.ReadFile(file); string(raw) != "original\n" {
 			t.Errorf("file = %q after rollback, want this edit's snapshot", raw)
@@ -578,7 +578,7 @@ func TestRollback_RestoresFromEachSource(t *testing.T) {
 		if err := os.WriteFile(file, []byte("bad\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		Rollback(file, "", false)
+		Rollback(file, "", "bad\n", false)
 		if _, err := os.Stat(file); err == nil {
 			t.Error("a file the edit created was left behind")
 		}
@@ -590,7 +590,7 @@ func TestRollback_RestoresFromEachSource(t *testing.T) {
 		if err := os.WriteFile(file, []byte("bad\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		Rollback(file, "original\n", true)
+		Rollback(file, "original\n", "bad\n", true)
 		if raw, _ := os.ReadFile(file); string(raw) != "original\n" {
 			t.Errorf("file = %q, want the snapshot restored", raw)
 		}
@@ -796,7 +796,7 @@ func TestRollback_UsesGitInARepository(t *testing.T) {
 	if err := os.WriteFile(file, []byte("a bad edit\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	Rollback(file, original, true)
+	Rollback(file, original, "a bad edit\n", true)
 
 	raw, err := os.ReadFile(file)
 	if err != nil {
@@ -811,7 +811,7 @@ func TestRollback_UsesGitInARepository(t *testing.T) {
 	if err := os.WriteFile(untracked, []byte("created by the edit\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	Rollback(untracked, "", false)
+	Rollback(untracked, "", "created by the edit\n", false)
 	if _, err := os.Stat(untracked); err == nil {
 		t.Error("an untracked file the edit created survived the rollback")
 	}
@@ -846,7 +846,7 @@ func TestEdit_MarkerParseFailedOnANewFile(t *testing.T) {
 // into the file, and the next edit would parse against it.
 func TestEdit_TerminatorLeakageIsRefused(t *testing.T) {
 	original := "package main\n"
-	end := markersFor(original).end
+	end := markersFor(original).End
 	repo := editSandbox(t, "line one\n"+end+"\n"+end)
 	file := filepath.Join(repo, "a.go")
 	if err := os.WriteFile(file, []byte(original), 0o644); err != nil {

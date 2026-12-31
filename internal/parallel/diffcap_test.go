@@ -11,7 +11,7 @@ import (
 // Only this edit counts towards the cap, not what changed since an older
 // baseline (#2343).
 func TestEdit_CapIgnoresEarlierEdits(t *testing.T) {
-	repo := editSandbox(t, marked("new 1\nnew 2, edited\nnew 3\nnew 4\nend"))
+	repo := editSandbox(t, marked("new 1\nnew 2\nnew 3\nnew 4\nend\n", "new 1\nnew 2, edited\nnew 3\nnew 4\nend"))
 	writeWorkspaceYAML(t, repo, "")
 	writePolicyYAML(t, 90)
 	file := filepath.Join(repo, "notes.txt")
