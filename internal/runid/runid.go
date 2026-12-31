@@ -20,6 +20,8 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -68,4 +70,11 @@ func resolve(explicit, envKey string) string {
 		return v
 	}
 	return New()
+}
+
+// Valid reports whether id can name a run's files: one plain path component.
+// A run ID from outside (the desktop view, an env var) must not reach a path.
+func Valid(id string) bool {
+	return id != "" && len(id) <= 128 && id[0] != '.' &&
+		!strings.ContainsAny(id, "/\\:\x00") && filepath.IsLocal(id)
 }
