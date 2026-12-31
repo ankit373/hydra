@@ -49,7 +49,7 @@ type openAIChatChunk struct {
 func (e *HTTPExecutor) ExecuteStream(ctx context.Context, req Request, onDelta OnDelta) (*Response, error) {
 	switch req.Head.Provider {
 	case "azure":
-		return e.streamOpenAILike(ctx, req, onDelta, azureStreamTarget)
+		return e.streamOpenAILike(ctx, req, onDelta, azureTarget)
 	case "anthropic":
 		return e.streamAnthropic(ctx, req, onDelta)
 	case "google":
@@ -68,37 +68,26 @@ func (e *HTTPExecutor) ExecuteStream(ctx context.Context, req Request, onDelta O
 		if err != nil {
 			return nil, fmt.Errorf("http exec %s: %w", req.Head.ID, err)
 		}
-		return e.streamOpenAILike(ctx, req, onDelta, func(Request) (string, string, map[string]string, error) {
-			return strings.TrimRight(cfg.BaseURL, "/") + "/v1/chat/completions", cfg.Model, cfg.Headers, nil
-		})
+		return e.streamOpenAILike(ctx, req, onDelta, cfg.target)
 	}
 }
 
-// streamTarget resolves the endpoint, model and headers for one dialect.
-type streamTarget func(req Request) (endpoint, model string, headers map[string]string, err error)
+// openAITarget resolves the endpoint, model and headers for one OpenAI-shaped provider.
+type openAITarget func(req Request) (endpoint, model string, headers map[string]string, err error)
 
-func (e *HTTPExecutor) streamOpenAILike(ctx context.Context, req Request, onDelta OnDelta, target streamTarget) (*Response, error) {
+func (e *HTTPExecutor) streamOpenAILike(ctx context.Context, req Request, onDelta OnDelta, target openAITarget) (*Response, error) {
 	endpoint, model, headers, err := target(req)
 	if err != nil {
 		return nil, err
 	}
 
-	body := openAIChatRequest{
-		Model:    model,
-		Messages: buildMessages(req),
-		Temp:     req.Temperature,
-		Stream:   true,
-		// A streamed request used to carry neither, so a head was asked
-		// its question with the tools removed and could only answer in
-		// prose, which an agent loop reads as the model declining for ever.
-		Tools:      req.Tools,
-		ToolChoice: req.ToolChoice,
-	}
-	body.capOutput(req)
 	raw, err := json.Marshal(struct {
 		openAIChatRequest
 		StreamOptions *streamOptions `json:"stream_options,omitempty"`
-	}{body, &streamOptions{IncludeUsage: true}})
+	}{
+		openAIChatRequest: openAIBody(req, model, true),
+		StreamOptions:     &streamOptions{IncludeUsage: true},
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -276,10 +265,9 @@ func openAIFinishError(reason string, raw json.RawMessage) error {
 	return errors.New(`the server gave finish_reason "error"`)
 }
 
-// azureStreamTarget mirrors executeAzureOpenAI's endpoint construction. Azure
-// puts the deployment in the path and the model nowhere, so the request body
-// carries no model at all.
-func azureStreamTarget(Request) (string, string, map[string]string, error) {
+// azureTarget puts the deployment in the path and the model nowhere, so the
+// request body carries no model at all.
+func azureTarget(Request) (string, string, map[string]string, error) {
 	base := strings.TrimRight(azureEndpoint(), "/")
 	u := fmt.Sprintf("%s/openai/deployments/%s/chat/completions?api-version=%s",
 		base, url.PathEscape(azureDeployment()), url.QueryEscape(azureAPIVersion()))
