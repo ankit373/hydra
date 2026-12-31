@@ -40,14 +40,14 @@ func TestObserved_ALiveHeartbeatIsStillRunning(t *testing.T) {
 	testutil.NewSandbox(t)
 	w := runningWorkflow(t, "live")
 
-	stop, err := heartbeat(w.ID)
+	beat, err := heartbeat(w.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := w.Observed(); got != Running {
 		t.Errorf("Observed() = %q while the heartbeat is being written, want %q", got, Running)
 	}
-	stop()
+	beat.stop()
 	if got := w.Observed(); got != Interrupted {
 		t.Errorf("Observed() = %q after the writer stopped, want %q", got, Interrupted)
 	}
@@ -222,11 +222,11 @@ func TestObservedStep(t *testing.T) {
 func TestHeartbeat_BeatsBeforeAnythingHasBeenSaved(t *testing.T) {
 	testutil.NewSandbox(t)
 
-	stop, err := heartbeat("fresh")
+	beat, err := heartbeat("fresh")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stop()
+	defer beat.stop()
 
 	if !alive("fresh") {
 		t.Error("no heartbeat before the first Save, so a run that has just started reads as interrupted")

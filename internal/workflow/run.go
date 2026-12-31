@@ -67,12 +67,12 @@ func Run(ctx context.Context, w Workflow, r Router, save Saver) (Workflow, error
 	// it a killed run reads as running forever and nothing says it needs
 	// resuming (#898). Claiming it is also what refuses a second runner,
 	// which dispatched every remaining step a second time (#1162).
-	stopBeat, err := heartbeat(w.ID)
+	beat, err := heartbeat(w.ID)
 	if err != nil {
 		return w, fmt.Errorf("%w: %s is being run by another process; continue it once that one stops, or at most %s after its last heartbeat",
 			err, w.ID, beatTimeout)
 	}
-	defer stopBeat()
+	defer beat.stop()
 
 	if len(w.Steps) == 0 {
 		return w, ErrNoSteps
@@ -89,6 +89,15 @@ func Run(ctx context.Context, w Workflow, r Router, save Saver) (Workflow, error
 	}
 	if save == nil {
 		save = Save
+	}
+	// Every step is saved before it runs, so a runner that lost its heartbeat
+	// stops here, and leaves the record to the one that took over (#2479).
+	store := save
+	save = func(w Workflow) error {
+		if err := beat.renew(); err != nil {
+			return err
+		}
+		return store(w)
 	}
 
 	results := make(chan finished)
