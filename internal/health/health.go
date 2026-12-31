@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -47,6 +48,9 @@ const (
 	// where the server tells us when that is, so the wait is its number rather
 	// than ours (#1096).
 	RateLimited
+	// RequestFault is a request the head turned down, such as a prompt over its
+	// context window. It says nothing about the head, so it is never recorded.
+	RequestFault
 )
 
 // statedWait is what an error carrying a server-stated wait looks like.
@@ -137,7 +141,7 @@ func (s *Store) Fail(id, reason string, k Kind, now time.Time) {
 // 429 restates the answer and compounding ours on top is how a head that said
 // two seconds sat out for thirty minutes (#1096).
 func (s *Store) FailFor(id, reason string, k Kind, now time.Time, stated time.Duration) {
-	if s == nil {
+	if s == nil || k == RequestFault {
 		return
 	}
 	s.mu.Lock()
@@ -260,8 +264,18 @@ func Classify(err error) Kind {
 			return Fatal
 		}
 	}
+	var se *executor.StatusError
+	if errors.As(err, &se) && se.RequestRefused() && !slices.ContainsFunc(accountSignals, func(s string) bool {
+		return strings.Contains(msg, s)
+	}) {
+		return RequestFault
+	}
 	return Transient
 }
+
+// accountSignals mark a 400 about the key or the account rather than the request:
+// Google answers a bad key that way, and Anthropic an empty balance.
+var accountSignals = []string{"api key", "api_key", "credit", "billing", "quota"}
 
 // humanizeUntil renders the wait, not the wall-clock time: "retrying in 4m" is
 // actionable where a timestamp needs arithmetic to read.

@@ -41,6 +41,16 @@ func (e *StatusError) RateLimitRetryAfter() (time.Duration, bool) {
 	return e.RetryAfter, true
 }
 
+// RequestRefused reports a status that is about what was sent, not the head:
+// malformed, too large or unprocessable.
+func (e *StatusError) RequestRefused() bool {
+	switch e.Code {
+	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
+		return true
+	}
+	return false
+}
+
 // parseRetryAfter reads the header in both forms RFC 9110 allows, delta
 // seconds and an HTTP date. An unparseable or past value is no value: a
 // negative wait would park a head until a time already gone, which reads as
