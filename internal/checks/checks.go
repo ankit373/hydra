@@ -39,6 +39,12 @@ func AnswerOnly(spec string) bool {
 	return spec == "ground" || strings.HasPrefix(spec, "match:pattern=") || strings.HasPrefix(spec, "sum:")
 }
 
+// ReadsAnswer reports whether spec judges the answer text. A cmd: check with no
+// placeholder judges its directory, so it can also run before there is an answer.
+func ReadsAnswer(spec string) bool {
+	return !strings.HasPrefix(spec, "cmd:") || strings.Contains(spec, "{answer}") || strings.Contains(spec, "{file}")
+}
+
 // ErrCmdOff refuses a cmd: check where the spec came from outside the machine's user.
 var ErrCmdOff = errors.New("cmd: checks run a command and are off here")
 
@@ -82,7 +88,7 @@ func Parse(spec, prompt string, opt Options) (Check, error) {
 			return Check{}, ErrCmdOff
 		}
 		// Without a placeholder the command never sees the answer, which is why --verify is refused.
-		if opt.Dir == "" && !strings.Contains(arg, "{answer}") && !strings.Contains(arg, "{file}") {
+		if opt.Dir == "" && !ReadsAnswer(spec) {
 			return Check{}, errors.New("the command has no {answer} or {file}, so it cannot see the answer")
 		}
 		fields := strings.Fields(arg)
