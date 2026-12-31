@@ -41,6 +41,9 @@ var (
 	// ErrAlreadyRunning refuses a second runner over a live workflow: both
 	// would dispatch every remaining step (#1162).
 	ErrAlreadyRunning = errors.New("workflow is already running")
+	// ErrTakenOver stops a runner that was paused long enough for another
+	// process to resume its workflow (#2479).
+	ErrTakenOver = errors.New("another process took this workflow over while this one was paused")
 )
 
 // Status is where a step or a whole workflow has got to.

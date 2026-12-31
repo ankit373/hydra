@@ -140,7 +140,9 @@ internal/workflow/      ← Multi-step tasks, each step routed on its own. A ste
                           state saved before every step so a killed run resumes, plus a heartbeat file beside
                           the record: a status is only what the last writer knew, so a killed run
                           read as `running` for ever until `Observed()` resolved it against a live
-                          beat (#898). A step can carry `--check` specs and a kind; a failed check
+                          beat (#898). The beat file holds its runner's token, so one that slept through a
+                          takeover stops with `ErrTakenOver` at its next save and touches neither the beat
+                          nor the record (#2479). A step can carry `--check` specs and a kind; a failed check
                           reruns it once through `decide.OnFail`, and a still-failing step stops the
                           run (#1590). `hyctl workflow`.
 internal/serve/         ← OpenAI-compatible endpoint in front of the router, so any tool that
