@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ankit373/hydra/registry"
 )
 
 // The deadline's wiring, deterministically. An end-to-end timeout needs a head
@@ -105,7 +107,7 @@ func TestForFile_ABrokenPolicyIsAnErrorNamingTheLine(t *testing.T) {
 		{"a currency sign, in a rule", "rules:\n  - name: r\n    apply:\n      max_retries: 2\n      max_cost_usd: $0.50\n", "line 5", `max_cost_usd is "$0.50", want a number`},
 		{"no value", "defaults:\n  max_wall_seconds:\n", "line 2", "max_wall_seconds"},
 		{"not a number", "defaults:\n  max_cost_usd: .nan\n", "line 2", "max_cost_usd"},
-		{"from a merge key", "x: &x\n  max_cost_usd: 1$\ndefaults:\n  <<: *x\n", "line 4", "max_cost_usd"},
+		{"from a merge key", "rules:\n  - when: &x\n      max_cost_usd: 1$\ndefaults:\n  <<: *x\n", "line 5", "max_cost_usd"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home, path := writePolicy(t, tc.body)
@@ -119,6 +121,64 @@ func TestForFile_ABrokenPolicyIsAnErrorNamingTheLine(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A misspelled key loaded without a word and set nothing, so a cost limit could
+// be off with the file saying otherwise (#2478).
+func TestForFile_AnUnknownKeyIsAnErrorNamingTheClosest(t *testing.T) {
+	for _, tc := range []struct{ name, body, line, key, closest string }{
+		{"in defaults", "defaults:\n  max_retries: 1\n  max_cost_used: 1\n", "line 3", "max_cost_used", "max_cost_usd"},
+		{"in a rule", "rules:\n  - name: r\n    apply:\n      max_wall_second: 5\n", "line 4", "max_wall_second", "max_wall_seconds"},
+		{"at the top level", "version: \"1.0\"\ndefault:\n  max_cost_usd: 1\n", "line 2", "default", "defaults"},
+		{"in capitals", "Rules: []\n", "line 1", "Rules", "rules"},
+		{"from a merge key", "rules:\n  - when: &x\n      max_cost_used: 1\ndefaults:\n  <<: *x\n", "line 5", "max_cost_used", "max_cost_usd"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home, path := writePolicy(t, tc.body)
+			fp, err := ForFile(home, Spec{})
+			if err == nil {
+				t.Fatalf("no error; the caller would run with max_cost_usd %v", fp.MaxCostUSD)
+			}
+			for _, want := range []string{path, tc.line, fmt.Sprintf("unknown key %q", tc.key), fmt.Sprintf("%q", tc.closest)} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error %q does not say %s", err, want)
+				}
+			}
+		})
+	}
+}
+
+// A `when` key naming no task field makes its rule match nothing (#848), and
+// `hyctl security` names it. It is not a reason to stop.
+func TestForFile_AnUnknownWhenKeyStillLoads(t *testing.T) {
+	home, _ := writePolicy(t, "rules:\n  - name: r\n    when:\n      enum_teir_lte: 3\n    apply:\n      max_retries: 7\n")
+	fp, err := ForFile(home, Spec{EnumTier: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fp.MatchedRules) != 0 {
+		t.Errorf("matched %v, want nothing", fp.MatchedRules)
+	}
+}
+
+// The file as shipped, copied where an operator edits it, has to load and hold
+// no condition that can never match.
+func TestForFile_TheShippedPolicyHasNoUnknownKey(t *testing.T) {
+	raw, err := registry.Read("", "policy.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, _ := writePolicy(t, string(raw))
+	eng, err := LoadFilePolicy(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if eng.RuleCount() == 0 {
+		t.Error("no rules were read, so nothing was checked")
+	}
+	if dead := eng.DeadConditions(); len(dead) > 0 {
+		t.Errorf("conditions that can never match: %v", dead)
 	}
 }
 
