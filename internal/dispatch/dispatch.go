@@ -817,8 +817,8 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 	// when no candidate is left to ask; the hook's owner chooses what to serve.
 	var last *Result
 	var lastReason string
-	// What each head is sent, rebuilt by Retry once per rejected answer.
-	sentPrompt, sentParts := prompt, g.full.parts
+	// What the next head is sent instead, rebuilt by Retry once per rejected answer.
+	var retry *outgoing
 	// escalatedUSD is what the answers passed over cost; a further head is
 	// asked only within what they left of the ceiling.
 	var escalatedUSD float64
@@ -833,6 +833,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 	// Refusals the request itself caused, against heads actually sent, so a
 	// run that sent nothing can say it was the request and not the heads.
 	var tooWarm, overCost, sent int
+fallback:
 	for i, h := range candidates {
 		if ctx.Err() != nil {
 			break
@@ -867,140 +868,6 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 			Detail: fmt.Sprintf("candidate %d of %d", i+1, of),
 			Meta:   attemptMeta(i, of, last, lastReason, Harness(h, opts.Harness)),
 		})
-		// What this head is sent: placeholders when it is remote and redaction is on.
-		out := outgoing{prompt: sentPrompt, parts: sentParts, system: opts.System, msgs: opts.Messages, class: g.full.class}
-		if g.vault != nil && !h.LocalOnly {
-			out = redactOutgoing(out, g.vault, g.rules)
-		}
-		refuse := func(code GateCode, detail string) {
-			lastErr = fmt.Errorf("%s: head %s", detail, h.ID)
-			attempts = append(attempts, Attempt{Head: h.ID, Model: h.Name, Tier: tier, Reason: detail})
-			gates = append(gates, Gate{Head: h.ID, Code: code, Detail: detail})
-			_ = rl.Append(runlog.Event{
-				Kind: runlog.KindError, TaskID: taskID,
-				SpanID: span, ParentSpanID: taskSpan, Level: runlog.LevelError,
-				Head: h.ID, Model: h.Name, Tier: tier,
-				Status: "denied", Detail: detail,
-			})
-		}
-		// A head that cannot carry tool definitions is skipped rather than sent
-		// the request without them: a stripped tool array is an agent loop that
-		// never ends. A backstop: fit drops such a head before ranking.
-		if len(opts.Tools) > 0 && !executor.CanUseTools(h) {
-			refuse(GateTools, "cannot carry tool definitions")
-			continue
-		}
-		// Skipped like the tools case, never sent and failed: the provider would
-		// answer 400, and the breaker would park a healthy head over it.
-		if limit := executor.MaxTemperature(h); opts.Temperature != nil && *opts.Temperature > limit {
-			refuse(GateTemperature, fmt.Sprintf("accepts a temperature of at most %g, not %g", limit, *opts.Temperature))
-			tooWarm++
-			continue
-		}
-		// Worked out before the ledger is asked, so a head that will not be sent the
-		// request has one entry, a denial that says why, and never an allow (#2392).
-		refusal := egressRefusal(out, h, d.cfg.StrictEgress())
-		leaks := refusal != ""
-		estInputTokens := len(out.prompt) / 4
-		estCost := CallCost(d.pricing, h, pricing.Usage{In: estInputTokens, Out: estInputTokens / 2})
-		limit := opts.MaxCostUSD - escalatedUSD
-		if !leaks && opts.MaxCostUSD > 0 && estCost > limit {
-			refusal = fmt.Sprintf("exceeds cost ceiling: estimated $%.4f > limit $%.4f", estCost, limit)
-		}
-		// Proceeds only on an explicit Allow. Testing `== Deny` instead would
-		// let any other verdict through, which stopped being safe the moment
-		// Deny was not the only one that withholds permission, a pending
-		// ledger.Ask would have read as approval (#580).
-		//
-		// Fails closed the same way on error: a policy-check failure (unreadable
-		// policy file, ledger write failure) must deny, not silently let the
-		// candidate through just because the decision couldn't be computed.
-		// CheckAndRecordDispatch's LoadPolicy is itself mtime-cached, so trying
-		// every candidate against the same prompt no longer re-reads and
-		// re-parses the identical policy file from disk once per candidate.
-		decision, refused, lerr := checkLedger(g.agent, g.resource, g.runID, out, h, g.vault, g.namePass, refusal)
-		if refused && leaks {
-			refuse(GateEgress, "egress denied: "+refusal)
-			continue
-		}
-		if refused {
-			// Named only when the caller said where the ceiling came from.
-			// Defaulting to a source would mean printing "--max-cost" at an
-			// edit whose ceiling came out of policy.yaml.
-			where := ""
-			if opts.MaxCostSource != "" {
-				where = " set by " + opts.MaxCostSource
-			}
-			lastErr = fmt.Errorf("estimated cost $%.4f for head %s exceeds limit $%.4f%s",
-				estCost, h.ID, limit, where)
-			_ = rl.Append(runlog.Event{
-				Kind: runlog.KindError, TaskID: taskID,
-				SpanID: span, ParentSpanID: taskSpan, Level: runlog.LevelError,
-				Head: h.ID, Model: h.Name, Tier: tier,
-				Status: "denied", Detail: "exceeds cost ceiling",
-				Meta: map[string]any{"est_cost_usd": estCost, "limit_usd": limit},
-			})
-			reason := fmt.Sprintf("estimated $%.4f exceeds the $%.4f ceiling", estCost, limit)
-			attempts = append(attempts, Attempt{Head: h.ID, Model: h.Name, Tier: tier, Reason: reason})
-			gates = append(gates, Gate{Head: h.ID, Code: GateCostCeiling, Detail: reason})
-			overCost++
-			continue
-		}
-
-		// Approval is per head. An Ask answered for one head must not authorize
-		// a different one, or a resume silently re-routes to a head the human
-		// was never shown.
-		approved := decision == ledger.Allow || (decision == ledger.Ask && opts.AnsweredHead == h.ID)
-		// An escalation already holds a paid answer: it stops here rather than
-		// park that answer, or route around the question to a head that needs none.
-		if lerr == nil && decision == ledger.Ask && !approved && last != nil {
-			refuse(GateLedgerAsk, "needs approval, so the escalation stops here")
-			break
-		}
-		switch {
-		case lerr != nil:
-			// Fails closed: a policy-check failure (unreadable policy file,
-			// ledger write failure) must deny, not let the candidate through
-			// just because the decision could not be computed.
-			refuse(GateLedgerError, "ledger policy check failed: "+lerr.Error())
-			continue
-
-		// An Ask is not a denial, and must not fall through to the next
-		// candidate the way one does. Continuing would skip the head that
-		// needs permission and run a cheaper one instead, routing around the
-		// question rather than asking it.
-		case decision == ledger.Ask && !approved:
-			q := pending.Question{
-				TaskID: taskID, RunID: rl.RunID(),
-				Question: askText(h, opts.Resource, g.full.class),
-				Prompt:   prompt, Head: h.ID, Resource: opts.Resource,
-				Enum: opts.Enum, TierHint: opts.TierHint, System: opts.System,
-				LocalOnly: g.LocalOnly, MaxTokens: opts.MaxTokens, MaxCompletion: opts.MaxCompletion,
-				Domain: opts.Domain, Temperature: opts.Temperature,
-				MaxCostUSD: opts.MaxCostUSD, MaxCostSource: opts.MaxCostSource,
-				NoCache: opts.NoCache, Objective: string(opts.Objective),
-				Redact: g.vault != nil, RedactNames: g.namePass != "",
-			}
-			// A question that cannot be stored has not been asked, so this
-			// fails the dispatch rather than proceeding unapproved.
-			if sErr := pending.Save(q); sErr != nil {
-				return nil, fmt.Errorf("cannot park task %s waiting on an answer: %w", taskID, sErr)
-			}
-			_ = rl.Append(runlog.Event{
-				Kind: runlog.KindQuestionAsked, TaskID: taskID,
-				SpanID: span, ParentSpanID: taskSpan, Level: runlog.LevelWarn,
-				Head: h.ID, Model: h.Name, Tier: tier,
-				Status: "waiting", Detail: q.Question,
-			})
-			return nil, &ParkedError{TaskID: taskID, Head: h.ID, Question: q.Question}
-
-		case !approved:
-			refuse(GateLedgerDeny, "denied by ledger policy")
-			continue
-		}
-		sent++
-		started := time.Now()
-		exec := executor.For(h)
 		emit := func(kind StreamKind, text, reason string) {
 			if opts.OnStream == nil {
 				return
@@ -1010,99 +877,125 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 				Text: text, Reason: reason, SpanID: span,
 			})
 		}
-		// Announced before the executor runs, not after: prefill on a local 7B
-		// took 4.2s in measurement, and that whole wait is before any token
-		// exists for a surface to render.
-		emit(StreamAttemptStarted, "", "")
 		var onDelta executor.OnDelta
 		if opts.OnStream != nil {
 			onDelta = func(d string) { emit(StreamDelta, d, "") }
 		}
-		resp, err := executor.Stream(ctx, exec, executor.Request{
-			Prompt:        out.prompt,
-			Head:          h,
-			MaxTokens:     opts.MaxTokens,
-			MaxCompletion: opts.MaxCompletion,
-			AnswerTokens:  opts.AnswerTokens,
-			Temperature:   opts.Temperature,
-			System:        out.system,
-			Messages:      out.msgs,
-			Tools:         opts.Tools,
-			ToolChoice:    opts.ToolChoice,
-			MaxMemoryMB:   opts.MaxMemoryMB,
-			MaxCPUSeconds: opts.MaxCPUSeconds,
-			PromptCache:   opts.PromptCache,
-		}, onDelta)
-		if err != nil {
-			lastErr = err
-			// Before the chain advances, so a surface can retract this head's
-			// partial output before the next head's tokens interleave with it.
-			emit(StreamAttemptFailed, "", executor.Reason(err))
-			// A request no head can be asked is not this head failing, so the
-			// chain stops here. Advancing it spends on every remaining head to
-			// be told the same thing, and the breaker below would park healthy
-			// heads over the caller's own payload.
-			if errors.Is(err, executor.ErrUnaskable) {
-				_ = rl.Append(runlog.Event{
-					Kind: runlog.KindError, TaskID: taskID,
-					SpanID: span, ParentSpanID: taskSpan, Level: runlog.LevelError,
-					Head: h.ID, Model: h.Name, Tier: tier,
-					Status: "refused", DurationMS: time.Since(started).Milliseconds(),
-					Detail: truncate(err.Error(), 200),
-				})
-				// Every later head would be told the same, so a paid answer stands.
-				if last != nil {
-					break
-				}
-				return nil, err
-			}
-			// The caller went away or ran out of time, which is not this head
-			// failing, and every later head would fail the same way.
-			if ctx.Err() != nil {
-				_ = rl.Append(runlog.Event{
-					Kind: runlog.KindError, TaskID: taskID,
-					SpanID: span, ParentSpanID: taskSpan, Level: runlog.LevelWarn,
-					Head: h.ID, Model: h.Name, Tier: tier,
-					Status: "canceled", DurationMS: time.Since(started).Milliseconds(),
-					Detail: truncate(err.Error(), 200),
-				})
-				break
-			}
-			d.recordFailure(h, err)
-			// A failed candidate is part of the run's shape: it is why the
-			// fallback chain advanced, and nothing else records it.
+		a := g.Attempt(ctx, h, Call{
+			Request: executor.Request{
+				MaxTokens:     opts.MaxTokens,
+				MaxCompletion: opts.MaxCompletion,
+				AnswerTokens:  opts.AnswerTokens,
+				Temperature:   opts.Temperature,
+				Tools:         opts.Tools,
+				ToolChoice:    opts.ToolChoice,
+				MaxMemoryMB:   opts.MaxMemoryMB,
+				MaxCPUSeconds: opts.MaxCPUSeconds,
+				PromptCache:   opts.PromptCache,
+			},
+			retry:      retry,
+			maxCostUSD: opts.MaxCostUSD, spentUSD: escalatedUSD, costSource: opts.MaxCostSource,
+			approvedHead: opts.AnsweredHead,
+			// Announced before the executor runs, not after: prefill on a local 7B
+			// took 4.2s in measurement, and that whole wait is before any token
+			// exists for a surface to render.
+			onStart: func() { emit(StreamAttemptStarted, "", "") },
+			onDelta: onDelta,
+		})
+		// A failed attempt is part of the run's shape: it is why the fallback
+		// chain advanced, and nothing else records it.
+		ended := func(kind runlog.Kind, level runlog.Level, status, detail string, meta map[string]any) {
 			_ = rl.Append(runlog.Event{
-				Kind: runlog.KindError, TaskID: taskID,
-				SpanID: span, ParentSpanID: taskSpan, Level: runlog.LevelError,
+				Kind: kind, TaskID: taskID,
+				SpanID: span, ParentSpanID: taskSpan, Level: level,
 				Head: h.ID, Model: h.Name, Tier: tier,
-				Status: "failed", DurationMS: time.Since(started).Milliseconds(),
-				Detail: truncate(err.Error(), 200),
+				Status: status, DurationMS: a.Took.Milliseconds(), Detail: detail, Meta: meta,
 			})
-			attempts = append(attempts, Attempt{Head: h.ID, Model: h.Name, Tier: tier,
-				Reason: truncate(err.Error(), 200)})
+		}
+		passedOver := func(reason string) {
+			attempts = append(attempts, Attempt{Head: h.ID, Model: h.Name, Tier: tier, Reason: reason})
+		}
+		if a.Err != nil {
+			lastErr = a.Err
+		}
+		if a.Outcome != Withheld {
+			sent++
+			if a.Err != nil {
+				// Before the chain advances, so a surface can retract this head's
+				// partial output before the next head's tokens interleave with it.
+				emit(StreamAttemptFailed, "", executor.Reason(a.Err))
+			}
+		}
+		switch a.Outcome {
+		case Withheld:
+			gate, detail, meta := a.Gate, a.Gate.Detail, map[string]any(nil)
+			switch gate.Code {
+			case GateTemperature:
+				tooWarm++
+			case GateCostCeiling:
+				overCost++
+				detail, meta = "exceeds cost ceiling", map[string]any{"est_cost_usd": a.estUSD, "limit_usd": a.limitUSD}
+			case GateLedgerAsk:
+				// An Ask is not a denial, and must not fall through to the next
+				// candidate the way one does. Continuing would skip the head that
+				// needs permission and run a cheaper one instead, routing around the
+				// question rather than asking it.
+				if last == nil {
+					q := p.question(h)
+					// A question that cannot be stored has not been asked, so this
+					// fails the dispatch rather than proceeding unapproved.
+					if err := pending.Save(q); err != nil {
+						return nil, fmt.Errorf("cannot park task %s waiting on an answer: %w", taskID, err)
+					}
+					ended(runlog.KindQuestionAsked, runlog.LevelWarn, "waiting", q.Question, nil)
+					return nil, &ParkedError{TaskID: taskID, Head: h.ID, Question: q.Question}
+				}
+				// An escalation already holds a paid answer: it stops here rather than
+				// park that answer, or route around the question to a head that needs none.
+				gate.Detail = "needs approval, so the escalation stops here"
+				detail = gate.Detail
+			}
+			passedOver(gate.Detail)
+			gates = append(gates, gate)
+			ended(runlog.KindError, runlog.LevelError, "denied", detail, meta)
+			if gate.Code == GateLedgerAsk {
+				break fallback
+			}
 			continue
+		case Cancelled:
+			// Every later head would fail the same way.
+			ended(runlog.KindError, runlog.LevelWarn, "canceled", truncate(a.Err.Error(), 200), nil)
+			break fallback
+		case RequestRefused:
+			// Every later head would be told the same, and paid to say it, so the
+			// chain stops and an answer already paid for stands.
+			if errors.Is(a.Err, executor.ErrUnaskable) {
+				ended(runlog.KindError, runlog.LevelError, "refused", truncate(a.Err.Error(), 200), nil)
+				if last != nil {
+					break fallback
+				}
+				return nil, a.Err
+			}
+			ended(runlog.KindError, runlog.LevelError, "failed", truncate(a.Err.Error(), 200), nil)
+			passedOver(truncate(a.Err.Error(), 200))
+			continue
+		case ModelFailed:
+			ended(runlog.KindError, runlog.LevelError, "failed", truncate(a.Err.Error(), 200), nil)
+			passedOver(truncate(a.Err.Error(), 200))
+			continue
+		case Complete, CutOff:
+			// Both are served. The cache is what tells them apart, in remember.
 		}
-		d.health.Pass(h.ID)
-		// Restored before anything reads the answer: checks, the cache, the caller.
-		var unrestored []string
-		var miss string
-		if out.redacted {
-			before := g.vault.Restored()
-			unrestored, miss = restoreResponse(resp, g.vault)
-			recordRestored(h, rl.RunID(), g.vault.Restored()-before)
-		}
+		resp, miss := a.Response, a.miss
 		r := &Result{Output: resp.Output, Head: h, Fallbacks: candidates[i+1:], Retries: i, Attempts: attempts, Gates: gates, Response: resp,
 			Domain: p.domain, Scores: p.scores, Objective: opts.Objective, SpanID: span,
 			Harness: Harness(h, opts.Harness), CostUSD: responseCost(d.pricing, h, resp)}
-		if out.redacted {
-			r.Redacted, r.Unrestored, r.RedactionMiss = g.vault.Len(), unrestored, miss
+		if a.redacted {
+			r.Redacted, r.Unrestored, r.RedactionMiss = g.vault.Len(), a.unrestored, miss
 		}
-		r.OutputProvenance = g.rules.ClassifyPart(egress.Part{
-			Content: resp.Output, Source: egress.SourceHead, Origin: h.ID,
-		})
-		recordOutputFinding(r.OutputProvenance, h)
+		r.OutputProvenance = a.provenance
 		recordContextEcho(resp.Output, hiddenContextFor(opts, p.handoff), h)
-		inRef, outRef := d.capturePayloads(out.prompt, opts, resp)
+		inRef, outRef := d.capturePayloads(a.sent, opts, resp)
 		d.captureRecall(span, prompt)
 		logAgentEvents(rl, taskID, span, resp.AgentEvents)
 		_ = rl.Append(runlog.Event{
@@ -1151,10 +1044,12 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 				// The rejected answer came from a head, so it is declared to the
 				// ledger and the egress gate like any other part.
 				if opts.Retry != nil {
-					sentPrompt = opts.Retry(prompt, r, reason)
-					sentParts = append(slices.Clip(g.full.parts), r.OutputProvenance, g.rules.ClassifyPart(egress.Part{
+					text := g.full
+					text.prompt = opts.Retry(prompt, r, reason)
+					text.parts = append(slices.Clip(g.full.parts), r.OutputProvenance, g.rules.ClassifyPart(egress.Part{
 						Content: reason, Source: egress.SourceHead, Origin: h.ID,
 					}))
+					retry = &text
 				}
 				continue
 			}
