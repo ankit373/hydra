@@ -159,7 +159,7 @@ internal/loop/          ← The thin agent loop (#1892): history, tool calls thr
                           `hyctl serve` (`Client`), so it can move to its own repo.
                           `hyctl run --agent` (`cmd/hydra/run_agent.go`) drives it: serve in-process on a loopback port with a
                           fresh token unless `HYDRA_SERVE_URL` is set, one line and one `loop_step` event per step. `--check` takes
-                          the dispatch specs with `checks.Options{Cmd, Dir}`: a cmd: check runs in `--dir`, needs no placeholder,
+                          the dispatch specs with `checks.Options{Cmd, Dir, Offline}`: a cmd: check runs in `--dir`, needs no placeholder,
                           and each verdict is a `check` span in the run; the failure goes back fenced with `util.WrapUntrusted`.
                           A cmd: check with no placeholder runs once before the first step, and a later pass is marked weak if it
                           passed then. `--protect <glob>` (`checks.Protect`) hashes what the check reads; a change ends the run
@@ -167,6 +167,7 @@ internal/loop/          ← The thin agent loop (#1892): history, tool calls thr
 internal/loop/tools/    ← The loop's tools; may import hydra. `run`: a shell command in the task directory, asked of the
                           ledger first (deny or ask refuses with the rule), `sandbox.FilterEnv` + `WithLimits`, a timeout,
                           and `sandbox.Offline` unless `Env.Net` (`--net`); a failed offline command names the flag (#2363).
+                          The loop's cmd: checks follow the same flag through `CommandOracle.Offline` (#2391).
                           `read`: a file through `os.Root`, so nothing outside the directory. Every result keeps its
                           first and last half within `Env.Cap` (8 KB) and says how many bytes were cut.
                           `edit`: old text must match exactly once (else the count), written with `editor.AtomicWrite`,

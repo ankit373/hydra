@@ -284,7 +284,7 @@ func TestRunAgent_SaysWhetherCommandsHaveTheNetwork(t *testing.T) {
 		net         bool
 	}{
 		{"code", networkLine(false, sandbox.NetworkIsolation()), false},
-		{"run", "network: on for commands the model runs (--net)", true},
+		{"run", "network: on for the model's commands and cmd: checks (--net)", true},
 		{"read", "", false},
 	} {
 		answerServe(t, 0, nil)
