@@ -61,7 +61,7 @@ func TestSaveWritesThroughASymlink(t *testing.T) {
 			if !tc.new && !strings.Contains(string(body), "mine = 1") {
 				t.Errorf("an unknown key was lost through the link:\n%s", body)
 			}
-			if left, _ := filepath.Glob(filepath.Join(root, "*", ".config-*")); len(left) > 0 {
+			if left, _ := filepath.Glob(filepath.Join(root, "*", "*.tmp")); len(left) > 0 {
 				t.Errorf("temp files left behind: %v", left)
 			}
 		})

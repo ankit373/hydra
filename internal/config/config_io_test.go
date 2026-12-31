@@ -198,7 +198,7 @@ func TestSave_IsAtomicAndLeavesNoTempFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), ".config-") {
+		if strings.HasSuffix(e.Name(), ".tmp") {
 			t.Errorf("temp file %s survived a successful save", e.Name())
 		}
 	}
@@ -262,7 +262,7 @@ func TestSave_ConcurrentWritesLeaveAValidConfig(t *testing.T) {
 	}
 	var leftovers []string
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), ".config-") {
+		if strings.HasSuffix(e.Name(), ".tmp") {
 			leftovers = append(leftovers, e.Name())
 		}
 	}

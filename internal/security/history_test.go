@@ -99,7 +99,7 @@ func TestRecordScore_FoldsRepeatsAndKeepsEveryChange(t *testing.T) {
 	if want := []int{0, 3, 4, 5, 7}; !slices.Equal(hours, want) {
 		t.Errorf("rows kept at hours %v, want %v", hours, want)
 	}
-	left, err := filepath.Glob(path + ".tmp-*")
+	left, err := filepath.Glob(filepath.Join(filepath.Dir(path), "*.tmp"))
 	if err != nil || len(left) != 0 {
 		t.Errorf("temporary files left: %v, %v", left, err)
 	}

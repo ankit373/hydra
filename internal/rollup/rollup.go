@@ -14,6 +14,7 @@ package rollup
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -25,6 +26,7 @@ import (
 	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/cost"
 	"github.com/ankit373/hydra/internal/sketch"
+	"github.com/ankit373/hydra/internal/store"
 )
 
 // SchemaVersion is stamped on every row so a reader can branch rather than guess.
@@ -190,34 +192,14 @@ func Load(path string) ([]Row, error) {
 // appended because a day's aggregate changes as that day accumulates; a
 // half-written replacement would lose history the raw log may no longer hold.
 func Save(path string, rows []Row) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	w := bufio.NewWriter(f)
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
 	for _, r := range rows {
-		raw, err := json.Marshal(r)
-		if err != nil {
-			f.Close()
-			return err
-		}
-		if _, err := fmt.Fprintln(w, string(raw)); err != nil {
-			f.Close()
+		if err := enc.Encode(r); err != nil {
 			return err
 		}
 	}
-	if err := w.Flush(); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return store.Write(path, b.Bytes())
 }
 
 // Refresh rebuilds rollups from the raw cost log and writes them.

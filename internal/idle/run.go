@@ -21,6 +21,7 @@ import (
 	"github.com/ankit373/hydra/internal/payload"
 	"github.com/ankit373/hydra/internal/provider"
 	"github.com/ankit373/hydra/internal/runlog"
+	"github.com/ankit373/hydra/internal/store"
 )
 
 // Default caps on idle work: one job, and one day's total.
@@ -456,28 +457,12 @@ func (s *Scheduler) addSpent(now time.Time, d time.Duration) {
 	_ = writeJSON(s.spentPath(), spent{now.Format("2006-01-02"), int64(used / time.Second)})
 }
 
-// writeJSON replaces path through a temp file, so a reader never sees half a file.
 func writeJSON(path string, v any) error {
 	raw, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
-	if err != nil {
-		return err
-	}
-	_, werr := tmp.Write(append(raw, '\n'))
-	if cerr := tmp.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr != nil {
-		os.Remove(tmp.Name())
-		return werr
-	}
-	return os.Rename(tmp.Name(), path)
+	return store.Write(path, append(raw, '\n'))
 }
 
 // Summary is one conversation for `hyctl idle status`: its last outcome and
