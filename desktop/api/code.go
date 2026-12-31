@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/ankit373/hydra/internal/runid"
 	"github.com/ankit373/hydra/internal/runlog"
 )
 
@@ -60,11 +61,17 @@ type Span struct {
 	End   int `json:"end"`
 }
 
+// errInvalidRunID refuses a run ID that is not one plain path component.
+var errInvalidRunID = errors.New("invalid run id")
+
 // GetEdits lists the edits a run applied, newest last.
 func (a *API) GetEdits(runID string) ([]Edit, error) {
 	out := []Edit{}
 	if runID == "" {
 		return out, nil
+	}
+	if !runid.Valid(runID) {
+		return out, errInvalidRunID
 	}
 	events, err := runlog.Load(runID)
 	if err != nil {
@@ -86,6 +93,10 @@ func (a *API) GetEdits(runID string) ([]Edit, error) {
 // GetDiff renders one edit as unified hunks.
 func (a *API) GetDiff(runID, ref, file string) (*Diff, error) {
 	d := &Diff{File: file, Lines: []DiffLine{}}
+	if !runid.Valid(runID) {
+		d.Reason = errInvalidRunID.Error()
+		return d, nil
+	}
 	if ref == "" {
 		d.Reason = "no snapshot was stored for this edit"
 		return d, nil
