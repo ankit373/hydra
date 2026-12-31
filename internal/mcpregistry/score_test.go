@@ -12,25 +12,6 @@ import (
 	"time"
 )
 
-func TestLevenshtein(t *testing.T) {
-	tests := []struct {
-		a, b string
-		want int
-	}{
-		{"", "", 0},
-		{"abc", "abc", 0},
-		{"", "abc", 3},
-		{"kitten", "sitting", 3},
-		{"mcp-server-postgres", "mcp-server-postgress", 1},
-		{"chrome-mcp", "chrome-devtools-mcp", 9},
-	}
-	for _, tt := range tests {
-		if got := levenshtein(tt.a, tt.b); got != tt.want {
-			t.Errorf("levenshtein(%q, %q) = %d, want %d", tt.a, tt.b, got, tt.want)
-		}
-	}
-}
-
 func TestTyposquatSignal_FlagsCloseIdentifier(t *testing.T) {
 	target := ServerRecord{Name: "a", Packages: []Package{{Identifier: "mcp-server-postgres"}}}
 	corpus := []ServerRecord{

@@ -13,6 +13,7 @@ import (
 
 	"github.com/ankit373/hydra/internal/build"
 	"github.com/ankit373/hydra/internal/osv"
+	"github.com/ankit373/hydra/internal/util"
 )
 
 // Confidence states how much evidence backs a score. "Insufficient" is a
@@ -264,7 +265,7 @@ func typosquatSignal(srv ServerRecord, corpus []ServerRecord) Signal {
 				if otherPkg.Identifier == "" || otherPkg.Identifier == pkg.Identifier {
 					continue
 				}
-				d := levenshtein(pkg.Identifier, otherPkg.Identifier)
+				d := util.EditDistance(pkg.Identifier, otherPkg.Identifier)
 				if IsNearMiss(pkg.Identifier, d) {
 					return Signal{
 						Name:      "near-duplicate identifier",
@@ -325,7 +326,7 @@ func NearestIdentifier(candidate string, corpus []ServerRecord) (string, int) {
 			if pkg.Identifier == "" {
 				continue
 			}
-			d := levenshtein(candidate, pkg.Identifier)
+			d := util.EditDistance(candidate, pkg.Identifier)
 			if bestDist == -1 || d < bestDist {
 				bestDist = d
 				best = pkg.Identifier
@@ -333,45 +334,6 @@ func NearestIdentifier(candidate string, corpus []ServerRecord) (string, int) {
 		}
 	}
 	return best, bestDist
-}
-
-// levenshtein computes edit distance with O(min(len(a),len(b))) space.
-func levenshtein(a, b string) int {
-	if a == b {
-		return 0
-	}
-	ra, rb := []rune(a), []rune(b)
-	if len(ra) > len(rb) {
-		ra, rb = rb, ra
-	}
-	prev := make([]int, len(ra)+1)
-	for i := range prev {
-		prev[i] = i
-	}
-	curr := make([]int, len(ra)+1)
-	for j := 1; j <= len(rb); j++ {
-		curr[0] = j
-		for i := 1; i <= len(ra); i++ {
-			cost := 1
-			if ra[i-1] == rb[j-1] {
-				cost = 0
-			}
-			curr[i] = min3(curr[i-1]+1, prev[i]+1, prev[i-1]+cost)
-		}
-		prev, curr = curr, prev
-	}
-	return prev[len(ra)]
-}
-
-func min3(a, b, c int) int {
-	m := a
-	if b < m {
-		m = b
-	}
-	if c < m {
-		m = c
-	}
-	return m
 }
 
 // ── Repository Health signals ────────────────────────────────────────────
