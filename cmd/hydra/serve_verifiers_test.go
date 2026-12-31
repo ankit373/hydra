@@ -21,6 +21,7 @@ import (
 	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/decide"
 	"github.com/ankit373/hydra/internal/dispatch"
+	"github.com/ankit373/hydra/internal/evalset"
 	"github.com/ankit373/hydra/internal/executor"
 	"github.com/ankit373/hydra/internal/provider"
 	"github.com/ankit373/hydra/internal/rank"
@@ -468,5 +469,43 @@ func TestServe_QualityNeverEscalatesDownhill(t *testing.T) {
 	r.objective = rank.Quality
 	if ans := chatClass(t, r, "run-quality"); ans.Head != "litellm/second" || f.called("first") != 0 {
 		t.Errorf("served %s and asked first %d times; want second alone", ans.Head, f.called("first"))
+	}
+}
+
+// Each answer the cascade judged is filed in the eval corpus under the served
+// class, failed and passed alike, with its question and its verdicts.
+func TestServe_VerifiedAnswerFilesAnExample(t *testing.T) {
+	_, r := newCascadeFixture(t, map[string]string{"first": "not a label", "second": "Card Arrival"}, true)
+	chatClass(t, r, "run-corpus")
+
+	all, err := evalset.Load(evalset.DefaultPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("filed %d examples, want one per judged answer (2): %+v", len(all), all)
+	}
+	want := map[string]bool{"litellm/first": false, "litellm/second": true}
+	for _, e := range all {
+		if e.Domain != cascadeTestClass || e.Task != "My card has not arrived yet." || e.Source == "" {
+			t.Errorf("example %+v: want the served class, the user turn and the verifier", e)
+		}
+		if passed, ok := want[e.Head]; !ok || e.Passed != passed {
+			t.Errorf("%s filed passed=%v, want %v", e.Head, e.Passed, passed)
+		}
+	}
+}
+
+// An uncalibrated verifier gives no evidence, but its verdict is still filed,
+// or the corpus it would be measured on never fills.
+func TestServe_UncalibratedVerifierStillFiles(t *testing.T) {
+	_, r := newCascadeFixture(t, map[string]string{"first": "not a label", "second": "Card Arrival"}, false)
+	chatClass(t, r, "run-uncal-corpus")
+	all, err := evalset.Load(evalset.DefaultPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 1 || all[0].Head != "litellm/first" || all[0].Passed {
+		t.Errorf("examples %+v, want the first head's failed answer", all)
 	}
 }

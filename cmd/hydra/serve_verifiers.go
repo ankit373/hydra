@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,7 +15,10 @@ import (
 	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/decide"
 	"github.com/ankit373/hydra/internal/dispatch"
+	"github.com/ankit373/hydra/internal/evalset"
+	"github.com/ankit373/hydra/internal/executor"
 	"github.com/ankit373/hydra/internal/oracle"
+	"github.com/ankit373/hydra/internal/rank"
 	"github.com/ankit373/hydra/internal/serve"
 	"github.com/ankit373/hydra/internal/trust"
 )
@@ -75,6 +79,7 @@ func configRelative(path string) string {
 type escalation struct {
 	cascade *decide.Cascade
 	results []*dispatch.Result
+	task    string // the request's last user turn, filed with each judged answer
 }
 
 // escalationFor is set up only for a buffered, tool-free request ordered by an objective
@@ -107,7 +112,7 @@ func (r serveRouter) escalationFor(ev *serve.Evidence, req serve.Request, opts *
 		Verifiers:      verifiers,
 		// A head's score is a prior, often a catalogue guess: only a verdict accepts.
 		NeedsVerdict: true,
-	}}
+	}, task: lastUserTurn(req.Messages)}
 	// An answer escalated past, or served unaccepted, must never be cached.
 	opts.Escalate, opts.NoCache = e.judge, true
 	return e
@@ -120,8 +125,43 @@ func (e *escalation) judge(ctx context.Context, res *dispatch.Result) (bool, str
 		PPass:   float64(res.Scores[res.Head.ID].Effective) / 100,
 		CostUSD: res.CostUSD,
 	})
+	e.file(res, e.cascade.Rulings(len(e.results)-1))
 	// No objective means the quota governor routed this, and under its pressure escalations freeze.
 	return next && res.Objective != "", reason
+}
+
+// file adds one judged answer to the eval corpus under the served class.
+// A cached answer has no head that ran, and no verdict means nothing to keep.
+func (e *escalation) file(res *dispatch.Result, rulings []decide.Ruling) {
+	if res.SpanID == "" || len(rulings) == 0 {
+		return
+	}
+	var sources, failed []string
+	passed := true
+	for _, r := range rulings {
+		sources, passed = append(sources, r.Source), passed && r.Passed
+		if !r.Passed {
+			failed = append(failed, r.Source+": "+r.Detail)
+		}
+	}
+	_, err := addExample(evalset.Example{
+		Task: e.task, Domain: e.cascade.Domain, Source: strings.Join(sources, ","),
+		Head: res.Head.ID, Harness: res.Harness, Tier: rank.UITier(res.Head),
+		Candidate: res.Output, Passed: passed, Detail: strings.Join(failed, "; "),
+	})
+	if err != nil {
+		log.Printf("eval set: %v", err)
+	}
+}
+
+// lastUserTurn is the instruction a served answer replies to.
+func lastUserTurn(msgs []executor.Message) string {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == "user" {
+			return msgs[i].Content
+		}
+	}
+	return ""
 }
 
 // served is the answer the cascade chose, which need not be the last one asked.

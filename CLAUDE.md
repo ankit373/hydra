@@ -174,7 +174,7 @@ internal/loop/tools/    ← The loop's tools; may import hydra. `run`: a shell c
 internal/decide/        ← Routes one decision: the first source answers alone when it clears the
                           target, otherwise the SPRT asks on. Logs a `KindDecision` span per answer.
                           `Cascade` is the chat path's twin: a served class's answer is checked by its
-                          `[[serve.verifiers]]` and a head measured in class to beat it asked, on the same rules.
+                          `[[serve.verifiers]]` and a head measured in class to beat it asked, on the same rules. Every verifier runs on every answer and `Rulings(i)` keeps the verdicts, unmeasured ones included (they add no evidence), so `hyctl serve` files each judged answer to the eval corpus under the class (#1516).
                           `OnFail` is the plain rule for the CLI paths (#1583): a check that ran and failed asks
                           one stronger head, a check that could not run is "not checked" and never escalates.
                           `policy.Escalations` reads its count from `max_retries` / `escalate_on_fail`.
