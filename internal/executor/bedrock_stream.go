@@ -100,6 +100,7 @@ func (e *HTTPExecutor) streamBedrock(ctx context.Context, req Request, onDelta O
 					return fmt.Errorf("decode messageStop: %w", err)
 				}
 				finish = bedrockFinish(ev.StopReason)
+				sink.markDone()
 			case "metadata":
 				var ev struct {
 					Usage bedrockUsage `json:"usage"`

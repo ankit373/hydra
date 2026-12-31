@@ -93,6 +93,7 @@ func (e *HTTPExecutor) streamGemini(ctx context.Context, req Request, onDelta On
 		}
 		if r := chunk.Candidates[0].FinishReason; r != "" {
 			finish = r
+			sink.markDone()
 		}
 		for _, p := range chunk.Candidates[0].Content.Parts {
 			if p.FunctionCall == nil {

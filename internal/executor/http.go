@@ -56,9 +56,25 @@ type openAIChatResponse struct {
 			Content   string     `json:"content"`
 			ToolCalls []ToolCall `json:"tool_calls"`
 		} `json:"message"`
-		FinishReason string `json:"finish_reason"`
+		FinishReason string          `json:"finish_reason"`
+		Error        json.RawMessage `json:"error"`
 	} `json:"choices"`
-	Usage openAIUsage `json:"usage"`
+	Usage openAIUsage     `json:"usage"`
+	Error json.RawMessage `json:"error"`
+}
+
+// failure is why a 200 holds no whole answer, nil when it does.
+func (r openAIChatResponse) failure() error {
+	if err := openAIError(r.Error); err != nil {
+		return err
+	}
+	if len(r.Choices) == 0 {
+		return errors.New("empty response")
+	}
+	if err := openAIFinishError(r.Choices[0].FinishReason, r.Choices[0].Error); err != nil {
+		return fmt.Errorf("%w: %w", ErrIncomplete, err)
+	}
+	return nil
 }
 
 // openAIUsage is the usage block on a buffered reply and a stream's final
@@ -190,8 +206,8 @@ func (e *HTTPExecutor) executeOpenAICompatible(ctx context.Context, req Request,
 	if err := json.NewDecoder(io.LimitReader(resp.Body, int64(util.DefaultMaxBytes)+1)).Decode(&cr); err != nil {
 		return nil, fmt.Errorf("http exec %s: decode: %w", req.Head.ID, err)
 	}
-	if len(cr.Choices) == 0 {
-		return nil, fmt.Errorf("http exec %s: empty response", req.Head.ID)
+	if err := cr.failure(); err != nil {
+		return nil, fmt.Errorf("http exec %s: %w", req.Head.ID, err)
 	}
 
 	answer := httpResponse(req, cr.Choices[0].Message.Content,
@@ -602,8 +618,8 @@ func (e *HTTPExecutor) executeAzureOpenAI(ctx context.Context, req Request) (*Re
 	if err := json.NewDecoder(io.LimitReader(resp.Body, int64(util.DefaultMaxBytes)+1)).Decode(&out); err != nil {
 		return nil, fmt.Errorf("http exec %s: decode: %w", req.Head.ID, err)
 	}
-	if len(out.Choices) == 0 {
-		return nil, fmt.Errorf("http exec %s: empty response", req.Head.ID)
+	if err := out.failure(); err != nil {
+		return nil, fmt.Errorf("http exec %s: %w", req.Head.ID, err)
 	}
 
 	answer := httpResponse(req, out.Choices[0].Message.Content,

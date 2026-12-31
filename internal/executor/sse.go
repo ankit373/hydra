@@ -11,15 +11,16 @@ import (
 )
 
 // sseDone is the sentinel the OpenAI shape sends in place of closing the body.
-// Anthropic and Gemini just end the response, so its absence is not an error.
+// Other dialects say it in an event of their own; see deltaSink.markDone.
 const sseDone = "[DONE]"
 
-// scanSSE calls onData with each `data:` payload of a server-sent-event stream.
+// scanSSE calls onData with each `data:` payload of a server-sent-event stream,
+// and reports whether it ended on the [DONE] sentinel.
 //
 // Shared because the dialects differ in what a payload means, never in how it
 // is framed, and a second copy of this loop is where two of them would start
 // disagreeing about keep-alives or the read cap.
-func scanSSE(r io.Reader, onData func(payload string) error) error {
+func scanSSE(r io.Reader, onData func(payload string) error) (done bool, err error) {
 	sc := bufio.NewScanner(io.LimitReader(r, int64(util.DefaultMaxBytes)+1))
 	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for sc.Scan() {
@@ -36,11 +37,11 @@ func scanSSE(r io.Reader, onData func(payload string) error) error {
 		}
 		payload = strings.TrimSpace(payload)
 		if payload == sseDone {
-			return nil
+			return true, nil
 		}
 		if err := onData(payload); err != nil {
-			return err
+			return false, err
 		}
 	}
-	return sc.Err()
+	return false, sc.Err()
 }
