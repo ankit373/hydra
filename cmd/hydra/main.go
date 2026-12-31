@@ -2017,8 +2017,13 @@ without running it.
 
 It only works where the router had some chance of doing what the candidate
 policy would do. Where it had none the question is not hard but unanswerable,
-and this refuses rather than returning a confident wrong number. Setting
-explore_rate in config.toml above 0 is what creates that overlap.
+and this refuses rather than returning a confident wrong number: when for over
+1% of the rows the router could only do something else, or when the weights do
+not add up to about the number of rows. Setting explore_rate in config.toml
+above 0 is what creates the overlap; --days leaves out the rows from before.
+
+A tier, a model name or "local" can match several heads. The estimate then uses
+each of them equally often, and says so.
 
 The pass rate uses the same weights over the rows whose span has a verdict
 (trace score, oracle verify --span, a review). Rows with no verdict are left
@@ -2052,7 +2057,7 @@ out, not counted as fails, and the rate is refused when too few have one.`,
 			tierSet := ope.TiersIn(tiers)
 			// Only the constraint policy needs the live machine, so a broken
 			// or absent config still evaluates every policy that does not.
-			env := ope.Env{Tiers: tierSet}
+			env := ope.Env{}
 			if d, derr := dispatch.New(cmd.Context()); derr == nil {
 				defer d.Close()
 				env.Chosen = func(domain string) (string, bool) {
@@ -2065,12 +2070,20 @@ out, not counted as fails, and the rate is refused when too few have one.`,
 				return err
 			}
 
+			// A row the policy cannot be asked about is left out of every number
+			// below, so the two averages are over the same dispatches.
+			target, known, matched := ope.Score(policy, decisions)
 			samples := make([]ope.CounterfactualSample, 0, len(rows))
+			scored := make([]cost.Row, 0, len(rows))
 			for i, r := range rows {
+				if !known[i] {
+					continue
+				}
+				scored = append(scored, r)
 				samples = append(samples, ope.CounterfactualSample{
 					Value:      r.EstCostUSD,
 					LoggedProb: r.ActProb,
-					TargetProb: policy.Would(decisions[i]),
+					TargetProb: target[i],
 				})
 			}
 			est, evalErr := ope.Evaluate(samples, ope.Options{Level: level, ClipAt: clipAt})
@@ -2079,7 +2092,7 @@ out, not counted as fails, and the rate is refused when too few have one.`,
 			// row with no verdict is left out, never counted as a fail.
 			passed, verdictErr := evalset.VerdictBySpan(evalset.VerdictsPath())
 			var passSamples []ope.CounterfactualSample
-			for i, r := range rows {
+			for i, r := range scored {
 				if p, ok := passed[r.SpanID]; ok {
 					s := samples[i]
 					s.Value = 0
@@ -2107,7 +2120,7 @@ out, not counted as fails, and the rate is refused when too few have one.`,
 			// The logged policy's own average, for comparison. Self-normalised
 			// over the same rows so the two numbers are computed the same way.
 			var loggedSamples []ope.Sample
-			for _, r := range rows {
+			for _, r := range scored {
 				loggedSamples = append(loggedSamples, ope.Sample{Value: r.EstCostUSD, Prob: r.KeepProb})
 			}
 			logged, _, loggedErr := ope.SelfNormalized(loggedSamples)
@@ -2118,6 +2131,9 @@ out, not counted as fails, and the rate is refused when too few have one.`,
 					"rows":       len(rows),
 					"tiers_seen": ope.SortedTiers(tierSet),
 					"estimate":   est,
+					// How many heads the policy matched, and the rows it cannot be asked about.
+					"heads_matched": matched,
+					"rows_left_out": len(rows) - len(scored),
 				}
 				if evalErr != nil {
 					out["refused"] = evalErr.Error()
@@ -2142,7 +2158,11 @@ out, not counted as fails, and the rate is refused when too few have one.`,
 			fmt.Fprintf(stdout, "  Policy   %s\n", policy.Name())
 			fmt.Fprintf(stdout, "  Log      %d dispatches across tiers %v\n", len(rows), ope.SortedTiers(tierSet))
 			if constrained {
-				fmt.Fprintf(stdout, "  Domain   %d of %d rows record one; the rest cannot be evaluated\n", withDomain, len(rows))
+				fmt.Fprintf(stdout, "  Domain   %d of %d rows record one; %d rows cannot be evaluated and are left out\n",
+					withDomain, len(rows), len(rows)-len(scored))
+			}
+			if matched > 1 {
+				fmt.Fprintf(stdout, "  Heads    %d match this policy; the estimate uses each equally often\n", matched)
 			}
 			if withoutFirst > 0 {
 				fmt.Fprintf(stdout, "  First    %d of %d rows predate first-pick logging; their action may be a fallback\n",
@@ -2157,17 +2177,17 @@ out, not counted as fails, and the rate is refused when too few have one.`,
 				// The two refusals have different remedies, and telling someone
 				// with a pre-propensity log to set explore_rate would send them
 				// after a setting that cannot fix rows already written.
-				if errors.Is(evalErr, ope.ErrNoPropensity) {
-					fmt.Fprintf(stdout, "  %s\n", dimStyle.Render(
-						"These dispatches were logged before Hydra recorded routing propensity. "+
-							"Rows written from now on carry it; nothing recovers it for old ones."))
-				} else if constrained && withDomain == 0 {
+				if constrained && withDomain == 0 {
 					// A third remedy, and the one that applies to every log
 					// written before the domain was recorded. Sending someone
 					// after explore_rate here would not help at all.
 					fmt.Fprintf(stdout, "  %s\n", dimStyle.Render(
 						"None of these rows records the domain the router ranked on, so what this policy "+
 							"would have chosen for them is unknown. Rows written from now on carry it."))
+				} else if errors.Is(evalErr, ope.ErrNoPropensity) {
+					fmt.Fprintf(stdout, "  %s\n", dimStyle.Render(
+						"These dispatches were logged before Hydra recorded routing propensity. "+
+							"Rows written from now on carry it; nothing recovers it for old ones."))
 				} else {
 					fmt.Fprintf(stdout, "  %s\n", dimStyle.Render(
 						"The router is argmax by default, so heads it did not pick have probability 0 "+
@@ -2191,8 +2211,8 @@ out, not counted as fails, and the rate is refused when too few have one.`,
 				len(passSamples), len(rows))))
 			fmt.Fprintln(stdout)
 			fmt.Fprintf(stdout, "  %s\n", dimStyle.Render(fmt.Sprintf(
-				"%d of %d rows support this policy · effective sample size %.1f · %d weights clipped",
-				est.Supporting, est.N, est.ESS, est.Clipped)))
+				"%d of %d rows support this policy · effective sample size %.1f · average weight %.2f · %d weights clipped",
+				est.Supporting, est.N, est.ESS, est.MeanWeight, est.Clipped)))
 			fmt.Fprintf(stdout, "  %s\n", dimStyle.Render(est.Method))
 			if est.Skipped > 0 {
 				fmt.Fprintf(stdout, "  %s\n", dimStyle.Render(fmt.Sprintf(
@@ -2201,10 +2221,10 @@ out, not counted as fails, and the rate is refused when too few have one.`,
 			return nil
 		},
 	}
-	evaluate.Flags().StringVar(&policySpec, "policy", "cheaper",
+	evaluate.Flags().StringVar(&policySpec, "policy", "",
 		"policy to evaluate: "+strings.Join(ope.PolicyNames(), ", "))
 	evaluate.Flags().Float64Var(&level, "confidence", ope.DefaultLevel, "confidence level for the interval")
-	evaluate.Flags().Float64Var(&clipAt, "clip", ope.DefaultClip, "cap importance weights here (negative = no clipping)")
+	evaluate.Flags().Float64Var(&clipAt, "clip", 0, "cap importance weights here, a narrower interval for a biased estimate (0 = no cap)")
 	evaluate.Flags().IntVar(&days, "days", 0, "only dispatches from the last N days (0 = all)")
 	evaluate.Flags().BoolVar(&jsonOut, "json", false, "machine-readable output")
 

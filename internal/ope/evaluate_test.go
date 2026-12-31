@@ -127,21 +127,21 @@ func TestEvaluate_RefusesWhenWeightConcentratesOnTooFewRows(t *testing.T) {
 	}
 }
 
-// Fifteen evenly weighted rows clear the ESS floor, so a row floor is the only
-// thing that refuses a pass rate drawn from them.
+// Twenty rows with ten even weights clear the ESS floor, so a row floor is the
+// only thing that refuses a pass rate drawn from them.
 func TestEvaluate_RefusesBelowMinRows(t *testing.T) {
 	var samples []CounterfactualSample
-	for i := 0; i < 15; i++ {
-		samples = append(samples, CounterfactualSample{Value: float64(i % 2), LoggedProb: 0.5, TargetProb: 1})
+	for i := 0; i < 20; i++ {
+		samples = append(samples, CounterfactualSample{Value: boolVal(i < 10), LoggedProb: 0.5, TargetProb: float64(i % 2)})
 	}
 	if _, err := Evaluate(samples, Options{}); err != nil {
-		t.Fatalf("without a floor the ESS check alone should pass 15 even rows: %v", err)
+		t.Fatalf("without a floor the ESS check alone should pass 20 rows: %v", err)
 	}
 	est, err := Evaluate(samples, Options{MinRows: 30})
 	if !errors.Is(err, ErrInsufficientSupport) {
 		t.Fatalf("error = %v, want ErrInsufficientSupport", err)
 	}
-	if !contains(err.Error(), "15") || !contains(err.Error(), "30") {
+	if !contains(err.Error(), "20") || !contains(err.Error(), "30") {
 		t.Errorf("the refusal does not name both counts: %v", err)
 	}
 	if est.Mean != 0 {
@@ -221,14 +221,11 @@ func TestEvaluate_FirstPickRecoversValueUnderTaskDependentFallback(t *testing.T)
 	if est.Lo > truth || est.Hi < truth {
 		t.Errorf("on the first pick: interval [%.4f, %.4f] excludes the true %.4f", est.Lo, est.Hi, truth)
 	}
-	// The contrast: asking about the answering head drops every long task.
+	// The contrast: asking about the answering head drops every long task, so half
+	// the weight is missing.
 	biased, err := Evaluate(onAnswering, Options{Seed: 5})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if biased.Lo <= truth && biased.Hi >= truth {
-		t.Errorf("on the answering head: interval [%.4f, %.4f] still covers %.4f, so this test cannot fail",
-			biased.Lo, biased.Hi, truth)
+	if !errors.Is(err, ErrInsufficientSupport) || biased.MeanWeight > 0.6 {
+		t.Errorf("on the answering head: mean weight %.2f, error %v, want about 0.5 and a refusal", biased.MeanWeight, err)
 	}
 }
 
@@ -253,14 +250,14 @@ func TestEffectiveSampleSize(t *testing.T) {
 // why Method names it.
 func TestEvaluate_ClipsWeightsAndSaysSo(t *testing.T) {
 	var samples []CounterfactualSample
-	for i := 0; i < 300; i++ {
-		samples = append(samples, CounterfactualSample{Value: 1, LoggedProb: 0.5, TargetProb: 1})
+	for i := 0; i < 600; i++ {
+		samples = append(samples, CounterfactualSample{Value: 1, LoggedProb: 0.5, TargetProb: float64(i % 2)})
 	}
 	// One action the router almost never took, which the evaluated policy would
-	// always take. Its weight is 10,000x every other row's.
-	samples = append(samples, CounterfactualSample{Value: 100, LoggedProb: 0.0001, TargetProb: 1})
+	// always take. Its weight is 250x every other row's.
+	samples = append(samples, CounterfactualSample{Value: 100, LoggedProb: 0.002, TargetProb: 1})
 
-	clipped, err := Evaluate(samples, Options{Seed: 4})
+	clipped, err := Evaluate(samples, Options{Seed: 4, ClipAt: 20})
 	if err != nil {
 		t.Fatalf("the clipped estimate was refused: %v", err)
 	}
@@ -271,17 +268,17 @@ func TestEvaluate_ClipsWeightsAndSaysSo(t *testing.T) {
 		t.Errorf("Method %q does not say weights were clipped", clipped.Method)
 	}
 
-	// Unclipped, that one row is the entire estimate: ESS collapses to ~1 and
+	// Unclipped, that one row is the entire estimate: ESS collapses to ~5 and
 	// the answer is refused. That refusal is the estimator working, clipping
 	// is what turns 301 rows into an answerable question.
-	_, err = Evaluate(samples, Options{Seed: 4, ClipAt: -1})
+	_, err = Evaluate(samples, Options{Seed: 4})
 	if !errors.Is(err, ErrInsufficientSupport) {
 		t.Errorf("unclipped error = %v, want ErrInsufficientSupport from the collapsed ESS", err)
 	}
 
 	// Forced through anyway, the outlier drags the mean far above the 1.0 that
 	// 300 of the 301 rows observed, the bias clipping trades variance for.
-	forced, err := Evaluate(samples, Options{Seed: 4, ClipAt: -1, MinESS: 1})
+	forced, err := Evaluate(samples, Options{Seed: 4, MinESS: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,8 +305,8 @@ func TestEvaluate_SkipsUnusableRows(t *testing.T) {
 		{Value: 1, LoggedProb: 0.5, TargetProb: 2}, // target out of range
 		{Value: 1, LoggedProb: 0.5, TargetProb: math.NaN()},
 	}
-	for i := 0; i < 60; i++ {
-		samples = append(samples, good)
+	for i := 0; i < 30; i++ {
+		samples = append(samples, good, CounterfactualSample{Value: 1, LoggedProb: 0.5, TargetProb: 0})
 	}
 	est, err := Evaluate(samples, Options{Seed: 5})
 	if err != nil {
@@ -329,9 +326,7 @@ func TestEvaluate_IsDeterministicForAGivenSeed(t *testing.T) {
 	var samples []CounterfactualSample
 	rng := rand.New(rand.NewPCG(9, 9))
 	for i := 0; i < 400; i++ {
-		samples = append(samples, CounterfactualSample{
-			Value: rng.Float64(), LoggedProb: 0.3 + rng.Float64()*0.5, TargetProb: 1,
-		})
+		samples = append(samples, draw(rng, 0.3+rng.Float64()*0.5, rng.Float64()))
 	}
 	a, err := Evaluate(samples, Options{Seed: 42})
 	if err != nil {
@@ -351,9 +346,7 @@ func TestEvaluate_IntervalWidensWithConfidence(t *testing.T) {
 	var samples []CounterfactualSample
 	rng := rand.New(rand.NewPCG(13, 17))
 	for i := 0; i < 800; i++ {
-		samples = append(samples, CounterfactualSample{
-			Value: boolVal(rng.Float64() < 0.6), LoggedProb: 0.5, TargetProb: 1,
-		})
+		samples = append(samples, draw(rng, 0.5, boolVal(rng.Float64() < 0.6)))
 	}
 	narrow, err := Evaluate(samples, Options{Level: 0.80, Seed: 6})
 	if err != nil {
@@ -378,9 +371,7 @@ func TestEvaluate_StaysWithinTheObservedRange(t *testing.T) {
 	for i := 0; i < 1000; i++ {
 		v := 5 + rng.Float64()*10
 		lo, hi = math.Min(lo, v), math.Max(hi, v)
-		samples = append(samples, CounterfactualSample{
-			Value: v, LoggedProb: 0.05 + rng.Float64()*0.9, TargetProb: 1,
-		})
+		samples = append(samples, draw(rng, 0.05+rng.Float64()*0.9, v))
 	}
 	est, err := Evaluate(samples, Options{Seed: 8})
 	if err != nil {
@@ -434,6 +425,14 @@ func Evaluate2Err(t *testing.T, samples []CounterfactualSample) error {
 		t.Fatal("Evaluate returned no error where one was expected")
 	}
 	return err
+}
+
+// draw logs one request: the router takes the evaluated policy's pick with chance p.
+func draw(rng *rand.Rand, p, value float64) CounterfactualSample {
+	if rng.Float64() < p {
+		return CounterfactualSample{Value: value, LoggedProb: p, TargetProb: 1}
+	}
+	return CounterfactualSample{Value: value, LoggedProb: 1 - p, TargetProb: 0}
 }
 
 func boolVal(b bool) float64 {
