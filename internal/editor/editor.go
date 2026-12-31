@@ -336,7 +336,11 @@ func (e *editRun) apply(ctx context.Context, r *dispatch.Result) (*Result, strin
 	if err := CheckUnchanged(req.File, e.origContent, e.origExisted); err != nil {
 		return fail(err.Error(), nil), "", nil
 	}
-	if err := AtomicWrite(req.File, newContent+"\n"); err != nil {
+	written, err := KeepEndings(e.origContent, newContent)
+	if err != nil {
+		return fail(err.Error(), nil), "", nil
+	}
+	if err := AtomicWrite(req.File, written); err != nil {
 		return fail("write_failed: "+err.Error(), nil), "", nil
 	}
 
@@ -375,7 +379,7 @@ func (e *editRun) apply(ctx context.Context, r *dispatch.Result) (*Result, strin
 
 	// ── Diff-size cap ─────────────────────────────────────────────────────────
 	// Before the run log, so a rolled-back edit is never recorded as an applied one.
-	added, removed, why := DiffStats(e.fp, e.origContent, newContent+"\n", e.origExisted)
+	added, removed, why := DiffStats(e.fp, e.origContent, written, e.origExisted)
 	if why != "" {
 		return rolledBack(why, validatorPassed), "", nil
 	}
@@ -383,7 +387,7 @@ func (e *editRun) apply(ctx context.Context, r *dispatch.Result) (*Result, strin
 	// ── Run log ───────────────────────────────────────────────────────────────
 	// Emitted here, after validation, so a rolled-back edit is never recorded as
 	// an applied change, the rollback path returns above without reaching this.
-	logEdit(req, e.origContent, newContent+"\n", added, removed)
+	logEdit(req, e.origContent, written, added, removed)
 
 	// ── Handoff ───────────────────────────────────────────────────────────
 	_ = writeLastEdit(req.File, req.Enum, e.wsName, r.Head.ID, added, removed)
@@ -675,6 +679,49 @@ func CheckUnchanged(path, content string, existed bool) error {
 			"so the edit was not written. Run it again on the new content")
 	}
 	return nil
+}
+
+// KeepEndings is the text to write for answer: before's line endings and its last
+// newline, or LF and a last newline for a new file. In a file that mixes endings a
+// kept line keeps its own, and a new one takes the ending of the line above it.
+func KeepEndings(before, answer string) (string, error) {
+	lines := strings.Split(strings.ReplaceAll(answer, "\r\n", "\n"), "\n")
+	crlf := strings.Count(before, "\r\n")
+	eol, mixed := "\n", crlf > 0 && crlf < strings.Count(before, "\n")
+	if crlf > 0 {
+		eol = "\r\n"
+	}
+
+	var was []string // before's lines, each with its ending
+	var from []int
+	if mixed {
+		was = strings.SplitAfter(before, "\n")
+		eol = ending(was[0])
+		var ok bool
+		if from, ok = diff.Origins([]byte(before), []byte(strings.Join(lines, "\n")+"\n")); !ok {
+			return "", errors.New("mixed_line_endings: the file uses both CRLF and LF, and the edit changes too much " +
+				"to tell which lines were kept. Give the file one line ending and run the edit again")
+		}
+	}
+	var b strings.Builder
+	for i, l := range lines {
+		if mixed && from[i] >= 0 && strings.HasSuffix(was[from[i]], "\n") {
+			eol = ending(was[from[i]])
+		}
+		b.WriteString(l)
+		if i < len(lines)-1 || before == "" || strings.HasSuffix(before, "\n") {
+			b.WriteString(eol)
+		}
+	}
+	return b.String(), nil
+}
+
+// ending is the line ending of a line that has one.
+func ending(line string) string {
+	if strings.HasSuffix(line, "\r\n") {
+		return "\r\n"
+	}
+	return "\n"
 }
 
 // BackupPath is where a non-git edit keeps the file's first-edit baseline.

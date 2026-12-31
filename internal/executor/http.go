@@ -383,9 +383,9 @@ func anthropicBody(req Request, model string, stream bool) (map[string]interface
 	return body, nil
 }
 
-// anthropicHintCap is the lowest output limit of any Claude model still served:
-// 32K on Opus 4.1 and 4, which remain on Bedrock and Google Cloud.
-// https://platform.claude.com/docs/en/about-claude/models/overview (2026-12-30)
+// anthropicHintCap is an output limit every Claude model still served accepts. Anthropic's
+// own API starts at 64K; Opus 4.1, retired there but still on Bedrock and Google Cloud,
+// takes 32K and can sit behind ANTHROPIC_BASE_URL. (Model overview, 2026-12-31.)
 const anthropicHintCap = 32_000
 
 func setAnthropicHeaders(r *http.Request) {

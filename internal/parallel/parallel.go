@@ -421,11 +421,15 @@ func (e *editTask) apply(ctx context.Context, r *dispatch.Result) (res EditResul
 	if err := editor.CheckUnchanged(file, origContent, origExisted); err != nil {
 		return early(err.Error()), "", false
 	}
-	if err := editor.AtomicWrite(file, newContent+"\n"); err != nil {
+	written, err := editor.KeepEndings(origContent, newContent)
+	if err != nil {
+		return early(err.Error()), "", false
+	}
+	if err := editor.AtomicWrite(file, written); err != nil {
 		return early("write_failed: " + err.Error()), "", false
 	}
 
-	added, removed, why := editor.DiffStats(e.fp, origContent, newContent+"\n", origExisted)
+	added, removed, why := editor.DiffStats(e.fp, origContent, written, origExisted)
 	if why != "" {
 		return rolledBack(why, nil), "", false
 	}
@@ -480,7 +484,7 @@ func (e *editTask) apply(ctx context.Context, r *dispatch.Result) (res EditResul
 	// Same KindEdit shape hyctl edit produces (internal/editor/runlog.go), via
 	// the shared runlog.LogEdit, a parallel batch was writing files with no
 	// trace in the run log at all (#531).
-	runlog.LogEdit(e.runID, e.taskID, file, []byte(origContent), []byte(newContent+"\n"), added, removed)
+	runlog.LogEdit(e.runID, e.taskID, file, []byte(origContent), []byte(written), added, removed)
 	return EditResult{
 		Label: task.Label, Enum: task.Enum, Mode: "edit",
 		Status: "ok", File: file, Workspace: e.wsName, GitRoot: gitRoot,
