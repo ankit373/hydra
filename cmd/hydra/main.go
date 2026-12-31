@@ -2109,7 +2109,7 @@ out, not counted as fails, and the rate is refused when too few have one.`,
 				passErr = fmt.Errorf("verdict log: %w", verdictErr)
 			} else if len(passSamples) > 0 {
 				passEst, passErr = ope.Evaluate(passSamples,
-					ope.Options{Level: level, ClipAt: clipAt, MinRows: passRateMinRows})
+					ope.Options{Level: level, ClipAt: clipAt, MinRows: passRateMinRows, PassRate: true})
 			}
 
 			// The constraint policy reads a field older rows do not carry.
@@ -2215,6 +2215,9 @@ out, not counted as fails, and the rate is refused when too few have one.`,
 				"%d of %d rows support this policy · effective sample size %.1f · average weight %.2f · %d weights clipped",
 				est.Supporting, est.N, est.ESS, est.MeanWeight, est.Clipped)))
 			fmt.Fprintf(stdout, "  %s\n", dimStyle.Render(est.Method))
+			if passErr == nil {
+				fmt.Fprintf(stdout, "  %s\n", dimStyle.Render("pass rate: "+passEst.Method))
+			}
 			if est.Skipped > 0 {
 				fmt.Fprintf(stdout, "  %s\n", dimStyle.Render(fmt.Sprintf(
 					"%d rows skipped for an unusable propensity", est.Skipped)))

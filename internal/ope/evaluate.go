@@ -72,6 +72,7 @@ type Options struct {
 	MinRows   int     // refuse below this many usable rows; 0 means no floor
 	Bootstrap int     // resamples; 0 means DefaultBootstrap
 	Seed      uint64  // fixed so the same log gives the same interval twice
+	PassRate  bool    // values are 1 or 0, so the interval is Wilson's, not the bootstrap's
 }
 
 // Estimate is an off-policy estimate with the diagnostics needed to decide
@@ -107,10 +108,11 @@ type Estimate struct {
 // Evaluate estimates the mean outcome under the evaluated policy.
 //
 // Self-normalised inverse propensity scoring with a percentile bootstrap
-// interval. Self-normalised because plain Horvitz-Thompson can leave the range
-// of the observed values entirely when weights are large; percentile bootstrap
-// because the weighted mean's sampling distribution is skewed enough that a
-// symmetric normal interval understates the upper tail.
+// interval, or Wilson's for a pass rate. Self-normalised because plain
+// Horvitz-Thompson can leave the range of the observed values entirely when
+// weights are large; percentile bootstrap because the weighted mean's sampling
+// distribution is skewed enough that a symmetric normal interval understates the
+// upper tail.
 func Evaluate(samples []CounterfactualSample, opts Options) (Estimate, error) {
 	level := opts.Level
 	if level <= 0 || level >= 1 {
@@ -193,10 +195,16 @@ func Evaluate(samples []CounterfactualSample, opts Options) (Estimate, error) {
 	if est.Mean, err = stats.WeightedMeanAll(values, weights); err != nil {
 		return est, err
 	}
-	if est.Lo, est.Hi, err = bootstrapInterval(values, weights, level, resamples, opts.Seed); err != nil {
+	if opts.PassRate {
+		est.Method = "self-normalized IPS, Wilson interval on the effective sample size"
+		est.Lo, est.Hi, err = passRateInterval(values, weights, est.Mean, est.ESS, level)
+	} else {
+		est.Method = "self-normalized IPS, percentile bootstrap"
+		est.Lo, est.Hi, err = bootstrapInterval(values, weights, level, resamples, opts.Seed)
+	}
+	if err != nil {
 		return est, err
 	}
-	est.Method = "self-normalized IPS, percentile bootstrap"
 	if math.IsInf(clip, 1) {
 		est.Method += ", weights unclipped"
 	} else {
@@ -234,6 +242,22 @@ func effectiveSampleSize(weights []float64) float64 {
 		return 0
 	}
 	return sum * sum / sumSq
+}
+
+// passRateInterval is Wilson's interval at the smaller of two effective sizes. Kish's
+// is too large when the heavy rows are also the uncertain ones; the size the weighted
+// residuals imply is infinite when every answer passed, where the bootstrap has no width.
+func passRateInterval(values, weights []float64, rate, ess, level float64) (lo, hi float64, err error) {
+	var sum, resid float64
+	for i, w := range weights {
+		sum += w
+		r := w * (values[i] - rate)
+		resid += r * r
+	}
+	if resid > 0 {
+		ess = math.Min(ess, rate*(1-rate)*sum*sum/resid)
+	}
+	return stats.WilsonMean(rate, ess, math.Sqrt2*math.Erfinv(level))
 }
 
 // bootstrapInterval resamples rows with replacement and returns the percentile
