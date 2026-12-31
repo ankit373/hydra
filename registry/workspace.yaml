@@ -14,6 +14,7 @@
 #   root         , absolute path the workspace covers
 #   allowed_globs, paths inside root that may be edited (relative to root)
 #   denied_globs , paths inside root that must NEVER be edited (wins over allowed)
+#                  Case is ignored where the file system ignores it (.ENV is .env on most Macs).
 #   git          , auto | true | false
 #                   auto: internal/workspace walks up from target file to find .git
 #                   true: workspace root itself is a git repo
@@ -21,7 +22,7 @@
 #
 # Default workspace is selected by:
 #   1. HYDRA_WORKSPACE env var
-#   2. The first workspace whose root contains the target file
+#   2. The innermost workspace whose root contains the target file
 #   3. Reject if no match
 # ─────────────────────────────────────────────────────────────────────────────
 
