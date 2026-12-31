@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/ankit373/hydra/internal/dispatch"
 	"github.com/ankit373/hydra/internal/executor"
 )
 
@@ -89,14 +90,13 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// executeWithRetry runs one head, asking again up to retries times while it
+// askWithRetry runs one head, asking again up to retries times while it
 // fails transiently. Every wait shares ctx, so the per-head deadline bounds
 // the whole sequence. A cut-short wait keeps the last failure alongside the
 // context error.
-func executeWithRetry(ctx context.Context, exec executor.Executor, req executor.Request,
-	retries int, a *Attempt) (*executor.Response, error) {
+func askWithRetry(ctx context.Context, ask dispatch.Ask, retries int, a *Attempt) (*executor.Response, error) {
 	for n := 0; ; n++ {
-		resp, err := exec.Execute(ctx, req)
+		resp, err := ask(ctx)
 		if err == nil || n >= retries || !retryable(err) {
 			return resp, err
 		}

@@ -4,9 +4,11 @@ package swarm
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
+	"github.com/ankit373/hydra/internal/dispatch"
 	"github.com/ankit373/hydra/internal/executor"
 	"github.com/ankit373/hydra/internal/provider"
 )
@@ -53,38 +55,36 @@ func executeHead(ctx context.Context, h provider.Head, opts Options, pr PricingR
 		StartedAt: time.Now(),
 	}
 
-	// Cleared per head by the gates a plain dispatch runs. An error is a refusal,
-	// so a check that could not be made holds the prompt back.
-	sent, err := opts.guard.Clear(h)
-	if err != nil {
-		a.FinishedAt = time.Now()
-		a.Duration = a.FinishedAt.Sub(a.StartedAt)
-		a.Status, a.Err = StatusFailed, err
-		return a
-	}
-
-	execCtx, cancel := context.WithTimeout(ctx, effectiveTimeout(opts))
-	defer cancel()
-
-	resp, err := executeWithRetry(execCtx, executorFor(h), executor.Request{
-		Prompt:      sent.Prompt,
-		Head:        h,
-		MaxTokens:   opts.MaxTokens,
-		System:      sent.System,
-		PromptCache: opts.PromptCache,
-	}, opts.Retries, &a)
-
+	// The attempt a plain dispatch makes, gates included. The deadline and the
+	// retries are the only parts of the call that belong to a fan-out.
+	got := opts.guard.Attempt(ctx, h, dispatch.Call{
+		Request:  executor.Request{MaxTokens: opts.MaxTokens, PromptCache: opts.PromptCache},
+		Executor: executorFor(h),
+		Around: func(ctx context.Context, ask dispatch.Ask) (*executor.Response, error) {
+			ctx, cancel := context.WithTimeout(ctx, effectiveTimeout(opts))
+			defer cancel()
+			return askWithRetry(ctx, ask, opts.Retries, &a)
+		},
+	})
 	a.FinishedAt = time.Now()
 	a.Duration = a.FinishedAt.Sub(a.StartedAt)
 
-	if err != nil {
-		opts.guard.Failed(ctx, h, err)
-		a.Status = classifyError(err)
-		a.Err = err
+	switch got.Outcome {
+	case dispatch.Withheld:
+		a.Status, a.Err = StatusFailed, got.Err
+		if got.Gate.Code == dispatch.GateLedgerAsk {
+			// Not a denial: nobody can be asked while several heads run at once.
+			a.Err = fmt.Errorf("%s, so skipped in fan-out: head %s", got.Gate.Detail, h.ID)
+		}
 		return a
+	case dispatch.Cancelled, dispatch.RequestRefused, dispatch.ModelFailed:
+		a.Status, a.Err = classifyError(got.Err), got.Err
+		return a
+	case dispatch.Complete, dispatch.CutOff:
+		// Both are answers; a.Truncated tells them apart.
 	}
 
-	opts.guard.Answered(h, sent, resp)
+	resp := got.Response
 	a.Status = StatusOK
 	a.Output = resp.Output
 	a.InputTokens = resp.InputTokens
