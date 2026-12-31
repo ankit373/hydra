@@ -1503,3 +1503,21 @@ func TestBeginTask_AskWithFileHintsAuto(t *testing.T) {
 		t.Errorf("hint shown outside Ask:\n%s", got)
 	}
 }
+
+func TestCkRealDispatchStage_ABrokenPolicyStopsIt(t *testing.T) {
+	testutil.NewSandbox(t)
+	if err := config.Save(&config.Config{}); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(os.Getenv("HYDRA_HOME"), "registry")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "policy.yaml"), []byte("defaults:\n  max_cost_usd: 0,5\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tk := &ckTask{runID: "r", taskID: "t"}
+	if _, err := ckRealDispatchStage(context.Background(), tk, "p", "8", 0, nil); err == nil || !strings.Contains(err.Error(), "max_cost_usd") {
+		t.Errorf("err = %v, want one naming the setting", err)
+	}
+}

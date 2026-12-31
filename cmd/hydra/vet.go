@@ -85,6 +85,10 @@ func (r vetRouter) barFor(domain, file string) vet.Bar {
 // budget or the head list runs out.
 func (r vetRouter) reviewEnsemble(ctx context.Context, prompt, domain, file string) (vet.Answer, error) {
 	bar := r.barFor(domain, file)
+	fp, err := policy.ForPrompt(config.ScriptHome(), prompt)
+	if err != nil {
+		return vet.Answer{}, err
+	}
 	res, err := r.sw.RunSPRT(ctx, prompt, swarm.Options{
 		Mode:          swarm.ModeBest,
 		TierHint:      r.tier,
@@ -94,7 +98,7 @@ func (r vetRouter) reviewEnsemble(ctx context.Context, prompt, domain, file stri
 		Confidence:    bar.Target,
 		Domain:        domain,
 		Resource:      file,
-		PromptCache:   policy.ForPrompt(config.ScriptHome(), prompt).PromptCache,
+		PromptCache:   fp.PromptCache,
 	})
 	if err != nil {
 		// An uncalibrated domain refuses identically for every file in that
@@ -156,6 +160,10 @@ func (r vetRouter) Review(ctx context.Context, prompt, domain, resource string) 
 	if r.sw != nil {
 		return r.reviewEnsemble(ctx, prompt, domain, resource)
 	}
+	fp, err := policy.ForPrompt(config.ScriptHome(), prompt)
+	if err != nil {
+		return vet.Answer{}, err
+	}
 	res, err := r.d.Dispatch(ctx, prompt, dispatch.Options{
 		TierHint:  r.tier,
 		Enum:      r.enum,
@@ -170,7 +178,7 @@ func (r vetRouter) Review(ctx context.Context, prompt, domain, resource string) 
 		// one that runs by default, so --max-cost was inert on it (#1166).
 		MaxCostUSD:    r.maxCost,
 		MaxCostSource: "--max-cost",
-		PromptCache:   policy.ForPrompt(config.ScriptHome(), prompt).PromptCache,
+		PromptCache:   fp.PromptCache,
 	})
 	if err != nil {
 		if !r.contentCanForceLocal(resource) {
@@ -285,6 +293,10 @@ func cmdVet() *cobra.Command {
 				return printVetPlan(stdout, spec, jsonOut)
 			}
 
+			// Once here, or a policy that does not parse fails every file in turn.
+			if _, err := policy.LoadFilePolicy(config.ScriptHome()); err != nil {
+				return err
+			}
 			d, err := dispatch.New(ctx)
 			if err != nil {
 				return fmt.Errorf("dispatcher init: %w", err)

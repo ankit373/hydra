@@ -267,7 +267,11 @@ func compareReplay(ctx context.Context, a replayArgs) error {
 			a.kind, skips.NoText, skips.NoCheck)
 	}
 	domain := trust.Domain(a.kind)
-	maxCost, _ := costCeiling(servePolicy(), a.maxCostSet, a.maxCost)
+	fp, err := servePolicy()
+	if err != nil {
+		return err
+	}
+	maxCost, _ := costCeiling(fp, a.maxCostSet, a.maxCost)
 	runID := runid.New()
 	// One spend for every check in the replay, so its calls stop at the cap together.
 	checks := &genSpend{maxUSD: maxCost, chat: d.Dispatch}

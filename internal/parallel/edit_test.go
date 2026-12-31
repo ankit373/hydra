@@ -1062,3 +1062,34 @@ func TestParallelEdit_AnExtensionWithNoValidatorReportsNoVerdict(t *testing.T) {
 		t.Errorf("ValidatorPassed = %v, want nil: no validator ran", *got.ValidatorPassed)
 	}
 }
+
+// A policy that cannot be read fails the task, edit or text, before a head is
+// asked (#2356).
+func TestRun_ABrokenPolicyFailsTheTask(t *testing.T) {
+	const original = "package main\n"
+	repo := editSandbox(t, marked("package other\n"))
+	writePolicyApply(t, "      max_cost_usd: 0,5\n")
+	file := filepath.Join(repo, "a.go")
+	if err := os.WriteFile(file, []byte(original), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	results, err := Run(context.Background(), []Task{
+		{Label: "edit", Enum: "MODERATE", File: file, Prompt: "rename it"},
+		{Label: "text", Enum: "MODERATE", Prompt: "say hi"},
+	}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range results {
+		var got struct{ Status, Error string }
+		if err := json.Unmarshal(r.raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.Status != "fail" || !strings.Contains(got.Error, "max_cost_usd") {
+			t.Errorf("result = %s, want a failure naming the setting", r.raw)
+		}
+	}
+	if got, _ := os.ReadFile(file); string(got) != original {
+		t.Errorf("the file was changed to %q", got)
+	}
+}

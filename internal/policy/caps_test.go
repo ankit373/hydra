@@ -5,6 +5,9 @@ package policy
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -79,16 +82,80 @@ func TestDiffExceeded_MeasuresTheChangeAgainstTheCap(t *testing.T) {
 	}
 }
 
-// An unreadable policy must leave the caps at their defaults rather than
-// unset: a zero FilePolicy means "no limits" to every caller, which is the
-// opposite of what an operator with an unparseable policy file wants.
-func TestForFile_AnUnreadablePolicyStillCaps(t *testing.T) {
-	fp := ForFile(t.TempDir(), Spec{File: "/x/y.go", FileLines: 100})
-	if fp.DiffSizeCapPct <= 0 {
-		t.Error("no diff-size cap after a failed policy load; an unreadable " +
-			"policy reads as no policy")
+func writePolicy(t *testing.T, body string) (home, path string) {
+	t.Helper()
+	home = t.TempDir()
+	path = filepath.Join(home, "registry", "policy.yaml")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
 	}
-	if fp.MaxWallSeconds <= 0 {
-		t.Error("no wall-clock cap after a failed policy load")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return home, path
+}
+
+// A typo used to swap the operator's limit for the defaults, which set none
+// (#2356). Each of these must stop the caller and say where to look.
+func TestForFile_ABrokenPolicyIsAnErrorNamingTheLine(t *testing.T) {
+	for _, tc := range []struct{ name, body, line, reason string }{
+		{"a tab for an indent", "defaults:\n  max_cost_usd: 0.5\n\tmax_retries: 1\n", "line 2", "tab character"},
+		{"a list where a map belongs", "defaults:\n  - max_cost_usd: 0.5\n", "line 2", "cannot unmarshal"},
+		{"a comma for a point", "version: \"1.0\"\ndefaults:\n  max_cost_usd: 0,5\n", "line 3", `max_cost_usd is "0,5", want a number`},
+		{"a currency sign, in a rule", "rules:\n  - name: r\n    apply:\n      max_retries: 2\n      max_cost_usd: $0.50\n", "line 5", `max_cost_usd is "$0.50", want a number`},
+		{"no value", "defaults:\n  max_wall_seconds:\n", "line 2", "max_wall_seconds"},
+		{"not a number", "defaults:\n  max_cost_usd: .nan\n", "line 2", "max_cost_usd"},
+		{"from a merge key", "x: &x\n  max_cost_usd: 1$\ndefaults:\n  <<: *x\n", "line 4", "max_cost_usd"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home, path := writePolicy(t, tc.body)
+			fp, err := ForFile(home, Spec{})
+			if err == nil {
+				t.Fatalf("no error; the caller would run with max_cost_usd %v", fp.MaxCostUSD)
+			}
+			for _, want := range []string{path, tc.line, tc.reason} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error %q does not say %q", err, want)
+				}
+			}
+		})
+	}
+}
+
+// A directory in the file's place cannot be read on any platform.
+func TestForFile_AnUnreadablePolicyIsAnError(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, "registry", "policy.yaml")
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ForFile(home, Spec{}); err == nil || !strings.Contains(err.Error(), path) {
+		t.Errorf("err = %v, want one naming %s", err, path)
+	}
+}
+
+// Every way of writing a number that worked before still does.
+func TestForFile_NumbersMayBeQuoted(t *testing.T) {
+	home, _ := writePolicy(t, "defaults:\n  max_cost_usd: \"0.5\"\n  max_retries: 3\n  max_wall_seconds: 1e2\n")
+	fp, err := ForFile(home, Spec{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fp.MaxCostUSD != 0.5 || fp.MaxRetries != 3 || fp.MaxWallSeconds != 100 {
+		t.Errorf("got %v, %v, %v, want 0.5, 3, 100", fp.MaxCostUSD, fp.MaxRetries, fp.MaxWallSeconds)
+	}
+}
+
+// No file of the operator's is the ordinary install: the built-in policy
+// applies, and its own caps are set.
+func TestForFile_AMissingPolicyUsesTheDefaults(t *testing.T) {
+	for _, home := range []string{t.TempDir(), ""} {
+		fp, err := ForFile(home, Spec{File: "/x/y.go", FileLines: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fp.DiffSizeCapPct <= 0 || fp.MaxWallSeconds <= 0 {
+			t.Errorf("home %q: diff cap %d, wall clock %d, want both set", home, fp.DiffSizeCapPct, fp.MaxWallSeconds)
+		}
 	}
 }

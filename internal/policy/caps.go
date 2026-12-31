@@ -17,19 +17,19 @@ import (
 
 // ForFile decides the policy governing one file edit.
 //
-// A policy file that cannot be read leaves the caps at their defaults rather
-// than unset: an unreadable policy must not read as "no limits", which is what
-// a zero FilePolicy would mean to every caller below.
-func ForFile(hydraHome string, spec Spec) FilePolicy {
+// A policy file that is there and cannot be used is an error, and the caller
+// stops: the defaults set no max_cost_usd, so falling back to them would drop
+// the operator's own limit over a typo (#2356).
+func ForFile(hydraHome string, spec Spec) (FilePolicy, error) {
 	eng, err := LoadFilePolicy(hydraHome)
 	if err != nil {
-		return defaultFilePolicy()
+		return FilePolicy{}, err
 	}
-	return eng.Decide(spec)
+	return eng.Decide(spec), nil
 }
 
 // ForPrompt is ForFile for work on no file: a chat turn, a review, a served request.
-func ForPrompt(hydraHome, prompt string) FilePolicy {
+func ForPrompt(hydraHome, prompt string) (FilePolicy, error) {
 	return ForFile(hydraHome, Spec{Prompt: prompt, PromptLength: len(prompt)})
 }
 

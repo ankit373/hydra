@@ -57,7 +57,11 @@ func newDecisionRouter(ctx context.Context, confidence float64, localOnly bool, 
 	if len(heads) > 0 {
 		unlisted = 0 // the banner reports an empty /v1/decisions, not a partial one
 	}
-	ceiling, _ := servePolicyCeiling()
+	fp, err := servePolicy()
+	if err != nil {
+		return decisionRouter{}, err
+	}
+	ceiling, _ := costCeiling(fp, false, 0)
 	return decisionRouter{router: decide.Router{
 		Heads:  heads,
 		Price:  decisionPrice(pricing.Load()),
@@ -69,13 +73,8 @@ func newDecisionRouter(ctx context.Context, confidence float64, localOnly bool, 
 
 // servePolicy is policy.yaml decided for a served request, which names no
 // file. Read per request, so a policy edit applies without a restart.
-func servePolicy() policy.FilePolicy {
+func servePolicy() (policy.FilePolicy, error) {
 	return policy.ForFile(config.ScriptHome(), policy.Spec{})
-}
-
-// servePolicyCeiling is servePolicy's max_cost_usd and where it came from.
-func servePolicyCeiling() (float64, string) {
-	return costCeiling(servePolicy(), false, 0)
 }
 
 // decisionPrice estimates one call from the input's size; decision sources bill input only.
