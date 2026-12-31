@@ -4697,6 +4697,7 @@ func logTrustRun(r *swarm.SPRTResult, prompt, domain string) {
 		Domain:     domain,
 		TargetConf: r.Target,
 		FinalConf:  r.Trust.Confidence,
+		RawConf:    r.Trust.RawConfidence,
 		Samples:    r.Trust.Samples,
 		Models:     models,
 		CostUSD:    r.Trust.SpentUSD,
@@ -4738,7 +4739,7 @@ func replayTrustRun(spanID string, passed bool) {
 	if err != nil || n == 0 {
 		return
 	}
-	if err := trust.MarkApplied(trust.AppliedPath(), spanID); err != nil {
+	if err := trust.MarkApplied(trust.AppliedPath(), spanID, outcome); err != nil {
 		return
 	}
 	fmt.Fprintf(stdout, "  %s\n", dimStyle.Render(fmt.Sprintf(
@@ -5942,7 +5943,7 @@ func cmdTrustOutcome() *cobra.Command {
 					return err
 				}
 				if r.SpanID != "" {
-					_ = trust.MarkApplied(trust.AppliedPath(), r.SpanID)
+					_ = trust.MarkApplied(trust.AppliedPath(), r.SpanID, o)
 					truth := evalset.Truth{SpanID: r.SpanID, Outcome: evalset.OutcomeIncorrect, Source: "trust outcome"}
 					if o == trust.OutcomeCorrect {
 						truth.Outcome = evalset.OutcomeCorrect

@@ -31,6 +31,9 @@ type Router struct {
 	Ask    Asker
 	Cal    *trust.Calibrator
 	Target trust.Target
+	// History reads each source's stated probability against its past verdicts, and
+	// starts the SPRT from the measured pass rate. nil takes both at face value.
+	History *trust.Corrections
 }
 
 // Call is one decision to route.
@@ -47,7 +50,8 @@ type Outcome struct {
 	Result decision.Result
 	// Asked is every source that answered, in the order it was asked.
 	Asked []string
-	// Confidence is the first source's own when it sufficed, else the SPRT posterior.
+	// Confidence is the first source's own, corrected by its record, when it sufficed;
+	// else the SPRT posterior.
 	Confidence float64
 	Decision   Decision
 }
@@ -76,7 +80,7 @@ func (r Router) Decide(ctx context.Context, c Call) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, err
 	}
-	stated := statedConfidence(first)
+	stated := r.confidence(paid.ID, c, first)
 	alone := Outcome{Result: first, Asked: asked.order, Confidence: stated, Decision: BudgetExhausted}
 	if stated >= r.Target.Confidence {
 		alone.Decision = Accepted
@@ -87,8 +91,13 @@ func (r Router) Decide(ctx context.Context, c Call) (Outcome, error) {
 	}
 
 	rest, target := afterFirst(sources, paid, r.Target)
-	res, err := trust.Run(ctx, trust.Task{Domain: c.Domain}, rest, asked, r.Cal, target,
-		trust.WithEquivalence(sameAnswer))
+	opts := []trust.RunOption{trust.WithEquivalence(sameAnswer)}
+	if r.History != nil {
+		// Only the requests the first source was unsure of get here, so they start no
+		// higher than it was.
+		opts = append(opts, trust.WithHistory(nil), trust.StartAtMost(stated))
+	}
+	res, err := trust.Run(ctx, trust.Task{Domain: c.Domain}, rest, asked, r.Cal, target, opts...)
 	// With nothing calibrated no further answer can move the posterior, so asking would only spend.
 	if errors.Is(err, trust.ErrNoEvidence) {
 		alone.Decision = NoEvidence
@@ -144,13 +153,31 @@ func (c Call) key(res decision.Result) string {
 	return strings.Join(tops, "\x1f")
 }
 
-// statedConfidence is the least sure of a result's answers, since every one has to hold.
-func statedConfidence(res decision.Result) float64 {
+// confidence is the least sure of a result's answers, since every one has to hold,
+// each corrected by the source's record at this kind of work.
+func (r Router) confidence(source string, c Call, res decision.Result) float64 {
 	least := 1.0
-	for _, a := range res.Answers {
-		least = min(least, a.Probabilities[a.Top()])
+	for i, q := range c.Request.Questions {
+		a := res.Answers[i]
+		p := forecast(q, a)
+		if r.History != nil {
+			p = r.History.Apply(source, c.Domain, p)
+		}
+		if q.Kind == decision.Predicate && a.Top() != 0 {
+			p = 1 - p // the forecast is P(true) and the answer is false
+		}
+		least = min(least, p)
 	}
 	return least
+}
+
+// forecast is the probability a later verdict is scored against: P(true) for a
+// predicate, the chosen outcome's for any other question.
+func forecast(q decision.Question, a decision.Answer) float64 {
+	if q.Kind == decision.Predicate {
+		return a.Probabilities[0]
+	}
+	return a.Probabilities[a.Top()]
 }
 
 // askLog asks each source at most once per call, so the first answer is reused
@@ -226,18 +253,12 @@ func (l *askLog) record(h provider.Head, res decision.Result) {
 	// One call answers every question, so its cost goes on the first event alone.
 	cost := l.router.Price(h, l.call.Request)
 	for i, q := range l.call.Request.Questions {
-		a := res.Answers[i]
-		// A predicate's forecast is P(true); any other is the probability of the chosen outcome.
-		stated := a.Probabilities[a.Top()]
-		if q.Kind == decision.Predicate {
-			stated = a.Probabilities[0]
-		}
 		_ = log.Append(runlog.Event{
 			Kind:       runlog.KindDecision,
 			SpanID:     runlog.NewSpanID(),
 			Head:       h.ID,
 			Model:      res.Model,
-			Confidence: stated,
+			Confidence: forecast(q, res.Answers[i]),
 			CostUSD:    cost,
 			Domain:     l.call.Domain,
 			Detail:     q.Name,

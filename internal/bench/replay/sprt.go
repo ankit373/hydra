@@ -9,8 +9,8 @@ import (
 	"github.com/ankit373/hydra/internal/trust"
 )
 
-// sprtPolicy is hydra's current default, trust.Run, replayed: agreement over
-// models, each vote weighed by its calibrated sensitivity and specificity, at
+// sprtPolicy is trust.Run from even odds, replayed without the live path's
+// trust.WithHistory, which needs outcomes of past runs: agreement over models, each vote weighed by its calibrated sensitivity and specificity, at
 // confidence 1 - alpha. Calibration and the family discount come from the
 // calibrate half, in memory; answers agree when their answer keys match.
 type sprtPolicy struct {

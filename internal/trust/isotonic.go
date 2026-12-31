@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"sort"
-	"sync"
 
 	"github.com/ankit373/hydra/internal/reliability"
 )
@@ -14,23 +13,29 @@ import (
 // correction maps a source's stated probability to the accuracy it was measured
 // to have. Build one with fitCorrection; there is no identity value.
 type correction struct {
-	from  []float64 // lowest stated probability in each block, ascending
-	to    []float64 // that block's smoothed accuracy, nondecreasing, inside (0,1)
-	prior float64   // log-odds of the source's smoothed accuracy over all its verdicts
+	from []float64 // lowest stated probability in each block, ascending
+	to   []float64 // that block's smoothed accuracy, nondecreasing
 }
 
-// tally is a run of verdicts: how many there were and how many were right.
+// tally is a run of verdicts: how many there were, how many were right, and the sum of
+// what each was expected to be before anything was judged.
 type tally struct {
-	hits, n float64
+	hits, n, expected float64
 }
 
-// rate is the rule of succession's estimate, (k+1)/(n+2), so a few verdicts that
-// went all one way stay finite evidence instead of a certainty.
-func (t tally) rate() float64 { return (t.hits + 1) / (t.n + 2) }
+// rate counts the expectation as two more verdicts, so a few that went all one way stay
+// finite evidence instead of a certainty. At even odds it is the rule of succession.
+func (t tally) rate() float64 { return (t.hits + 2*t.expected/t.n) / (t.n + 2) }
+
+// evenOdds expects nothing of a source's own number until verdicts bear it out.
+func evenOdds(float64) float64 { return 0.5 }
+
+// asStated expects the number to be right until verdicts say otherwise.
+func asStated(stated float64) float64 { return stated }
 
 // fitCorrection fits a nondecreasing step function from stated probability to
 // observed accuracy. Sorting is O(n log n); pooling adjacent violators is O(n).
-func fitCorrection(obs []reliability.Observation) (correction, error) {
+func fitCorrection(obs []reliability.Observation, expect func(stated float64) float64) (correction, error) {
 	if len(obs) < reliability.MinObservations {
 		need := reliability.MinObservations
 		return correction{}, fmt.Errorf("%w: have %d, need %d", reliability.ErrTooFew, len(obs), need)
@@ -46,25 +51,23 @@ func fitCorrection(obs []reliability.Observation) (correction, error) {
 	// Equal stated values pool into one tally first, so apply stays a function.
 	var stated []float64
 	var points []tally
-	var total tally
 	for _, o := range sorted {
 		hit := 0.0
 		if o.Correct {
 			hit = 1
 		}
-		total.hits += hit
-		total.n++
 		last := len(stated) - 1
 		if last >= 0 && stated[last] == o.Predicted {
 			points[last].hits += hit
 			points[last].n++
+			points[last].expected += expect(o.Predicted)
 			continue
 		}
 		stated = append(stated, o.Predicted)
-		points = append(points, tally{hits: hit, n: 1})
+		points = append(points, tally{hits: hit, n: 1, expected: expect(o.Predicted)})
 	}
 
-	c := correction{prior: logit(total.rate())}
+	var c correction
 	for _, b := range pav(points) {
 		c.from = append(c.from, stated[b.first])
 		c.to = append(c.to, b.rate())
@@ -77,12 +80,6 @@ func fitCorrection(obs []reliability.Observation) (correction, error) {
 func (c correction) apply(stated float64) float64 {
 	next := sort.Search(len(c.from), func(i int) bool { return c.from[i] > stated })
 	return c.to[max(next-1, 0)]
-}
-
-// llr is the likelihood ratio (nats) of the stated value: the corrected log-odds
-// less the source's base rate, so summing it over sources counts no prior.
-func (c correction) llr(stated float64) float64 {
-	return logit(c.apply(stated)) - c.prior
 }
 
 // block is a run of adjacent points pooled together, starting at index first.
@@ -107,47 +104,37 @@ func pav(points []tally) []block {
 			stack = stack[:len(stack)-1]
 			stack[len(stack)-1].hits += top.hits
 			stack[len(stack)-1].n += top.n
+			stack[len(stack)-1].expected += top.expected
 		}
 	}
 	return stack
 }
 
-// corrections holds one correction per (source, domain), keyed the way the
-// calibration store is. Safe for concurrent use.
-type corrections struct {
-	mu    sync.RWMutex
+// Corrections is one correction per (source, domain), keyed the way the calibration
+// store is. The zero value corrects nothing.
+type Corrections struct {
 	byKey map[calibKey]correction
 }
 
-// fit refits one (source, domain) from all its verdicts so far. Below the floor
-// the cell keeps what it had, which starts as nothing.
-func (cs *corrections) fit(source, domain string, obs []reliability.Observation) error {
-	c, err := fitCorrection(obs)
-	if err != nil {
-		return err
+// FitCorrections fits every record with enough verdicts; the rest state what they state.
+func FitCorrections(records map[reliability.Key]*reliability.Tally) Corrections {
+	cs := Corrections{byKey: map[calibKey]correction{}}
+	for k, t := range records {
+		if c, err := fitCorrection(t.Observations, evenOdds); err == nil {
+			cs.byKey[keyFor(k.Source, k.Domain)] = c
+		}
 	}
-	cs.mu.Lock()
-	defer cs.mu.Unlock()
-	if cs.byKey == nil {
-		cs.byKey = map[calibKey]correction{}
-	}
-	cs.byKey[keyFor(source, domain)] = c
-	return nil
+	return cs
 }
 
-// llr is the evidence (nats) a stated probability carries for the answer being
-// correct. An unfitted source or a value that is not a probability carries none.
-func (cs *corrections) llr(source, domain string, stated float64) float64 {
-	if !isProbability(stated) {
-		return 0
-	}
-	cs.mu.RLock()
+// Apply is how often this source was right when it stated about this much. Until it
+// has reliability.MinObservations verdicts, that is the stated value itself.
+func (cs Corrections) Apply(source, domain string, stated float64) float64 {
 	c, ok := cs.byKey[keyFor(source, domain)]
-	cs.mu.RUnlock()
-	if !ok {
-		return 0
+	if !ok || !isProbability(stated) {
+		return stated
 	}
-	return c.llr(stated)
+	return c.apply(stated)
 }
 
 // checkProbabilities refuses rather than clamps, as reliability.Evaluate does: a
