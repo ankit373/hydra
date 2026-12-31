@@ -15,6 +15,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/policy"
+	"github.com/ankit373/hydra/internal/store"
 	"github.com/ankit373/hydra/internal/util"
 )
 
@@ -197,15 +199,7 @@ func (ix *Index) Add(docID, text string) error {
 	}
 	defer lk.Unlock()
 
-	f, err := os.OpenFile(docsPath(ix.dir), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(append(line, '\n')); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
+	if err := store.AppendHeld(docsPath(ix.dir), line); err != nil {
 		return err
 	}
 
@@ -217,9 +211,7 @@ func (ix *Index) Add(docID, text string) error {
 // evictLocked drops the oldest documents until the index fits its budget.
 //
 // Lines vary in length, so the kept set is computed from the newest backwards
-// and the file is rewritten. Temp-then-rename, with the read side confined to
-// its own function: Windows refuses to rename over a path that still has an
-// open handle, which is a real failure and not a hypothetical one.
+// and the file is rewritten.
 func (ix *Index) evictLocked() error {
 	if ix.budget <= 0 || ix.size <= ix.budget {
 		return nil
@@ -246,13 +238,16 @@ func (ix *Index) evictLocked() error {
 		keep[l], keep[r] = keep[r], keep[l]
 	}
 
-	tmp := docsPath(ix.dir) + ".tmp"
-	if err := writeDocs(tmp, keep); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, docsPath(ix.dir)); err != nil {
-		os.Remove(tmp)
+	err := store.WriteFrom(docsPath(ix.dir), func(w io.Writer) error {
+		enc := json.NewEncoder(w)
+		for _, d := range keep {
+			if err := enc.Encode(d); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
 		return err
 	}
 
@@ -262,31 +257,6 @@ func (ix *Index) evictLocked() error {
 	}
 	ix.size = bytes
 	return nil
-}
-
-// writeDocs writes docs to path, closing the file before it returns.
-func writeDocs(path string, docs []doc) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	w := bufio.NewWriter(f)
-	for _, d := range docs {
-		line, err := json.Marshal(d)
-		if err != nil {
-			f.Close()
-			return err
-		}
-		if _, err := w.Write(append(line, '\n')); err != nil {
-			f.Close()
-			return err
-		}
-	}
-	if err := w.Flush(); err != nil {
-		f.Close()
-		return err
-	}
-	return f.Close()
 }
 
 // Lexical ranks documents against a query by BM25, best first.

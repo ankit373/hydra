@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ankit373/hydra/internal/config"
+	"github.com/ankit373/hydra/internal/store"
 	"github.com/ankit373/hydra/internal/util"
 )
 
@@ -141,11 +142,7 @@ func writeMeta(dir string, m meta) error {
 	if err != nil {
 		return err
 	}
-	tmp := metaPath(dir) + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, metaPath(dir))
+	return store.Write(metaPath(dir), b)
 }
 
 // SetBudget bounds the store in bytes. Zero or less disables eviction, which is
@@ -310,13 +307,10 @@ func (s *Store) evictLocked() error {
 		return nil
 	}
 
-	tmp := dataPath(s.dir) + ".tmp"
-	if err := copyTail(dataPath(s.dir), tmp, s.size-keep, keep); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, dataPath(s.dir)); err != nil {
-		os.Remove(tmp)
+	src := dataPath(s.dir)
+	if err := store.WriteFrom(src, func(w io.Writer) error {
+		return copyTail(w, src, s.size-keep, keep)
+	}); err != nil {
 		return err
 	}
 
@@ -325,28 +319,19 @@ func (s *Store) evictLocked() error {
 	return s.loadIndex()
 }
 
-// copyTail writes n bytes of src from off into dst, closing both handles before
-// it returns.
+// copyTail writes n bytes of src from off to w.
 //
 // A function of its own so the read handle cannot outlive the copy: Windows
 // refuses to rename over a path that still has one open, which is not a
 // hypothetical, it failed exactly this way in CI while Unix was green.
-func copyTail(src, dst string, off, n int64) error {
+func copyTail(w io.Writer, src string, off, n int64) error {
 	in, err := os.Open(src)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, io.NewSectionReader(in, off, n)); err != nil {
-		out.Close()
-		return err
-	}
-	return out.Close()
+	_, err = io.Copy(w, io.NewSectionReader(in, off, n))
+	return err
 }
 
 // Get returns the vector stored for a span.

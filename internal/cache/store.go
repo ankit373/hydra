@@ -24,6 +24,7 @@ import (
 
 	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/embed"
+	"github.com/ankit373/hydra/internal/store"
 	"github.com/ankit373/hydra/internal/util"
 )
 
@@ -316,26 +317,16 @@ func (s *Store) evictLocked() error {
 }
 
 func (s *Store) writeLocked() error {
-	tmp, err := os.CreateTemp(s.dir, ".answers-*")
-	if err != nil {
-		return err
-	}
-	enc := json.NewEncoder(tmp)
-	for _, e := range s.entries {
-		if err := enc.Encode(e); err != nil {
-			tmp.Close()
-			os.Remove(tmp.Name())
-			return err
+	err := store.WriteFrom(entriesPath(s.dir), func(w io.Writer) error {
+		enc := json.NewEncoder(w)
+		for _, e := range s.entries {
+			if err := enc.Encode(e); err != nil {
+				return err
+			}
 		}
-	}
-	// Closed before the rename: Windows refuses to replace a file another
-	// handle still holds, and a deferred close would still hold this one.
-	if err := tmp.Close(); err != nil {
-		os.Remove(tmp.Name())
-		return err
-	}
-	if err := os.Rename(tmp.Name(), entriesPath(s.dir)); err != nil {
-		os.Remove(tmp.Name())
+		return nil
+	})
+	if err != nil {
 		return err
 	}
 	return writeCounters(s.dir, s.stats)
@@ -619,24 +610,7 @@ func writeCounters(dir string, c counters) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".counters-*")
-	if err != nil {
-		return err
-	}
-	if _, err := tmp.Write(raw); err != nil {
-		tmp.Close()
-		os.Remove(tmp.Name())
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(tmp.Name())
-		return err
-	}
-	if err := os.Rename(tmp.Name(), countersPath(dir)); err != nil {
-		os.Remove(tmp.Name())
-		return err
-	}
-	return nil
+	return store.Write(countersPath(dir), raw)
 }
 
 // entryBytes is what an entry costs on disk, near enough for a budget: the

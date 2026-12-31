@@ -17,11 +17,15 @@ import (
 
 // Write replaces path with data in one step, mode 0600. A reader, or a crash or
 // power cut at any point, finds the old file or the new one, whole.
-func Write(path string, data []byte) error {
+func Write(path string, data []byte) error { return WriteFrom(path, bytesOf(data)) }
+
+// WriteFrom is Write for content too large to hold twice: fill streams it. When
+// fill fails, the file is left as it was.
+func WriteFrom(path string, fill func(io.Writer) error) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	return replace(path, 0o600, bytesOf(data))
+	return replace(path, 0o600, fill)
 }
 
 // WriteThrough is Write for a file a person may have set up: it follows a
