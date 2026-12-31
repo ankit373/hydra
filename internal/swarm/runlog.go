@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/ankit373/hydra/internal/rank"
-	"github.com/ankit373/hydra/internal/runid"
 	"github.com/ankit373/hydra/internal/runlog"
 	"github.com/ankit373/hydra/internal/trust"
 )
@@ -54,8 +53,7 @@ func attemptSpan(taskID, agent, headID string) string {
 // Every append is best-effort. Losing an observability event must never fail the
 // work being observed.
 func logRunEvents(attempts []Attempt, mode SwarmMode, opts Options) {
-	runID := runid.ResolveRun(opts.RunID)
-	taskID := runid.ResolveTask(opts.TaskID)
+	taskID := opts.TaskID
 
 	// The fan-out is itself a span, and every attempt nests under it, so a
 	// swarm reads as one parent with N children rather than N siblings.
@@ -66,7 +64,7 @@ func logRunEvents(attempts []Attempt, mode SwarmMode, opts Options) {
 	// when they actually ran.
 	first, last := attemptWindow(attempts)
 
-	rl := runlog.New(runID)
+	rl := runlog.New(opts.RunID)
 	declareTaskSpan(rl, taskID, string(mode), first)
 	_ = rl.Append(runlog.Event{
 		Kind: runlog.KindTaskStarted, TaskID: taskID,
@@ -128,8 +126,7 @@ func logRunEvents(attempts []Attempt, mode SwarmMode, opts Options) {
 // attempts is consulted only to recover the head's display name and tier, the
 // ledger keys on source id alone.
 func logSamples(ledger []trust.Evidence, attempts []Attempt, opts Options) {
-	runID := runid.ResolveRun(opts.RunID)
-	taskID := runid.ResolveTask(opts.TaskID)
+	taskID := opts.TaskID
 
 	byID := make(map[string]Attempt, len(attempts))
 	for _, a := range attempts {
@@ -138,7 +135,7 @@ func logSamples(ledger []trust.Evidence, attempts []Attempt, opts Options) {
 
 	rootSpan := SPRTSpanID(taskID)
 
-	rl := runlog.New(runID)
+	rl := runlog.New(opts.RunID)
 	declareTaskSpan(rl, taskID, "confidence", time.Time{})
 	_ = rl.Append(runlog.Event{
 		Kind: runlog.KindTaskStarted, TaskID: taskID,

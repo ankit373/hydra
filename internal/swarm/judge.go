@@ -95,6 +95,8 @@ func judgeOptions(run Options, tierHint, system string) dispatch.Options {
 		MaxCostUSD:    run.MaxEstCostUSD,
 		MaxCostSource: "the run's cost ceiling",
 		PromptCache:   run.PromptCache,
+		// The run it judges, as a task of its own: it is asked another question.
+		RunID: run.RunID,
 	}
 }
 

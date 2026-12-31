@@ -764,6 +764,10 @@ func New(ctx context.Context) (*Dispatcher, error) {
 
 // Dispatch routes prompt through policy + tier selection + execution with fallback.
 func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) (*Result, error) {
+	// Resolved once, here: each call mints a new id when none was passed, and the
+	// run log, the cost log and the ledger have to agree on it (#2353).
+	opts.RunID, opts.TaskID = runid.ResolveRun(opts.RunID), runid.ResolveTask(opts.TaskID)
+
 	// Rules first: a block refuses before anything is validated, probed or
 	// spent, and a route has to land before the tier hint is resolved below.
 	// Evaluated once, here or by the caller, never per fallback candidate.
@@ -996,8 +1000,8 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 	// The run log records the shape of the run, which head was picked, when,
 	// and how it ended, none of which the cost/dispatch outcome rows capture.
 	// Observability must never fail the work, so every append error is ignored.
-	rl := runlog.New(runid.ResolveRun(opts.RunID))
-	taskID := runid.ResolveTask(opts.TaskID)
+	rl := runlog.New(opts.RunID)
+	taskID := opts.TaskID
 	// Every candidate attempt hangs off the task's span, derived rather than
 	// minted so swarm and parallel agree on the same parent without passing it.
 	taskSpan := runlog.SpanIDFor(taskID)
@@ -2262,11 +2266,6 @@ func (d *Dispatcher) logDispatch(r *Result, prompt string, opts Options, first f
 	logDir := filepath.Join(config.Dir(), "logs")
 	_ = os.MkdirAll(logDir, 0o700)
 
-	// Resolve once so both rows carry the same identity. Before #181 these read
-	// env vars nothing ever set, so every row logged run_id:"" / task_id:"".
-	runID := runid.ResolveRun(opts.RunID)
-	taskID := runid.ResolveTask(opts.TaskID)
-
 	dispatchEntry := map[string]any{
 		"ts":             time.Now().UTC().Format(time.RFC3339),
 		"head":           r.Head.ID,
@@ -2278,8 +2277,8 @@ func (d *Dispatcher) logDispatch(r *Result, prompt string, opts Options, first f
 		"duration_ms":    wallMs,
 		"local":          r.Head.LocalOnly,
 		"prompt_preview": truncate(prompt, 80),
-		"task_id":        taskID,
-		"run_id":         runID,
+		"task_id":        opts.TaskID,
+		"run_id":         opts.RunID,
 		// act_prob is the first pick's probability, not the answering head's.
 		// keep_prob is 1: nothing samples these rows yet, but an absent field
 		// would read as either "certain" or "unrecorded" (#605).
@@ -2324,8 +2323,8 @@ func (d *Dispatcher) logDispatch(r *Result, prompt string, opts Options, first f
 			"tokens_source":   tokensSource,
 			"cost_source":     costSource,
 			"source":          legacySource,
-			"task_id":         taskID,
-			"run_id":          runID,
+			"task_id":         opts.TaskID,
+			"run_id":          opts.RunID,
 			"act_prob":        first.prob,
 			"keep_prob":       1.0,
 			"span_id":         span,
@@ -2349,7 +2348,7 @@ func (d *Dispatcher) logDispatch(r *Result, prompt string, opts Options, first f
 			costEntry["domain"] = dom
 		}
 		_ = appendJSONL(filepath.Join(logDir, "cost.jsonl"), costEntry)
-		d.last.record(runID, CallRef{Model: cacheModel(r.Head), InputTokens: r.Response.InputTokens,
+		d.last.record(opts.RunID, CallRef{Model: cacheModel(r.Head), InputTokens: r.Response.InputTokens,
 			CacheReadTokens: r.Response.CacheReadTokens, At: time.Now()})
 	}
 
