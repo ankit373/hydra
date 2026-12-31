@@ -5,7 +5,6 @@ package dispatch
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -33,7 +32,7 @@ type Guard struct {
 	runID    string
 	resource string
 	full     outgoing
-	hosted   outgoing // what a remote head is sent; full unless redaction is on
+	hosted   *outgoing // full redacted, worked out up front when heads run at the same time
 	vault    *policy.Vault
 	namePass string
 	rules    *egress.Rules
@@ -55,11 +54,12 @@ func (d *Dispatcher) Guard(ctx context.Context, agent, prompt string, opts Optio
 	if err := g.classifyParts(prompt, opts); err != nil {
 		return nil, err
 	}
-	g.hosted = g.full
+	leaving := g.full.parts
 	if g.vault != nil {
-		g.hosted = redactOutgoing(g.full, g.vault, g.rules)
+		hosted := redactOutgoing(g.full, g.vault, g.rules)
+		g.hosted, leaving = &hosted, hosted.parts
 	}
-	g.keepSecretsLocal(g.hosted.parts)
+	g.keepSecretsLocal(leaving)
 	return g, nil
 }
 
@@ -148,43 +148,26 @@ func (g *Guard) Clear(h provider.Head) (Sent, error) {
 	if g == nil {
 		return Sent{}, fmt.Errorf("no policy decision was made for this request: head %s", h.ID)
 	}
-	out := g.full
-	if !h.LocalOnly {
-		out = g.hosted
-	}
-	why := egressRefusal(out, h, g.d.cfg.StrictEgress())
-	decision, refused, err := checkLedger(g.agent, g.resource, g.runID, out, h, g.vault, g.namePass, why)
+	out, held := g.clear(h, Call{})
 	switch {
-	case refused:
-		return Sent{}, fmt.Errorf("egress denied: %s: head %s", why, h.ID)
-	case err != nil:
-		return Sent{}, fmt.Errorf("ledger policy check failed: %w: head %s", err, h.ID)
-	case decision == ledger.Ask:
+	case held == nil:
+		return Sent{Prompt: out.prompt, System: out.system, redacted: out.redacted}, nil
+	case held.Gate.Code == GateLedgerAsk:
 		// Not a denial: nobody can be asked while several heads run at once.
-		return Sent{}, fmt.Errorf("waiting on a human decision, so skipped in fan-out: head %s", h.ID)
-	case decision != ledger.Allow:
-		return Sent{}, fmt.Errorf("denied by ledger policy: head %s", h.ID)
+		return Sent{}, fmt.Errorf("%s, so skipped in fan-out: head %s", held.Gate.Detail, h.ID)
 	}
-	return Sent{Prompt: out.prompt, System: out.system, redacted: out.redacted}, nil
+	return Sent{}, held.Err
 }
 
 // Answered closes h's breaker and puts redacted values back into its answer.
 func (g *Guard) Answered(h provider.Head, sent Sent, resp *executor.Response) {
-	g.d.health.Pass(h.ID)
-	if sent.redacted {
-		before := g.vault.Restored()
-		restoreResponse(resp, g.vault)
-		recordRestored(h, g.runID, g.vault.Restored()-before)
-	}
-	recordOutputFinding(g.rules.ClassifyPart(egress.Part{
-		Content: resp.Output, Source: egress.SourceHead, Origin: h.ID,
-	}), h)
+	g.answered(h, &Attempted{Response: resp, redacted: sent.redacted})
 }
 
 // Failed counts a failure towards h's breaker. ctx is the caller's own, so a head
 // stopped because another one won the race is not blamed for it.
 func (g *Guard) Failed(ctx context.Context, h provider.Head, err error) {
-	if ctx.Err() == nil && !errors.Is(err, executor.ErrUnaskable) {
+	if outcomeOf(ctx, nil, err) == ModelFailed {
 		g.d.recordFailure(h, err)
 	}
 }
