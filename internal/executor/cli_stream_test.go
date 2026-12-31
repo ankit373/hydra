@@ -63,12 +63,12 @@ func TestCLIStream_NoTemplateIsRefusedLikeExecute(t *testing.T) {
 
 // Azure puts the deployment in the path and no model in the body, so a wrong
 // URL here fails at request time against a real endpoint and nowhere else.
-func TestAzureStreamTarget_BuildsTheDeploymentURL(t *testing.T) {
+func TestAzureTarget_BuildsTheDeploymentURL(t *testing.T) {
 	t.Setenv("AZURE_OPENAI_ENDPOINT", "https://example.openai.azure.com/")
 	t.Setenv("AZURE_OPENAI_DEPLOYMENT", "my deployment")
 	t.Setenv("AZURE_OPENAI_API_KEY", "secret")
 
-	endpoint, model, headers, err := azureStreamTarget(Request{})
+	endpoint, model, headers, err := azureTarget(Request{})
 	if err != nil {
 		t.Fatal(err)
 	}
