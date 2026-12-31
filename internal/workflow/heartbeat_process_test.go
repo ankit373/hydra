@@ -29,7 +29,7 @@ func TestBeatChildProcess(t *testing.T) {
 		if _, err := in.ReadString('\n'); err != nil {
 			return
 		}
-		switch err := takeBeat(path); {
+		switch _, err := takeBeat(path); {
 		case err == nil:
 			fmt.Println("won")
 		case errors.Is(err, ErrAlreadyRunning):

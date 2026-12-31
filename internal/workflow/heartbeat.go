@@ -3,6 +3,9 @@
 package workflow
 
 import (
+	"crypto/rand"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,80 +38,130 @@ func beatPath(id string) (string, error) {
 	return strings.TrimSuffix(path, ".json") + ".alive", nil
 }
 
-// heartbeat claims the run's beat file and touches it until the returned stop
-// is called, which also removes it. Safe to call stop more than once.
+// beat is one runner's claim on a workflow. The file holds the claim's token,
+// so a runner that slept through its own timeout can tell that the file is
+// another's by now, and neither touch nor remove it (#2479).
+type beat struct {
+	path  string
+	token string
+
+	mu      sync.Mutex
+	written bool
+
+	done, stopped chan struct{}
+	once          sync.Once
+}
+
+// heartbeat claims the run's beat file and touches it until stop, which also
+// removes it.
 //
 // The claim is exclusive, which is what refuses a second runner: reading a
 // status and then acting on it lets two resumes in the same instant both pass
 // the read and double-dispatch every remaining step (#1162).
-func heartbeat(id string) (func(), error) {
+func heartbeat(id string) (*beat, error) {
 	path, err := beatPath(id)
 	if err != nil {
 		// Unsaveable anyway; Save is what reports a malformed id.
-		return func() {}, nil
+		return &beat{}, nil
 	}
 	// The store directory is created by the first Save, which happens *after*
 	// Run starts beating, so without this the first touch lands in a directory
 	// that does not exist yet and the run reads as interrupted until the first
 	// tick, seconds later.
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return func() {}, nil
+		return &beat{}, nil
 	}
-	if err := takeBeat(path); err != nil {
+	b, err := takeBeat(path)
+	if err != nil {
 		return nil, err
 	}
 
-	done := make(chan struct{})
+	b.done, b.stopped = make(chan struct{}), make(chan struct{})
 	go func() {
+		defer close(b.stopped)
 		t := time.NewTicker(beatInterval)
 		defer t.Stop()
 		for {
 			select {
-			case <-done:
+			case <-b.done:
 				return
 			case <-t.C:
-				touch(path)
+				if b.renew() != nil {
+					return
+				}
 			}
 		}
 	}()
-
-	var once sync.Once
-	return func() {
-		once.Do(func() {
-			close(done)
-			_ = os.Remove(path)
-		})
-	}, nil
+	return b, nil
 }
 
 // takeBeat claims the beat file, or takes over a stale one; a fresh one is a
 // live runner's, whose steps a second would run again (#1162). The lock covers
 // look and claim, or two contenders both take over a stale beat (#2359).
-func takeBeat(path string) error {
-	if lock, err := util.Lock(util.LockPath(filepath.Dir(path))); err == nil {
-		defer lock.Unlock()
-	}
+func takeBeat(path string) (*beat, error) {
+	defer lockBeats(path)()
 	if freshBeat(path) {
-		return ErrAlreadyRunning
+		return nil, ErrAlreadyRunning
 	}
-	// A store that cannot be written makes a live run read as interrupted, the
-	// safe direction; it must not stop work.
-	touch(path)
+	b := &beat{path: path, token: rand.Text()}
+	b.write()
+	return b, nil
+}
+
+// renew touches the file, or returns ErrTakenOver when it is no longer this
+// runner's. A file that is gone was removed by a runner that took over and has
+// finished since. One this runner could not write yet is tried again.
+func (b *beat) renew() error {
+	if b.path == "" {
+		return nil
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	defer lockBeats(b.path)()
+	raw, err := os.ReadFile(b.path)
+	switch {
+	case err == nil && string(raw) == b.token:
+		now := time.Now()
+		_ = os.Chtimes(b.path, now, now)
+	case !b.written && len(raw) == 0:
+		b.write()
+	case err == nil, errors.Is(err, fs.ErrNotExist):
+		return ErrTakenOver
+	}
 	return nil
 }
 
-// touch updates the mtime, creating the file the first time. Both failures are
-// ignored on purpose: a heartbeat that cannot be written makes a live run read
-// as interrupted, which is the safe direction, where failing the run would stop
-// work over a file nothing depends on.
-func touch(path string) {
-	now := time.Now()
-	if err := os.Chtimes(path, now, now); err == nil {
+// stop ends the heartbeat and removes the file if it is still this runner's.
+// Safe to call more than once.
+func (b *beat) stop() {
+	if b.path == "" {
 		return
 	}
-	if f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
-		_ = f.Close()
+	b.once.Do(func() {
+		close(b.done)
+		<-b.stopped
+		defer lockBeats(b.path)()
+		if raw, err := os.ReadFile(b.path); err == nil && string(raw) == b.token {
+			_ = os.Remove(b.path)
+		}
+	})
+}
+
+// write puts the claim on disk. A failure is ignored on purpose: a store that
+// cannot be written makes a live run read as interrupted, which is the safe
+// direction, where failing the run would stop work over a file nothing depends on.
+func (b *beat) write() {
+	b.written = os.WriteFile(b.path, []byte(b.token), 0o600) == nil
+}
+
+// lockBeats holds the store's lock until the returned func is called. Without
+// a lock the checks still run, only not as one step.
+func lockBeats(path string) func() {
+	lock, err := util.Lock(util.LockPath(filepath.Dir(path)))
+	if err != nil {
+		return func() {}
 	}
+	return func() { _ = lock.Unlock() }
 }
 
 // alive reports whether a run's heartbeat is recent enough to believe.
