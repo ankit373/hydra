@@ -218,7 +218,7 @@ func Edit(ctx context.Context, req Request) (*Result, error) {
 	}
 
 	e := &editRun{req: req, reg: reg, wsName: wsName, resolved: resolved,
-		origContent: origContent, origExisted: origExisted, backup: backup, m: m, fp: fp, emb: d.Embedder()}
+		origContent: origContent, origExisted: origExisted, m: m, fp: fp, emb: d.Embedder()}
 	res, vout, err := e.apply(ctx, dispResult)
 	if err == nil && res.RolledBack && res.ValidatorPassed != nil && !*res.ValidatorPassed && policy.Escalations(fp) > 0 {
 		res, err = e.escalate(ctx, d, editPrompt, opts, dispResult, res, vout)
@@ -241,7 +241,6 @@ type editRun struct {
 	resolved    workspace.Resolved
 	origContent string
 	origExisted bool
-	backup      string
 	m           markers
 	fp          policy.FilePolicy
 	emb         embed.Embedder
@@ -377,17 +376,11 @@ func (e *editRun) apply(ctx context.Context, r *dispatch.Result) (*Result, strin
 		}
 	}
 
-	// ── Diff stats ────────────────────────────────────────────────────────────
-	added, removed := diffStats(req.File, e.origContent, gitRoot, e.backup, e.origExisted)
-
 	// ── Diff-size cap ─────────────────────────────────────────────────────────
-	// After the write, because the size of the change is only knowable once it
-	// exists, and before the run log, so a rolled-back edit is never recorded
-	// as an applied one.
-	if e.origExisted {
-		if why, over := e.fp.DiffExceeded(added, removed, strings.Count(e.origContent, "\n")+1); over {
-			return rolledBack(why, validatorPassed), "", nil
-		}
+	// Before the run log, so a rolled-back edit is never recorded as an applied one.
+	added, removed, why := DiffStats(e.fp, e.origContent, newContent+"\n", e.origExisted)
+	if why != "" {
+		return rolledBack(why, validatorPassed), "", nil
 	}
 
 	// ── Run log ───────────────────────────────────────────────────────────────
@@ -851,48 +844,20 @@ func tscTemplate(gitRoot string) string {
 	return tsc + " --noEmit --allowJs --skipLibCheck --target es2022 --lib es2022,dom {file}"
 }
 
-func diffStats(file, origContent, gitRoot, backup string, origExisted bool) (added, removed int) {
-	if gitRoot != "" {
-		out, err := exec.Command("git", "-C", gitRoot, "diff", "--numstat", "--", file).Output()
-		if err == nil {
-			line := strings.TrimSpace(string(out))
-			// Empty numstat means git has no baseline for this path, an
-			// untracked file it has never seen, not that nothing changed.
-			// Returning 0/0 there reported a file the edit had just *created*
-			// as zero lines added, which reads as "nothing happened": the same
-			// #260 shape as the diff(1) hole below, one branch up. Fall through
-			// to the backup and line-count paths instead.
-			if line != "" {
-				fmt.Sscanf(line, "%d\t%d", &added, &removed)
-				return
-			}
-		}
+// DiffStats counts the lines this edit changed, against the content it read, so
+// changes the user had not committed are not its own. why is the refusal when
+// diff_size_cap_pct is exceeded; a new file has nothing to exceed.
+func DiffStats(fp policy.FilePolicy, before, after string, existed bool) (added, removed int, why string) {
+	added, removed, exact := diff.Count([]byte(before), []byte(after))
+	if !existed {
+		return added, removed, ""
 	}
-	if fileExists(backup) {
-		// From the edit script, not by re-parsing diff(1)'s text. The `_ = err`
-		// here was the tell: the error was captured and deliberately dropped,
-		// so a missing diff(1) counted zero lines in empty output and reported
-		// a modified file as 0/0 (#260).
-		before, errBefore := os.ReadFile(backup)
-		after, errAfter := os.ReadFile(file)
-		if errBefore == nil && errAfter == nil {
-			added, removed = diff.Stats(before, after)
-			return
-		}
+	why, over := fp.DiffExceeded(added, removed, strings.Count(before, "\n")+1)
+	if over && !exact {
+		why = fmt.Sprintf("diff_size_cap_exceeded: more than %d lines changed, too many to measure against the cap of %d%%",
+			diff.MaxCounted, fp.DiffSizeCapPct)
 	}
-	newLines := strings.Count(readFileLines(file), "\n")
-	origLines := 0
-	if origExisted {
-		origLines = strings.Count(origContent, "\n")
-	}
-	added = max(0, newLines-origLines)   //nolint:builtin, uses Go 1.21+ built-in
-	removed = max(0, origLines-newLines) //nolint:builtin
-	return
-}
-
-func readFileLines(path string) string {
-	raw, _ := os.ReadFile(path)
-	return string(raw)
+	return added, removed, why
 }
 
 // retryReasonLines is how much of a failed validator's output a rerun is sent.
