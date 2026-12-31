@@ -36,6 +36,12 @@ const (
 // Main runs the script named after Arg and exits, or returns when the binary
 // was not started with Arg. Call it first in TestMain.
 func Main() {
+	// go test always passes flags, so this is a head started without its args.
+	// Going on would run the whole suite, which starts itself again.
+	if len(os.Args) == 1 {
+		fmt.Fprintln(os.Stderr, "acptest: started without "+Arg)
+		os.Exit(2)
+	}
 	if len(os.Args) != 3 || os.Args[1] != Arg {
 		return
 	}
