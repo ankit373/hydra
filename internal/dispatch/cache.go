@@ -219,6 +219,7 @@ func (d *Dispatcher) serveCached(opts Options, out cache.Outcome) *Result {
 		SpanID: runlog.SpanIDFor(taskID), Detail: opts.Enum, Meta: conversationMeta(opts),
 	})
 	logCacheHit(rl, taskID, runlog.NewSpanID(), &out.Hit)
+	d.finishRequest(rl, taskID, opts)
 
 	// No handoff: the handoff clock's actor is a head that acted, and nothing
 	// acted here. Ticking it for a cache hit would invent an event the causal

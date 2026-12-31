@@ -24,6 +24,7 @@ import (
 	"github.com/ankit373/hydra/internal/runid"
 	"github.com/ankit373/hydra/internal/runlog"
 	"github.com/ankit373/hydra/internal/trust"
+	"github.com/ankit373/hydra/internal/usage"
 	"github.com/ankit373/hydra/internal/workflow"
 )
 
@@ -508,14 +509,8 @@ func runWorkflow(ctx context.Context, w workflow.Workflow) error {
 	taskID := runid.New()
 	runlog.DeclareRun(w.RunID, taskID, w.Task)
 	defer runlog.FinishRun(w.RunID, taskID)
-	// Declared, or the steps would name a parent no event writes.
-	rl := runlog.New(w.RunID)
-	_ = rl.Append(runlog.Event{Kind: runlog.KindTaskStarted, Agent: "workflow",
-		SpanID: runlog.RequestSpanID(w.RunID), Detail: w.ID})
-	defer func() {
-		_ = rl.Append(runlog.Event{Kind: runlog.KindTaskFinished, Agent: "workflow",
-			SpanID: runlog.RequestSpanID(w.RunID)})
-	}()
+	closeRequest := usage.Open(runlog.New(w.RunID), "workflow", w.ID)
+	defer func() { closeRequest(usage.PriceFrom(d.Pricing())) }()
 
 	coupleFiles(&w)
 	r := routerFor(d, w)

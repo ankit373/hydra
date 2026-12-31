@@ -25,6 +25,7 @@ import (
 
 	"github.com/ankit373/hydra/internal/cost"
 	"github.com/ankit373/hydra/internal/runlog"
+	"github.com/ankit373/hydra/internal/usage"
 	"github.com/ankit373/hydra/internal/waterfall"
 )
 
@@ -266,6 +267,7 @@ func spanForWaterfall(s *waterfall.Span, traceID string, emitted map[string]stri
 	attrs = append(attrs, metaAttrs(s.Meta)...)
 	attrs = append(attrs, routeAttrs(s.Route)...)
 	attrs = append(attrs, spendAttrs(spendRow)...)
+	attrs = append(attrs, requestAttrs(s.Request)...)
 
 	name := string(s.Kind)
 	if s.Model != "" {
@@ -421,6 +423,26 @@ func firstPickAttrs(r cost.Row) []KeyValue {
 
 // cacheAttrs uses the OTel GenAI names, under which both counts are part of
 // input_tokens, as they are here. Zero is absent: none were reported.
+// requestAttrs are a request's totals on its root span, under hydra.request.*
+// so a collector summing gen_ai.usage over spans does not count them twice.
+func requestAttrs(raw json.RawMessage) []KeyValue {
+	r, ok := usage.ReadRequest(runlog.Event{Kind: runlog.KindRequest, Request: raw})
+	if !ok {
+		return nil
+	}
+	out := []KeyValue{
+		num("hydra.request.calls", int64(r.Total.Calls)),
+		num("hydra.request.input_tokens", int64(r.Total.In)),
+		num("hydra.request.output_tokens", int64(r.Total.Out)),
+		flt("hydra.request.cost_usd", r.Total.USD),
+		num("hydra.request.parts", int64(len(r.Parts)+r.PartsOmitted)),
+	}
+	if est := r.Total.Estimated; est {
+		out = append(out, KeyValue{Key: "hydra.request.estimated", Value: Value{BoolValue: &est}})
+	}
+	return out
+}
+
 func cacheAttrs(read, write int) []KeyValue {
 	var out []KeyValue
 	if read > 0 {

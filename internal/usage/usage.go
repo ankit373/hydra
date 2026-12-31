@@ -47,6 +47,10 @@ type Record struct {
 	RunID  string `json:"run_id"`
 	TaskID string `json:"task_id,omitempty"`
 	Parts  []Part `json:"parts"`
+	// PartsOmitted counts parts past MaxRequestParts; totals still include them.
+	PartsOmitted int `json:"parts_omitted,omitempty"`
+	// RouteSpans are the spans holding each routing decision, referenced rather than copied.
+	RouteSpans []string `json:"route_spans,omitempty"`
 	// AnswerCacheHits counts parts answered from cache; they are not calls.
 	AnswerCacheHits int              `json:"answer_cache_hits,omitempty"`
 	ByModel         map[string]Total `json:"by_model"`
@@ -57,16 +61,20 @@ type Record struct {
 func Fold(events []runlog.Event) Record {
 	checks := map[string]string{}
 	domains := map[string]string{}
+	var routes []string
 	for _, e := range events {
 		switch {
 		case e.Kind == runlog.KindScore && e.Score != nil:
 			checks[e.SpanID] = e.Score.Source
-		case e.Kind == runlog.KindRoute && e.Domain != "":
-			domains[e.TaskID] = e.Domain
+		case e.Kind == runlog.KindRoute:
+			routes = append(routes, e.SpanID)
+			if e.Domain != "" {
+				domains[e.TaskID] = e.Domain
+			}
 		}
 	}
 
-	rec := Record{ByModel: map[string]Total{}}
+	rec := Record{ByModel: map[string]Total{}, RouteSpans: routes}
 	tasks := map[string]bool{}
 	for _, e := range events {
 		if rec.RunID == "" {
