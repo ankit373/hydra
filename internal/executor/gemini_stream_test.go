@@ -63,11 +63,15 @@ func geminiText(text string, prompt, candidates int) string {
 		`"modelVersion":"gemini-test-002"}`, b, prompt, candidates, prompt+candidates)
 }
 
+// geminiStop ends an answer, as the last chunk of every real stream does.
+const geminiStop = `{"candidates":[{"finishReason":"STOP"}]}`
+
 func TestGeminiStream_ReassemblesDeltasAndKeepsTheLastUsage(t *testing.T) {
 	newGeminiStub(t, []string{
 		geminiText("A ", 17, 1),
 		geminiText("routed ", 17, 5),
 		geminiText("answer.", 17, 12),
+		geminiStop,
 	})
 
 	var got []string
@@ -105,7 +109,7 @@ func TestGeminiStream_ReassemblesDeltasAndKeepsTheLastUsage(t *testing.T) {
 // Without alt=sse the same endpoint answers with a streamed JSON array, which
 // an SSE reader gets nothing at all from.
 func TestGeminiStream_AsksForSSEAndStreamGenerate(t *testing.T) {
-	stub := newGeminiStub(t, []string{geminiText("hi", 3, 1)})
+	stub := newGeminiStub(t, []string{geminiText("hi", 3, 1), geminiStop})
 
 	if _, err := (&HTTPExecutor{}).ExecuteStream(context.Background(),
 		Request{Prompt: "p", System: "be brief", Head: geminiHead()}, func(string) {}); err != nil {
@@ -137,6 +141,7 @@ func TestGeminiStream_AsksForSSEAndStreamGenerate(t *testing.T) {
 func TestGeminiStream_NoUsageIsEstimatedAndLabelled(t *testing.T) {
 	newGeminiStub(t, []string{
 		`{"candidates":[{"content":{"parts":[{"text":"an answer with no counts"}],"role":"model"}}]}`,
+		geminiStop,
 	})
 
 	resp, err := (&HTTPExecutor{}).ExecuteStream(context.Background(),
@@ -170,7 +175,7 @@ func TestGeminiStream_BlockedPromptIsARefusalNotAnEmptyAnswer(t *testing.T) {
 // Streaming and buffered must resolve the same host, or a gateway serves one of
 // them and the other quietly goes to Google.
 func TestGemini_BothPathsResolveTheSameHost(t *testing.T) {
-	stub := newGeminiStub(t, []string{geminiText("hi", 3, 1)})
+	stub := newGeminiStub(t, []string{geminiText("hi", 3, 1), geminiStop})
 
 	ex := &HTTPExecutor{}
 	req := Request{Prompt: "p", Head: geminiHead()}

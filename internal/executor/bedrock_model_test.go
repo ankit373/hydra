@@ -30,7 +30,7 @@ func TestBedrock_SendsTheHeadsModel(t *testing.T) {
 		}
 	}
 
-	s := newBedrockStub(t, [][]byte{bedrockDelta("ok"), bedrockMetadata})
+	s := newBedrockStub(t, [][]byte{bedrockDelta("ok"), bedrockStop, bedrockMetadata})
 	h := bedrockHead()
 	h.Meta["model"] = "amazon.nova-micro-v1:0"
 	if _, err := Stream(context.Background(), &HTTPExecutor{}, Request{Prompt: "hi", Head: h}, func(string) {}); err != nil {
