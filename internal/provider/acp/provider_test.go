@@ -43,7 +43,8 @@ command = "hydra-acp-command-that-is-not-installed"
 		t.Fatalf("heads = %+v, want only the agent whose command is on PATH", heads)
 	}
 	h := heads[0]
-	if h.ID != "fake-agent" || h.Source != "acp" || h.Provider != "anthropic" || h.Executable != self {
+	if h.ID != "fake-agent" || h.Source != "acp" || h.Provider != "anthropic" ||
+		filepath.ToSlash(h.Executable) != filepath.ToSlash(self) {
 		t.Errorf("head = %+v", h)
 	}
 	if h.Meta[MetaArgs] != `["--acp"]` {
