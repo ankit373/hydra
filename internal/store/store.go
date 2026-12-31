@@ -86,21 +86,43 @@ func Target(path string) string {
 // Update replaces path with what edit makes of it, one process at a time. A
 // missing file reads as nil. When edit fails, the file is left as it was.
 func Update(path string, edit func(old []byte) ([]byte, error)) error {
+	return update(path, edit, false)
+}
+
+// UpdateThrough is Update for a file WriteThrough writes. In a directory that
+// takes no lock file it goes on without the lock, as nobody else can have it.
+func UpdateThrough(path string, edit func(old []byte) ([]byte, error)) error {
+	return update(path, edit, true)
+}
+
+// ErrNoChange is what edit returns to leave the file alone; Update then
+// returns nil.
+var ErrNoChange = errors.New("store: nothing to change")
+
+func update(path string, edit func([]byte) ([]byte, error), through bool) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
 	lock, err := util.Lock(util.LockPath(path))
-	if err != nil {
+	switch {
+	case err == nil:
+		defer lock.Unlock()
+	case !through || !errors.Is(err, fs.ErrPermission):
 		return err
 	}
-	defer lock.Unlock()
 	old, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	data, err := edit(old)
+	if errors.Is(err, ErrNoChange) {
+		return nil
+	}
 	if err != nil {
 		return err
+	}
+	if through {
+		return WriteThrough(path, data)
 	}
 	return Write(path, data)
 }
