@@ -24,6 +24,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
@@ -380,19 +381,34 @@ func runInit(ctx context.Context) error {
 	result := probe.Run(ctx)
 	// Best effort, like the policy above: hyctl security says when none is recorded.
 	_, _ = security.RecordHeads(result.Heads)
-	defer tui.OwnTerminal()()
-
-	if len(result.Heads) == 0 {
-		// Nothing found, guide the user through installing something.
-		p := tui.NewProgram(tui.NewInstallModel())
-		_, err := p.Run()
-		return err
+	m, notes := firstRunModel(result)
+	for _, n := range notes {
+		fmt.Fprintln(stdout, dimStyle.Render("  "+n))
 	}
-
-	m := tui.NewInitModel(result)
-	p := tui.NewProgram(m)
-	_, err := p.Run()
+	defer tui.OwnTerminal()()
+	_, err := tui.NewProgram(m).Run()
 	return err
+}
+
+// firstRunModel is the wizard over the heads that can run, or the install guide
+// when none can, with one note per reason the ones found cannot (#2372).
+func firstRunModel(result *probe.Result) (m tea.Model, notes []string) {
+	found := result.Heads
+	if result.Heads = result.Runnable(); len(result.Heads) > 0 {
+		return tui.NewInitModel(result), nil
+	}
+	count := map[string]int{}
+	var reasons []string
+	for _, h := range found {
+		why := executor.Unroutable(h)
+		if count[why]++; count[why] == 1 {
+			reasons = append(reasons, why)
+		}
+	}
+	for _, why := range reasons {
+		notes = append(notes, fmt.Sprintf("%d found but cannot run: %s", count[why], why))
+	}
+	return tui.NewInstallModel(), notes
 }
 
 // ── probe ─────────────────────────────────────────────────────────────────────
