@@ -132,3 +132,15 @@ func TestRunValidatorCmd_CancellationIsNotAnExitCode(t *testing.T) {
 		t.Errorf("helper %d outlived the cancelled validator", helper)
 	}
 }
+
+// A deadline keeps its own error: callers map it to max_wall_seconds_exceeded.
+func TestRunValidatorCmd_DeadlineIsNotAnExitCode(t *testing.T) {
+	tmpl, _ := testutil.HangingValidator(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+
+	_, rc, err := RunValidator(ctx, tmpl, "ignored", nil)
+	if !errors.Is(err, context.DeadlineExceeded) || rc != 0 {
+		t.Fatalf("rc = %d, err = %v, want 0 and context.DeadlineExceeded", rc, err)
+	}
+}

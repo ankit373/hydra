@@ -597,12 +597,14 @@ func TestRollback_RestoresFromEachSource(t *testing.T) {
 	})
 }
 
+// tscTemplate is only offered when the workspace actually has tsc installed,
+// naming a binary that is not there would fail every TypeScript edit at the
+// validation step and roll back a correct change.
 func TestTSCTemplate_OnlyWhenTSCIsInstalled(t *testing.T) {
 	root := t.TempDir()
+
 	if got := tscTemplate(root); got != "" {
-		t.Errorf("tscTemplate = %q with no node_modules, want empty, naming a "+
-			"binary that is not there fails every TypeScript edit at validation "+
-			"and rolls back a correct change", got)
+		t.Errorf("tscTemplate = %q with no node_modules, want empty", got)
 	}
 
 	bin := filepath.Join(root, "node_modules", ".bin")
@@ -612,15 +614,24 @@ func TestTSCTemplate_OnlyWhenTSCIsInstalled(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, "tsc"), []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if got := tscTemplate(root); !strings.Contains(got, "--noEmit") {
-		t.Errorf("tscTemplate = %q, want a type-check", got)
+
+	// No tsconfig.json: check the single file with explicit flags.
+	got := tscTemplate(root)
+	if !strings.Contains(got, "--noEmit") || !strings.Contains(got, "{file}") {
+		t.Errorf("tscTemplate = %q, want a single-file check naming {file}", got)
 	}
 
+	// With a tsconfig.json the project's own settings win, and the template
+	// checks the project rather than one file.
 	if err := os.WriteFile(filepath.Join(root, "tsconfig.json"), []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := tscTemplate(root); !strings.Contains(got, "-p ") {
+	got = tscTemplate(root)
+	if !strings.Contains(got, "-p ") {
 		t.Errorf("tscTemplate = %q, want it to use the project's tsconfig.json", got)
+	}
+	if strings.Contains(got, "{file}") {
+		t.Errorf("tscTemplate = %q, a project-wide check takes no file argument", got)
 	}
 }
 

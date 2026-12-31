@@ -7,7 +7,6 @@ package parallel
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -90,64 +89,4 @@ func (b batchOutcome) String() string {
 		parts[i] = string(r.raw)
 	}
 	return "[" + strings.Join(parts, ", ") + "]"
-}
-
-// The unit contract the reporting above rests on. Both cancellation shapes are
-// covered because the caller maps them to different answers: a deadline is
-// max_wall_seconds refusing, a cancel is the operator interrupting.
-func TestRunValidate_CancellationIsNotAnExitCode(t *testing.T) {
-	t.Run("cancel", func(t *testing.T) {
-		tmpl, fifo := testutil.HangingValidator(t)
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-
-		type result struct {
-			rc  int
-			err error
-		}
-		done := make(chan result, 1)
-		go func() {
-			rc, _, err := runValidate(ctx, tmpl, "ignored", nil)
-			done <- result{rc, err}
-		}()
-
-		helper := testutil.AwaitValidator(t, fifo, done, nil)
-		cancel()
-
-		var got result
-		select {
-		case got = <-done:
-		case <-time.After(testutil.CancelBudget):
-			_ = syscall.Kill(helper, syscall.SIGKILL)
-			const why = "the kill never reached its process group"
-			t.Fatalf("the validator did not return within %v of cancellation: %s", testutil.CancelBudget, why)
-		}
-		if !errors.Is(got.err, context.Canceled) {
-			t.Fatalf("err = %v, want context.Canceled; a killed validator must not read as a verdict", got.err)
-		}
-		if got.rc != 0 {
-			t.Errorf("rc = %d alongside a cancellation, want 0: a non-zero code here is a rejection the validator never made", got.rc)
-		}
-		if !testutil.ProcessGone(helper, 5*time.Second) {
-			_ = syscall.Kill(helper, syscall.SIGKILL)
-			t.Errorf("helper %d outlived the cancelled validator", helper)
-		}
-	})
-
-	// Only the mapping here: the kill is the same code path the cancel case
-	// above already pins down, and reading the child's pid after the deadline
-	// has killed it races a validator that may not have started yet.
-	t.Run("deadline", func(t *testing.T) {
-		tmpl, _ := testutil.HangingValidator(t)
-		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-		defer cancel()
-
-		rc, _, err := runValidate(ctx, tmpl, "ignored", nil)
-		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("err = %v, want context.DeadlineExceeded; this is what the caller maps to max_wall_seconds_exceeded", err)
-		}
-		if rc != 0 {
-			t.Errorf("rc = %d past the deadline, want 0", rc)
-		}
-	})
 }
