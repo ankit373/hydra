@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -128,7 +129,10 @@ func Edit(ctx context.Context, req Request) (*Result, error) {
 	req.File = ResolveLink(req.File)
 
 	// ── Snapshot ──────────────────────────────────────────────────────────────
-	origContent, origExisted := readFile(req.File)
+	origContent, origExisted, err := ReadFile(req.File)
+	if err != nil {
+		return failResult(req, wsName, resolved.GitRoot, "read_failed: "+err.Error()), nil
+	}
 
 	// Non-git workspaces: .hydra-bak on the FIRST edit only. It is internal/review's
 	// diff baseline, "what this file looked like before Hydra touched it", and is
@@ -216,12 +220,13 @@ func Edit(ctx context.Context, req Request) (*Result, error) {
 	e := &editRun{req: req, reg: reg, wsName: wsName, resolved: resolved,
 		origContent: origContent, origExisted: origExisted, backup: backup, m: m, fp: fp, emb: d.Embedder()}
 	res, vout, err := e.apply(ctx, dispResult)
-	if err == nil && res.ValidatorPassed != nil && !*res.ValidatorPassed && policy.Escalations(fp) > 0 {
+	if err == nil && res.RolledBack && res.ValidatorPassed != nil && !*res.ValidatorPassed && policy.Escalations(fp) > 0 {
 		res, err = e.escalate(ctx, d, editPrompt, opts, dispResult, res, vout)
 	}
 	// Only a backup THIS edit created: one an earlier edit wrote is
-	// internal/review's baseline and outlives a failed attempt.
-	if err != nil || res.Status != "ok" {
+	// internal/review's baseline and outlives a failed attempt. After a rollback
+	// that failed it is the only copy of the original left.
+	if (err != nil || res.Status != "ok") && !e.rollbackFailed {
 		cleanupBackup()
 	}
 	return res, err
@@ -240,6 +245,18 @@ type editRun struct {
 	m           markers
 	fp          policy.FilePolicy
 	emb         embed.Embedder
+
+	rollbackFailed bool
+}
+
+// rollback puts the file back, remembering when it could not.
+func (e *editRun) rollback() error {
+	err := Rollback(e.req.File, e.origContent, e.origExisted)
+	if err != nil {
+		e.rollbackFailed = true
+		return fmt.Errorf("rollback_failed, the file still holds the rejected answer: %w", err)
+	}
+	return nil
 }
 
 // escalate reruns once after the validator failed first's answer, and puts
@@ -294,26 +311,37 @@ func (e *editRun) apply(ctx context.Context, r *dispatch.Result) (*Result, strin
 	req, gitRoot := e.req, e.resolved.GitRoot
 	// A head answered, so every failure from here names it: a rejected answer
 	// is an observation about that head (#1171).
-	fail := func(msg string, passed *bool, rolledBack bool) *Result {
+	fail := func(msg string, passed *bool) *Result {
 		res := failResult(req, e.wsName, gitRoot, msg)
-		res.Head, res.ValidatorPassed, res.RolledBack = r.Head.ID, passed, rolledBack
+		res.Head, res.ValidatorPassed = r.Head.ID, passed
+		return res
+	}
+	rolledBack := func(msg string, passed *bool) *Result {
+		if err := e.rollback(); err != nil {
+			return fail(msg+"; "+err.Error(), passed)
+		}
+		res := fail(msg, passed)
+		res.RolledBack = true
 		return res
 	}
 	content, whole := extractContent(r.Output, e.m)
 	if !whole || r.Response.Truncated {
-		return fail(CutOff, nil, false), "", nil
+		return fail(CutOff, nil), "", nil
 	}
 	newContent := stripOuterFence(content)
 	if newContent == "" {
 		if e.origExisted {
-			return fail("empty_replacement", nil, false), "", nil
+			return fail("empty_replacement", nil), "", nil
 		}
-		return fail("marker_parse_failed", nil, false), "", nil
+		return fail("marker_parse_failed", nil), "", nil
 	}
 
 	// ── Atomic write ──────────────────────────────────────────────────────────
+	if err := CheckUnchanged(req.File, e.origContent, e.origExisted); err != nil {
+		return fail(err.Error(), nil), "", nil
+	}
 	if err := AtomicWrite(req.File, newContent+"\n"); err != nil {
-		return fail("write_failed: "+err.Error(), nil, false), "", nil
+		return fail("write_failed: "+err.Error(), nil), "", nil
 	}
 
 	// ── Validate ──────────────────────────────────────────────────────────────
@@ -326,14 +354,12 @@ func (e *editRun) apply(ctx context.Context, r *dispatch.Result) (*Result, strin
 			if errors.Is(verr, ErrValidatorUnavailable) {
 				// Not the head's fault and not a verdict, so nothing is
 				// recorded: validatorPassed stays nil and says so.
-				Rollback(req.File, e.origContent, e.origExisted)
-				return fail(verr.Error(), nil, true), "", nil
+				return rolledBack(verr.Error(), nil), "", nil
 			}
 			if verr != nil {
 				// Interrupted, so nothing was learned about this head. Recording
 				// it would teach the calibrator that a Ctrl+C is broken code.
-				Rollback(req.File, e.origContent, e.origExisted)
-				return nil, "", fmt.Errorf("validating %s: %w", req.File, verr)
+				return nil, "", fmt.Errorf("validating %s: %w", req.File, errors.Join(verr, e.rollback()))
 			}
 			validatorPassed = boolp(vrc == 0)
 			// The validator ran against the file this edit had already written,
@@ -346,8 +372,7 @@ func (e *editRun) apply(ctx context.Context, r *dispatch.Result) (*Result, strin
 				Passed: vrc == 0, Detail: firstLine(vout),
 			})
 			if vrc != 0 {
-				Rollback(req.File, e.origContent, e.origExisted)
-				return fail("validation_failed: "+firstLine(vout), validatorPassed, true), vout, nil
+				return rolledBack("validation_failed: "+firstLine(vout), validatorPassed), vout, nil
 			}
 		}
 	}
@@ -361,8 +386,7 @@ func (e *editRun) apply(ctx context.Context, r *dispatch.Result) (*Result, strin
 	// as an applied one.
 	if e.origExisted {
 		if why, over := e.fp.DiffExceeded(added, removed, strings.Count(e.origContent, "\n")+1); over {
-			Rollback(req.File, e.origContent, e.origExisted)
-			return fail(why, validatorPassed, true), "", nil
+			return rolledBack(why, validatorPassed), "", nil
 		}
 	}
 
@@ -638,12 +662,31 @@ func AtomicWrite(path, content string) error {
 	return nil
 }
 
-func readFile(path string) (content string, existed bool) {
+// ReadFile is what an edit starts from. Only a missing file is a new one: one
+// that cannot be read is an error, or the edit would replace it unseen (#2342).
+func ReadFile(path string) (content string, existed bool, err error) {
 	raw, err := os.ReadFile(path)
-	if err != nil {
-		return "", false
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", false, nil
 	}
-	return string(raw), true
+	if err != nil {
+		return "", false, err
+	}
+	return string(raw), true, nil
+}
+
+// CheckUnchanged refuses to write a file that is no longer what the edit read,
+// so a change saved while the model was working is kept (#2342).
+func CheckUnchanged(path, content string, existed bool) error {
+	now, nowExists, err := ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read_failed: %w", err)
+	}
+	if now != content || nowExists != existed {
+		return errors.New("file_changed: the file was changed while the model was working, " +
+			"so the edit was not written. Run it again on the new content")
+	}
+	return nil
 }
 
 // BackupPath is where a non-git edit keeps the file's first-edit baseline.
@@ -733,7 +776,7 @@ func stripOuterFence(s string) string {
 }
 
 // Rollback puts back exactly what was on disk before this edit, which is the
-// only thing a rollback may mean.
+// only thing a rollback may mean. An error means the file was not put back.
 //
 // It used to ask git or a .hydra-bak instead, and both answer a different
 // question. `git checkout -- <file>` restores HEAD, so a developer's
@@ -742,16 +785,14 @@ func stripOuterFence(s string) string {
 // a second edit has been accepted it restores the file to before the first and
 // loses the accepted one too. The correct bytes were a parameter the whole
 // time.
-func Rollback(file, origContent string, origExisted bool) {
-	if !origExisted {
-		_ = os.Remove(file)
-		return
+func Rollback(file, origContent string, origExisted bool) error {
+	if origExisted {
+		return AtomicWrite(file, origContent)
 	}
-	mode := os.FileMode(0o644)
-	if fi, err := os.Stat(file); err == nil {
-		mode = fi.Mode().Perm()
+	if err := os.Remove(file); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
 	}
-	_ = os.WriteFile(file, []byte(origContent), mode)
+	return nil
 }
 
 // RunValidator executes a validator template safely.
