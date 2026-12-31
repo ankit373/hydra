@@ -4,7 +4,9 @@ import { MCPServers, scoreText, stateText } from './MCPServers'
 import { GetMCPServers, SyncMCPRegistry } from '../bindings'
 import type { MCPPanel, MCPServer } from '../types'
 
-vi.mock('../bindings', () => ({ GetMCPServers: vi.fn(), SyncMCPRegistry: vi.fn() }))
+vi.mock('../bindings', () => ({
+  GetMCPServers: vi.fn(), SyncMCPRegistry: vi.fn(), onMCPSyncProgress: vi.fn(() => () => {}),
+}))
 const mockGet = vi.mocked(GetMCPServers)
 const mockSync = vi.mocked(SyncMCPRegistry)
 
@@ -95,7 +97,7 @@ describe('checking the registry', () => {
   // Offering the fetch is what keeps this from telling a GUI user to go run a
   // CLI command (#452).
   it('pulls the registry and reloads', async () => {
-    mockSync.mockResolvedValue({ servers: 1284 })
+    mockSync.mockResolvedValue({ servers: 1284, complete: true })
     render(<MCPServers />)
     await screen.findByRole('button', { name: /check the registry/i })
     // Counted relative to the mount, since StrictMode invokes the mount
@@ -109,7 +111,7 @@ describe('checking the registry', () => {
   })
 
   it('reports a failed pull instead of looking like it worked', async () => {
-    mockSync.mockResolvedValue({ servers: 0, error: 'registry unreachable' })
+    mockSync.mockResolvedValue({ servers: 0, complete: false, error: 'registry unreachable' })
     render(<MCPServers />)
     await screen.findByRole('button', { name: /check the registry/i })
     const before = mockGet.mock.calls.length
@@ -118,5 +120,18 @@ describe('checking the registry', () => {
     expect(await screen.findByText(/registry unreachable/)).toBeInTheDocument()
     // A failed pull must not trigger a reload that implies new data arrived.
     expect(mockGet.mock.calls.length).toBe(before)
+  })
+
+  // A run that stops part way saved what it fetched, so the view shows it (#2216).
+  it('reloads after a partial pull and says how to continue', async () => {
+    mockSync.mockResolvedValue({ servers: 6100, complete: false, error: 'stopped after 6100 servers' })
+    render(<MCPServers />)
+    await screen.findByRole('button', { name: /check the registry/i })
+    const before = mockGet.mock.calls.length
+    fireEvent.click(screen.getByRole('button', { name: /check the registry/i }))
+
+    expect(await screen.findByText(/saved 6100 server records so far/i)).toBeInTheDocument()
+    expect(screen.getByText(/check the registry again to continue/i)).toBeInTheDocument()
+    expect(mockGet.mock.calls.length).toBeGreaterThan(before)
   })
 })

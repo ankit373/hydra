@@ -54,58 +54,93 @@ type serverListResponse struct {
 	} `json:"metadata"`
 }
 
+// resumeMaxAge drops a stopped sync older than this and starts over, so a
+// listing is never stitched together from pages fetched weeks apart.
+const resumeMaxAge = 7 * 24 * time.Hour
+
 // Sync fetches the latest version of every server in the official MCP
 // registry (paginated) and writes it to the local cache. Returns the number of
-// servers written. onProgress, if non-nil, is called after every page.
+// servers fetched. onProgress, if non-nil, is called after every page with the
+// page number and server count, both counted from the start of the walk.
 //
-// If a page still fails after its retries, or the page cap is hit, the servers
-// fetched so far are written with Partial set, and Sync returns their count
-// with the error. Nothing is written when no page succeeded, or when that
-// would replace a complete cache.
+// A full walk takes longer than some callers wait. If a page still fails after
+// its retries, ctx ends, or the page cap is hit, the walk is saved and the next
+// Sync continues from the page that failed. What it has is also written to the
+// cache with Partial set, unless that would replace a complete cache.
 func Sync(ctx context.Context, onProgress func(page, serversSoFar int)) (int, error) {
-	var servers []ServerRecord
+	st := loadResume()
+	resumed := st.Cursor != ""
 	var syncErr error
-	cursor := ""
 
-	for page := 1; ; page++ {
-		if page > maxPages {
+	for {
+		if st.Pages >= maxPages {
 			syncErr = fmt.Errorf("mcp registry: stopped at the %d-page cap", maxPages)
 			break
 		}
-		resp, err := fetchPageWithRetry(ctx, pageURL(cursor))
+		resp, err := fetchPageWithRetry(ctx, pageURL(st.Cursor))
+		if err != nil && resumed && !retryable(err) {
+			// The registry no longer takes the saved cursor: start the walk again.
+			st, resumed = syncResume{StartedAt: time.Now().UTC()}, false
+			continue
+		}
 		if err != nil {
 			syncErr = err
 			break
 		}
+		resumed = false
 		for _, item := range resp.Servers {
 			srv := item.Server
 			srv.IsLatest = item.Meta.Official.IsLatest
-			servers = append(servers, srv)
+			st.Servers = append(st.Servers, srv)
 		}
+		st.Pages++
 		if onProgress != nil {
-			onProgress(page, len(servers))
+			onProgress(st.Pages, len(st.Servers))
 		}
 		if resp.Metadata.NextCursor == "" {
+			st.Cursor = ""
 			break
 		}
-		cursor = resp.Metadata.NextCursor
+		st.Cursor = resp.Metadata.NextCursor
 	}
 
-	if syncErr != nil && len(servers) == 0 {
+	n := len(st.Servers)
+	if syncErr == nil {
+		if err := writeCache(&registryCache{FetchedAt: time.Now().UTC(), Servers: st.Servers}); err != nil {
+			return 0, err
+		}
+		_ = os.Remove(resumePath())
+		return n, nil
+	}
+	if n == 0 {
 		return 0, syncErr
 	}
-	partial := syncErr != nil
-	if partial && hasCompleteCache() {
-		return 0, fmt.Errorf("mcp registry sync stopped after %d servers, kept the last complete cache: %w",
-			len(servers), syncErr)
-	}
-	if err := writeCache(&registryCache{FetchedAt: time.Now().UTC(), Servers: servers, Partial: partial}); err != nil {
+	if err := writeFileJSON(resumePath(), &st); err != nil {
 		return 0, err
 	}
-	if partial {
-		return len(servers), fmt.Errorf("mcp registry sync stopped after %d servers: %w", len(servers), syncErr)
+	stopped := fmt.Sprintf("mcp registry sync stopped after %d servers (page %d), run sync again to continue from there", n, st.Pages)
+	if hasCompleteCache() {
+		return n, fmt.Errorf("%s; kept the last complete cache until then: %w", stopped, syncErr)
 	}
-	return len(servers), nil
+	if err := writeCache(&registryCache{FetchedAt: time.Now().UTC(), Servers: st.Servers, Partial: true}); err != nil {
+		return 0, err
+	}
+	return n, fmt.Errorf("%s: %w", stopped, syncErr)
+}
+
+// loadResume returns the stopped walk to continue, or a fresh one when there
+// is none, it cannot be read, or it is older than resumeMaxAge.
+func loadResume() syncResume {
+	fresh := syncResume{StartedAt: time.Now().UTC()}
+	raw, err := os.ReadFile(resumePath())
+	if err != nil {
+		return fresh
+	}
+	var st syncResume
+	if json.Unmarshal(raw, &st) != nil || st.Cursor == "" || time.Since(st.StartedAt) > resumeMaxAge {
+		return fresh
+	}
+	return st
 }
 
 func hasCompleteCache() bool {
@@ -239,12 +274,13 @@ func newerRecord(a, b ServerRecord) bool {
 	return a.Version > b.Version
 }
 
-func writeCache(c *registryCache) error {
-	raw, err := json.MarshalIndent(c, "", "  ")
+func writeCache(c *registryCache) error { return writeFileJSON(cachePath(), c) }
+
+func writeFileJSON(path string, v any) error {
+	raw, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
-	path := cachePath()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}

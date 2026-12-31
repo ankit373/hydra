@@ -15,8 +15,18 @@ import (
 // network work; the view must not hang on it.
 const AuditTimeout = 25 * time.Second
 
-// SyncTimeout bounds pulling the official registry, which is paginated.
-const SyncTimeout = 90 * time.Second
+// SyncTimeout bounds one sync run. A full walk takes about 25 minutes, so a
+// run that stops saves its place and the next one continues from it.
+const SyncTimeout = 5 * time.Minute
+
+// MCPSyncProgressEvent carries an MCPSyncProgress after every registry page.
+const MCPSyncProgressEvent = "mcp:sync-progress"
+
+// MCPSyncProgress is how far the walk has got, counted from its first page.
+type MCPSyncProgress struct {
+	Page    int `json:"page"`
+	Servers int `json:"servers"`
+}
 
 // MCPServer is one MCP server installed on this machine.
 //
@@ -118,15 +128,23 @@ func (a *API) SyncMCPRegistry() MCPSyncResult {
 	ctx, cancel := context.WithTimeout(context.Background(), SyncTimeout)
 	defer cancel()
 
-	n, err := mcpregistry.Sync(ctx, nil)
+	var progress func(page, servers int)
+	if a.emit != nil {
+		progress = func(page, servers int) {
+			a.emit(MCPSyncProgressEvent, MCPSyncProgress{Page: page, Servers: servers})
+		}
+	}
+	n, err := mcpregistry.Sync(ctx, progress)
 	if err != nil {
 		return MCPSyncResult{Servers: n, Error: err.Error()}
 	}
-	return MCPSyncResult{Servers: n}
+	return MCPSyncResult{Servers: n, Complete: true}
 }
 
-// MCPSyncResult is how many server records the sync stored, and why it stopped if it did.
+// MCPSyncResult is how many server records the walk has so far, whether it
+// reached the last page, and why it stopped if it did not.
 type MCPSyncResult struct {
-	Servers int    `json:"servers"`
-	Error   string `json:"error,omitempty"`
+	Servers  int    `json:"servers"`
+	Complete bool   `json:"complete"`
+	Error    string `json:"error,omitempty"`
 }

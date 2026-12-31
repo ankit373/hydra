@@ -251,7 +251,14 @@ export interface MCPPanel {
 
 export interface MCPSyncResult {
   servers: number
+  complete: boolean
   error?: string
+}
+
+/** How far a registry walk has got. Mirrors api.MCPSyncProgress. */
+export interface MCPSyncProgress {
+  page: number
+  servers: number
 }
 
 /** One discovered head and whether anything can actually drive it. */

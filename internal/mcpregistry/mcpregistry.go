@@ -84,6 +84,20 @@ func cachePath() string {
 	return filepath.Join(config.Dir(), "mcp_registry_cache.json")
 }
 
+func resumePath() string {
+	return filepath.Join(config.Dir(), "mcp_registry_sync.json")
+}
+
+// syncResume is where a stopped sync picks up: the next page's cursor and
+// everything fetched before it. Kept apart from the cache so a complete cache
+// still serves audits while a refresh is part way through.
+type syncResume struct {
+	StartedAt time.Time      `json:"started_at"`
+	Cursor    string         `json:"cursor"`
+	Pages     int            `json:"pages"`
+	Servers   []ServerRecord `json:"servers"`
+}
+
 // registryCache is the on-disk shape written by Sync and read by Audit.
 type registryCache struct {
 	FetchedAt time.Time      `json:"fetched_at"`

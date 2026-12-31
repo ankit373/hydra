@@ -428,7 +428,7 @@ hyctl mcp verify &lt;tool&gt; --resource R --params '{"amount":500}' <span class
 hyctl mcp verify-chain                  <span class="c"># confirm the ledger's hash chain hasn't been tampered with</span>
 hyctl mcp log --denied                  <span class="c"># what was withheld: denied and ask alike</span>
 hyctl mcp report                        <span class="c"># allowed/denied/ask by agent and tool</span>
-hyctl mcp registry sync                 <span class="c"># pull the official MCP registry into a local cache</span>
+hyctl mcp registry sync                 <span class="c"># pull the official MCP registry into a local cache; a stopped sync continues where it left off</span>
 hyctl mcp registry scan                 <span class="c"># list MCP servers installed on this machine (identity only)</span>
 hyctl mcp registry audit                <span class="c"># resolve + score installed servers, advance lifecycle state</span>
 hyctl mcp registry export --out DIR     <span class="c"># static index.html/index.json of audited servers</span>
