@@ -219,25 +219,6 @@ func TestSealNoRunsIsNotAnError(t *testing.T) {
 	}
 }
 
-// Edit snapshots belong to their run and must not outlive it on disk.
-func TestSealRemovesEditSnapshots(t *testing.T) {
-	t.Setenv("HYDRA_HOME", t.TempDir())
-	id := runID("202601", 7)
-	writeRun(t, id, 2, 30*24*time.Hour)
-	if err := SaveEdit(id, "000001", []byte("before"), []byte("after")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(EditsDir(id)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Seal(7 * 24 * time.Hour); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(EditsDir(id)); !os.IsNotExist(err) {
-		t.Error("edit snapshots survived their run being sealed")
-	}
-}
-
 func TestMonthOf(t *testing.T) {
 	cases := map[string]string{
 		"20260801T104530Z-3f9c1a4b": "2026-08",

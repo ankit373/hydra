@@ -108,7 +108,7 @@ func TestAppend_ConcurrentWritersDoNotTear(t *testing.T) {
 	wg.Wait()
 
 	want := goroutines * perGoroutine
-	events, skipped, err := LoadCounted(Path("run-concurrent"))
+	events, skipped, err := parseLoose("run-concurrent")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,9 +131,17 @@ func TestAppend_ConcurrentWritersDoNotTear(t *testing.T) {
 	}
 }
 
+func parseLoose(runID string) ([]Event, int, error) {
+	raw, err := os.ReadFile(Path(runID))
+	if err != nil {
+		return nil, 0, err
+	}
+	return parseEvents(raw)
+}
+
 // A crash mid-write leaves a truncated tail. Silently dropping it would render
 // an incomplete run as a complete one.
-func TestLoadCounted_ReportsTruncatedTail(t *testing.T) {
+func TestParseEvents_ReportsTruncatedTail(t *testing.T) {
 	tempHome(t)
 	l := New("run-trunc")
 	for i := 0; i < 3; i++ {
@@ -151,7 +159,7 @@ func TestLoadCounted_ReportsTruncatedTail(t *testing.T) {
 	}
 	f.Close()
 
-	events, skipped, err := LoadCounted(Path("run-trunc"))
+	events, skipped, err := parseLoose("run-trunc")
 	if err != nil {
 		t.Fatal(err)
 	}
