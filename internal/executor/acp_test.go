@@ -43,8 +43,8 @@ func TestACPExecutor_ReturnsFinalText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The fake's permission request is refused: nothing answers it yet (#1905).
-	if resp.Output != "hello world [selected:no]" {
+	// No policy is configured, so the ledger's default allows the command.
+	if resp.Output != "hello world [selected:yes]" {
 		t.Errorf("Output = %q", resp.Output)
 	}
 	if resp.FinishReason != "end_turn" || !resp.TokensEstimated || resp.OutputTokens == 0 || resp.Model != "fake-agent" {

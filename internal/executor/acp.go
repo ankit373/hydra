@@ -14,8 +14,7 @@ import (
 )
 
 // ACPExecutor runs one ACP session per request against an [[acp]] agent and
-// returns its final text. Permission requests are refused until the ledger
-// answers them (#1905), so an agent that must ask before acting cannot act.
+// returns its final text. The ledger policy answers its permission requests.
 type ACPExecutor struct{}
 
 func (e *ACPExecutor) Execute(ctx context.Context, req Request) (*Response, error) {
@@ -37,7 +36,7 @@ func (e *ACPExecutor) Execute(ctx context.Context, req Request) (*Response, erro
 		prompt = req.System + "\n\n" + prompt
 	}
 	start := time.Now()
-	res, err := acp.Run(ctx, acp.Config{Command: h.Executable, Args: args, Env: env}, "", prompt, acp.Handler{})
+	res, err := acp.Run(ctx, acp.Config{Command: h.Executable, Args: args, Env: env}, "", prompt, acp.Handler{OnPermission: ledgerPermission(h, req.Prompt)})
 	if err != nil {
 		return nil, &CLIError{Head: h.ID, Err: err, Stderr: res.Stderr}
 	}
