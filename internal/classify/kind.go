@@ -3,17 +3,27 @@
 package classify
 
 import (
+	"cmp"
+	"fmt"
 	"regexp"
+	"slices"
 	"strings"
+
+	"github.com/ankit373/hydra/internal/trust"
 )
 
-// BasisRule marks a kind named by the plain rules below, with no model asked.
-const BasisRule = "rule"
+// BasisRule marks a kind named by the plain rules below, with no model asked;
+// BasisExamples one the nearest verified examples agreed on.
+const (
+	BasisRule     = "rule"
+	BasisExamples = "examples"
+)
 
 // KindGuess is the kind of work a prompt asks for and how it was named. Sure
 // is false when no rule fired or rules for two kinds did; Kind is then empty.
 type KindGuess struct {
 	Kind  string `json:"kind,omitempty"`
+	Area  string `json:"area,omitempty"`
 	Basis string `json:"basis"`
 	Sure  bool   `json:"sure"`
 	Rule  string `json:"rule,omitempty"`
@@ -108,4 +118,87 @@ func instructionOf(prompt string) string {
 		}
 	}
 	return b.String()
+}
+
+// KindShare and KindMinVotes are how clearly the nearest examples must agree:
+// one kind holding this share of the votes, from at least this many examples.
+const (
+	KindShare    = 0.7
+	KindMinVotes = MinNeighbours
+)
+
+// KindNear lets the k nearest verified examples vote on the kind. Sure only
+// when the neighbourhood is closer than the corpus baseline and one kind holds
+// KindShare of the votes; the area is theirs when they agree on it too.
+func KindNear(c *Corpus, vec []float32) KindGuess {
+	return c.kindNear(vec, -1, KindShare)
+}
+
+func (c *Corpus) kindNear(vec []float32, holdOut int, share float64) KindGuess {
+	g := KindGuess{Basis: BasisExamples}
+	if c == nil {
+		return g
+	}
+	idx, _, err := c.nearest(vec, DefaultK, holdOut)
+	if err != nil {
+		return g
+	}
+	kinds, areas := map[string]int{}, map[string]map[string]int{}
+	votes := 0
+	for _, i := range idx {
+		kind, area, ok := kindKey(c.Examples[i].Domain)
+		if !ok {
+			continue
+		}
+		votes++
+		kinds[kind]++
+		if areas[kind] == nil {
+			areas[kind] = map[string]int{}
+		}
+		areas[kind][area]++
+	}
+	top, n := majority(kinds)
+	if n < KindMinVotes || float64(n) < share*float64(votes) {
+		g.Rule = fmt.Sprintf("%d of %d", n, votes)
+		return g
+	}
+	g.Kind, g.Sure, g.Rule = top, true, fmt.Sprintf("%d of %d", n, votes)
+	g.Area = trust.DefaultArea
+	if area, m := majority(areas[top]); float64(m) >= share*float64(n) {
+		g.Area = area
+	}
+	return g
+}
+
+// majority is the key with the most votes, ties to the smaller key.
+func majority(votes map[string]int) (string, int) {
+	best, n := "", 0
+	for k, v := range votes {
+		if v > n || (v == n && k < best) {
+			best, n = k, v
+		}
+	}
+	return best, n
+}
+
+// kindKey splits a <kind>.<area> domain, refusing a kind outside trust.Kinds.
+func kindKey(domain string) (kind, area string, ok bool) {
+	kind, area, _ = strings.Cut(trust.Domain(domain), ".")
+	if !slices.Contains(trust.Kinds, kind) {
+		return "", "", false
+	}
+	return kind, cmp.Or(area, trust.DefaultArea), true
+}
+
+// Classify names the kind of work: the rules first, then the nearest verified
+// examples when the rules are not sure. Not sure when neither is.
+func Classify(prompt string, hasTools bool, vec []float32, c *Corpus) KindGuess {
+	rules := KindOf(prompt, hasTools)
+	if rules.Sure {
+		return rules
+	}
+	if g := KindNear(c, vec); g.Sure {
+		return g
+	}
+	return rules
 }
