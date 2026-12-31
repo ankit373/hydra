@@ -7,10 +7,9 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
 
-	"github.com/ankit373/hydra/internal/util"
+	"github.com/ankit373/hydra/internal/store"
 )
 
 // ring is the credential-store API go-keyring exposes, narrowed so a test can
@@ -112,40 +111,16 @@ func readJSON(path string, v any) error {
 	return json.Unmarshal(b, v)
 }
 
-// update is a locked read-modify-write, renamed into place so a crash leaves
-// the old file whole. CreateTemp makes the file 0600 before a byte is written.
+// update is a locked read-modify-write of a JSON file.
 func update[T any](path string, edit func(*T)) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	lock, err := util.Lock(util.LockPath(path))
-	if err != nil {
-		return err
-	}
-	defer lock.Unlock()
-
-	var v T
-	if err := readJSON(path, &v); err != nil {
-		return err
-	}
-	edit(&v)
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
-	}
-
-	tmp, err := os.CreateTemp(dir, ".keystore-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(b); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return store.Update(path, func(old []byte) ([]byte, error) {
+		var v T
+		if old != nil {
+			if err := json.Unmarshal(old, &v); err != nil {
+				return nil, err
+			}
+		}
+		edit(&v)
+		return json.MarshalIndent(v, "", "  ")
+	})
 }

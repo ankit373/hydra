@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ankit373/hydra/internal/store"
 	"github.com/ankit373/hydra/internal/trust"
-	"github.com/ankit373/hydra/internal/util"
 )
 
 const (
@@ -129,21 +129,7 @@ func appendLine(path string, rec any) error {
 		return err
 	}
 	ignoreCorpusDir(filepath.Dir(path))
-	lock, err := util.Lock(util.LockPath(path))
-	if err != nil {
-		return err
-	}
-	defer lock.Unlock()
-
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(append(raw, '\n')); err != nil {
-		f.Close()
-		return err
-	}
-	return f.Close()
+	return store.Append(path, raw)
 }
 
 // Joint folds the log into one Answer per answer key, the span id when the
