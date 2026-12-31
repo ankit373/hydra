@@ -145,7 +145,7 @@ func (e *HTTPExecutor) streamAnthropic(ctx context.Context, req Request, onDelta
 	answer.Truncated = sink.truncated()
 	answer.TTFT = sink.firstTokenAt()
 	answer.ToolCalls = tools.done()
-	answer.FinishReason = finish
+	answer.stopped(finish)
 	return answer, nil
 }
 

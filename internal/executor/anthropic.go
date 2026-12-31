@@ -183,7 +183,7 @@ func anthropicFinish(stop string) string {
 		return ""
 	case "tool_use":
 		return "tool_calls"
-	case "max_tokens":
+	case "max_tokens", "model_context_window_exceeded":
 		return "length"
 	default:
 		// end_turn, stop_sequence, and anything added later: the model stopped.
