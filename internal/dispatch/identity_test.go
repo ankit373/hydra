@@ -3,6 +3,7 @@
 package dispatch
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -66,15 +67,15 @@ func newTestDispatcher() *Dispatcher {
 
 // The bug: every row in the real cost.jsonl carried run_id:"" because these
 // read env vars nothing ever set. They must now always be populated.
-func TestLogDispatch_IdentityIsNeverEmpty(t *testing.T) {
+func TestDispatch_IdentityIsNeverEmpty(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("HYDRA_RUN_ID", "")
 	t.Setenv("HYDRA_TASK_ID", "")
 
-	d := newTestDispatcher()
-	if err := d.logDispatch(logResult(), "a prompt", Options{}, logPick(1), "0102030405060708"); err != nil {
+	head, _ := recordingHead(t, "h1", "ok")
+	if _, err := liveDispatcher(head).Dispatch(context.Background(), "a prompt", Options{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -140,14 +141,14 @@ func TestLogDispatch_ExplicitBeatsEnv(t *testing.T) {
 
 // An external orchestrator that exports HYDRA_RUN_ID to group several hyctl
 // invocations must still be honoured when no explicit value is passed.
-func TestLogDispatch_EnvUsedWhenNoExplicit(t *testing.T) {
+func TestDispatch_EnvUsedWhenNoExplicit(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("HYDRA_RUN_ID", "orchestrator-run")
 
-	d := newTestDispatcher()
-	if err := d.logDispatch(logResult(), "p", Options{}, logPick(1), "0102030405060708"); err != nil {
+	head, _ := recordingHead(t, "h1", "ok")
+	if _, err := liveDispatcher(head).Dispatch(context.Background(), "p", Options{}); err != nil {
 		t.Fatal(err)
 	}
 	rows := readLog(t, home, "cost.jsonl")

@@ -12,7 +12,6 @@ import (
 	"github.com/ankit373/hydra/internal/dispatch"
 	"github.com/ankit373/hydra/internal/provider"
 	"github.com/ankit373/hydra/internal/rank"
-	"github.com/ankit373/hydra/internal/runid"
 	"github.com/ankit373/hydra/internal/trust"
 )
 
@@ -67,11 +66,6 @@ func (s *Swarm) RunSPRT(ctx context.Context, prompt string, opts Options) (*SPRT
 	if err != nil {
 		return nil, err
 	}
-
-	// Resolved once, here, because ResolveTask mints a fresh id when the caller
-	// named none: calling it again below would log the samples under one span
-	// and report another, which is the #1144 join broken in a new place.
-	opts.TaskID = runid.ResolveTask(opts.TaskID)
 
 	opts.progress = &progressSink{fn: opts.OnProgress}
 	selected, err := s.admit(ctx, prompt, &opts, false)

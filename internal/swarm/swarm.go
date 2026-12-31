@@ -316,7 +316,9 @@ func (s *Swarm) admit(ctx context.Context, prompt string, opts *Options, dryRun 
 		c := policy.Classify(prompt)
 		opts.Classification = &c
 	}
-	opts.RunID = runid.ResolveRun(opts.RunID)
+	// Resolved once, here: each call mints a new id when none was passed, and every
+	// log of this run, the judge's included, has to agree on it (#1144, #2353).
+	opts.RunID, opts.TaskID = runid.ResolveRun(opts.RunID), runid.ResolveTask(opts.TaskID)
 	g, err := s.d.Guard(ctx, "hydra-swarm", prompt, dispatch.Options{
 		TierHint: opts.tier(), LocalOnly: opts.LocalOnly, System: opts.System, HandoffFile: opts.HandoffFile,
 		Resource: opts.Resource, RunID: opts.RunID, Classification: opts.Classification, DryRun: dryRun,
