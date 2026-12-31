@@ -46,9 +46,24 @@ type Cascade struct {
 	NeedsVerdict bool
 
 	confidences []float64
+	verdicts    [][]Ruling
 	spent       float64
 	decision    Decision
 	accepted    int // index of the accepted answer, valid when decision is Accepted
+}
+
+// Ruling is one verifier's verdict on one answer, kept for the eval corpus.
+type Ruling struct {
+	Source string
+	oracle.Verdict
+}
+
+// Rulings is every verdict the i-th judged answer got, measured or not.
+func (c *Cascade) Rulings(i int) []Ruling {
+	if i < 0 || i >= len(c.verdicts) {
+		return nil
+	}
+	return c.verdicts[i]
 }
 
 // ChatOutcome is which judged answer to serve and why the cascade stopped.
@@ -65,18 +80,22 @@ func (c *Cascade) Judge(ctx context.Context, a Answer) (next bool, reason string
 	p := min(max(a.PPass, pPassFloor), 1-pPassFloor)
 	logOdds := math.Log(p / (1 - p))
 	measured, evidence := false, 0.0
+	var rulings []Ruling
 	for _, v := range c.Verifiers {
-		// An unmeasured verifier's LLR is the Beta prior's, which reads like evidence and is not.
-		if ok, _ := oracle.Measured(c.Cal, v.Source, c.Domain); !ok {
-			continue
-		}
-		measured = true
+		// Every verifier runs, so its verdict can be filed and it can become measured;
+		// an unmeasured one's LLR is the Beta prior's, which reads like evidence and is not.
+		ok, _ := oracle.Measured(c.Cal, v.Source, c.Domain)
+		measured = measured || ok
 		verdict, err := v.Oracle.Verify(ctx, a.Text, trust.Task{Domain: c.Domain})
 		if err != nil {
 			continue
 		}
-		evidence += oracle.LLR(c.Cal, v.Source, c.Domain, verdict)
+		rulings = append(rulings, Ruling{Source: v.Source, Verdict: verdict})
+		if ok {
+			evidence += oracle.LLR(c.Cal, v.Source, c.Domain, verdict)
+		}
 	}
+	c.verdicts = append(c.verdicts, rulings)
 	logOdds += evidence
 	conf := 1 / (1 + math.Exp(-logOdds))
 	c.confidences = append(c.confidences, conf)
