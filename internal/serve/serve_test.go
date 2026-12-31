@@ -315,7 +315,7 @@ func TestServe_StopsWhenTheContextIsDone(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- Serve(ctx, ln, Handler(&stubRouter{}, nil, nil, "")) }()
+	go func() { done <- Serve(ctx, ln, Handler(&stubRouter{}, nil, nil, ""), "") }()
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("shutdown returned %v", err)

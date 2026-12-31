@@ -21,6 +21,10 @@ const (
 	DefaultPerMinute   = 120
 )
 
+// failedPerMinute caps answers to requests with a bad token. Past it they get a 429,
+// so a misconfigured client backs off. The right token is always let through.
+const failedPerMinute = 30
+
 // Option changes what Serve accepts.
 type Option func(*gate)
 
@@ -61,17 +65,36 @@ type gate struct {
 	origins     []string
 	maxInFlight int
 	perMinute   int
+	token       string // checked before any limit, so only its holder can use them up
 
 	slots chan struct{}
 	now   func() time.Time
 
-	mu          sync.Mutex
-	windowStart time.Time
-	windowCount int
+	mu       sync.Mutex
+	requests window
+	failed   window
 }
 
-func newGate(next http.Handler, bound net.Addr, opts ...Option) *gate {
-	g := &gate{next: next, maxInFlight: DefaultMaxInFlight, perMinute: DefaultPerMinute, now: time.Now}
+// window counts events in one minute.
+type window struct {
+	start time.Time
+	count int
+}
+
+// take counts one event, or says how many seconds until the next may be.
+func (w *window) take(now time.Time, limit int) (int, bool) {
+	if now.Sub(w.start) >= time.Minute {
+		w.start, w.count = now, 0
+	}
+	if w.count >= limit {
+		return int(math.Ceil((time.Minute - now.Sub(w.start)).Seconds())), false
+	}
+	w.count++
+	return 0, true
+}
+
+func newGate(next http.Handler, bound net.Addr, token string, opts ...Option) *gate {
+	g := &gate{next: next, token: token, maxInFlight: DefaultMaxInFlight, perMinute: DefaultPerMinute, now: time.Now}
 	g.hosts = boundHosts(bound)
 	for _, o := range opts {
 		o(g)
@@ -117,6 +140,17 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 	}
+	if g.token != "" && !authorized(req, g.token) {
+		g.mu.Lock()
+		wait, ok := g.failed.take(g.now(), failedPerMinute)
+		g.mu.Unlock()
+		if !ok {
+			tooMany(w, wait, "too many requests with a missing or wrong bearer token")
+			return
+		}
+		writeError(w, http.StatusUnauthorized, badToken)
+		return
+	}
 	if req.Method != http.MethodPost {
 		g.next.ServeHTTP(w, req)
 		return
@@ -126,14 +160,18 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	if wait, ok := g.admit(); !ok {
-		w.Header().Set("Retry-After", strconv.Itoa(wait))
-		writeError(w, http.StatusTooManyRequests, "too many requests to this server; retry shortly")
+		tooMany(w, wait, "too many requests to this server; retry shortly")
 		return
 	}
 	if g.slots != nil {
 		defer func() { <-g.slots }()
 	}
 	g.next.ServeHTTP(w, req)
+}
+
+func tooMany(w http.ResponseWriter, wait int, msg string) {
+	w.Header().Set("Retry-After", strconv.Itoa(wait))
+	writeError(w, http.StatusTooManyRequests, msg)
 }
 
 // admit takes an in-flight slot and a place in this minute's count, or says
@@ -151,18 +189,11 @@ func (g *gate) admit() (int, bool) {
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	now := g.now()
-	if now.Sub(g.windowStart) >= time.Minute {
-		g.windowStart, g.windowCount = now, 0
+	wait, ok := g.requests.take(g.now(), g.perMinute)
+	if !ok && g.slots != nil {
+		<-g.slots
 	}
-	if g.windowCount >= g.perMinute {
-		if g.slots != nil {
-			<-g.slots
-		}
-		return int(math.Ceil((time.Minute - now.Sub(g.windowStart)).Seconds())), false
-	}
-	g.windowCount++
-	return 0, true
+	return wait, ok
 }
 
 // requestHost normalises a Host header; one with no port is on port 80.

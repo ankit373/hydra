@@ -23,7 +23,7 @@ func serveOn(t *testing.T, r Router, opts ...Option) string {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- Serve(ctx, ln, Handler(r, nil, nil, ""), opts...) }()
+	go func() { done <- Serve(ctx, ln, Handler(r, nil, nil, ""), "", opts...) }()
 	t.Cleanup(func() {
 		cancel()
 		if err := <-done; err != nil {
@@ -144,7 +144,7 @@ func TestServe_AcceptsTheConfiguredAddress(t *testing.T) {
 
 // --addr naming a wildcard must not narrow a wildcard bind to that literal.
 func TestGate_AWildcardAddrStillAcceptsAnyHost(t *testing.T) {
-	g := newGate(Handler(&stubRouter{}, nil, nil, ""), &net.TCPAddr{IP: net.IPv4zero, Port: 8788}, AllowHost("0.0.0.0:8788"))
+	g := newGate(Handler(&stubRouter{}, nil, nil, ""), &net.TCPAddr{IP: net.IPv4zero, Port: 8788}, "", AllowHost("0.0.0.0:8788"))
 	req := httptest.NewRequest(http.MethodGet, "http://myhost.lan:8788/v1/models", nil)
 	w := httptest.NewRecorder()
 	g.ServeHTTP(w, req)
@@ -191,7 +191,7 @@ var loopbackAddr = &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8787}
 
 func TestGate_RefusesOverTheInFlightCap(t *testing.T) {
 	b := &blockingRouter{entered: make(chan struct{}), release: make(chan struct{})}
-	g := newGate(Handler(b, nil, nil, ""), loopbackAddr, Limit(1, 0))
+	g := newGate(Handler(b, nil, nil, ""), loopbackAddr, "", Limit(1, 0))
 
 	first := make(chan int)
 	go func() { first <- postJSON(t, g).Code }()
@@ -213,7 +213,7 @@ func TestGate_RefusesOverTheInFlightCap(t *testing.T) {
 
 func TestGate_RefusesOverThePerMinuteCap(t *testing.T) {
 	now := time.Unix(1_000_000, 0)
-	g := newGate(Handler(&stubRouter{}, nil, nil, ""), loopbackAddr, Limit(0, 2))
+	g := newGate(Handler(&stubRouter{}, nil, nil, ""), loopbackAddr, "", Limit(0, 2))
 	g.now = func() time.Time { return now }
 
 	for i := range 2 {
@@ -228,5 +228,43 @@ func TestGate_RefusesOverThePerMinuteCap(t *testing.T) {
 	now = now.Add(time.Minute)
 	if code := postJSON(t, g).Code; code != http.StatusOK {
 		t.Errorf("next minute: status %d, want 200", code)
+	}
+}
+
+// Anyone who can reach the port can send requests with no token. They must not
+// use up the real client's minute, and they have a limit of their own.
+func TestGate_BadTokensDoNotUseUpTheRate(t *testing.T) {
+	const limit = 5
+	g := newGate(Handler(&stubRouter{}, nil, nil, "right"), &net.TCPAddr{IP: net.IPv4zero, Port: 8787},
+		"right", Limit(1, limit))
+	now := time.Unix(1_000_000, 0)
+	g.now = func() time.Time { return now }
+	post := func(token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(chatBody))
+		req.Header.Set("Content-Type", "application/json")
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		w := httptest.NewRecorder()
+		g.ServeHTTP(w, req)
+		return w
+	}
+
+	for i := range failedPerMinute {
+		if got := post([]string{"", "wrong"}[i%2]).Code; got != http.StatusUnauthorized {
+			t.Fatalf("bad token %d: status %d, want 401", i+1, got)
+		}
+	}
+	w := post("wrong")
+	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" {
+		t.Errorf("over the failed-login limit: status %d, Retry-After %q; want a 429 that says when", w.Code, w.Header().Get("Retry-After"))
+	}
+	for i := range limit {
+		if got := post("right").Code; got != http.StatusOK {
+			t.Errorf("request %d with the right token: status %d, want 200", i+1, got)
+		}
+	}
+	if got := post("right").Code; got != http.StatusTooManyRequests {
+		t.Errorf("status %d past the server's own limit, want 429", got)
 	}
 }

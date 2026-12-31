@@ -155,10 +155,11 @@ func Handler(r Router, d Decider, c Checker, token string) http.Handler {
 // listener out from under it would spend money and discard the answer.
 //
 // Every request must name the bound address as its Host, carry no Origin
-// outside AllowOrigins, and POST JSON, within the Limit caps.
-func Serve(ctx context.Context, ln net.Listener, h http.Handler, opts ...Option) error {
+// outside AllowOrigins, carry token when it is set, and POST JSON, within the
+// Limit caps.
+func Serve(ctx context.Context, ln net.Listener, h http.Handler, token string, opts ...Option) error {
 	srv := &http.Server{
-		Handler: newGate(h, ln.Addr(), opts...),
+		Handler: newGate(h, ln.Addr(), token, opts...),
 		// No write timeout: a routed dispatch can take minutes on a local
 		// head, and a deadline here would cut off an answer already paid for.
 		ReadHeaderTimeout: 10 * time.Second,
@@ -402,10 +403,12 @@ func parseRoute(model string) (Route, error) {
 	return Route{Enum: strings.ToUpper(rest)}, nil
 }
 
+const badToken = "missing or wrong bearer token"
+
 func guard(token string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		if token != "" && !authorized(req, token) {
-			writeError(w, http.StatusUnauthorized, "missing or wrong bearer token")
+			writeError(w, http.StatusUnauthorized, badToken)
 			return
 		}
 		next(w, req)
