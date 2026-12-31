@@ -47,7 +47,7 @@ func batchCorpus(t *testing.T) []evalset.Example {
 // from. It validated the file it wrote and then recorded nothing at all, not
 // even the calibration outcome hyctl edit records (#999).
 func TestEdit_BatchFilesTheVerifiedExample(t *testing.T) {
-	repo := editSandbox(t, marked("package main // GOOD\n"))
+	repo := editSandbox(t, marked("package main\n", "package main // GOOD\n"))
 	writeWorkspaceYAML(t, repo, contentValidator(t, "GOOD"))
 
 	file := filepath.Join(repo, "a.go")
@@ -81,7 +81,7 @@ func TestEdit_BatchFilesTheVerifiedExample(t *testing.T) {
 // The rejection is the more useful record, and it has to be filed before the
 // rollback restores content the head never wrote.
 func TestEdit_BatchFilesTheRejectionBeforeRollingBack(t *testing.T) {
-	repo := editSandbox(t, marked("package main // BAD\n"))
+	repo := editSandbox(t, marked("package main\n", "package main // BAD\n"))
 	writeWorkspaceYAML(t, repo, contentValidator(t, "GOOD"))
 
 	file := filepath.Join(repo, "a.go")
@@ -110,7 +110,7 @@ func TestEdit_BatchFilesTheRejectionBeforeRollingBack(t *testing.T) {
 // pass is the mislabelling #982 removed. hyctl edit already refuses to; the two
 // paths must not disagree about what counts as evidence.
 func TestEdit_BatchWithNoValidatorFilesNothing(t *testing.T) {
-	repo := editSandbox(t, marked("package main\n"))
+	repo := editSandbox(t, marked("package main\n", "package main\n"))
 	writeWorkspaceYAML(t, repo, "")
 
 	file := filepath.Join(repo, "a.go")
@@ -128,7 +128,7 @@ func TestEdit_BatchWithNoValidatorFilesNothing(t *testing.T) {
 
 // validate:false is the same argument by a different route.
 func TestEdit_BatchWithValidationDisabledFilesNothing(t *testing.T) {
-	repo := editSandbox(t, marked("package main // GOOD\n"))
+	repo := editSandbox(t, marked("package main\n", "package main // GOOD\n"))
 	writeWorkspaceYAML(t, repo, contentValidator(t, "GOOD"))
 
 	file := filepath.Join(repo, "a.go")

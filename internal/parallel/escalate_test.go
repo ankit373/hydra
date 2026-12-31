@@ -24,9 +24,9 @@ import (
 // b.go always and any other file only when it holds "good".
 func escalateBatch(t *testing.T) string {
 	t.Helper()
-	repo := editSandbox(t, marked("package main // bad"))
+	repo := editSandbox(t, marked("package main\n", "package main // bad"))
 	bin := os.Getenv("PATH")
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(testutil.EchoScript(marked("package main // good"))), 0o700); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(testutil.EchoScript(marked("package main\n", "package main // good"))), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	script := filepath.Join(t.TempDir(), "validate.sh")

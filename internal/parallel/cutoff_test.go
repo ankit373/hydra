@@ -43,7 +43,7 @@ func anthropicReply(t *testing.T, text, stop string, during ...func()) *int {
 // markers in it, the same as `hyctl edit` (#2341).
 func TestEdit_LengthStoppedAnswerIsRefused(t *testing.T) {
 	repo := editSandbox(t, "unused")
-	sent := anthropicReply(t, marked("line1"), "max_tokens")
+	sent := anthropicReply(t, marked("line1\nline2\n", "line1"), "max_tokens")
 	file := filepath.Join(repo, "a.txt")
 	original := "line1\nline2\n"
 	if err := os.WriteFile(file, []byte(original), 0o644); err != nil {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ankit373/hydra/internal/config"
+	"github.com/ankit373/hydra/internal/editor"
 	"github.com/ankit373/hydra/internal/mcpregistry"
 	"github.com/ankit373/hydra/internal/runlog"
 	"github.com/ankit373/hydra/internal/testutil"
@@ -73,8 +74,10 @@ func dispatchable(t *testing.T, reply string) (s *testutil.Sandbox, repo string)
 	return s, cwd
 }
 
-func marked(content string) string {
-	return "<<<HYDRA_FILE_START>>>\n" + content + "\n<<<HYDRA_FILE_END>>>"
+// marked is an answer between the markers an edit of a file holding current asks for.
+func marked(current, content string) string {
+	_, m := editor.EditPrompt("", "", current, true)
+	return m.Start + "\n" + content + "\n" + m.End
 }
 
 // ── dispatch, executed for real ───────────────────────────────────────────────
@@ -517,7 +520,7 @@ func TestCLI_Edit_SucceedsAndRecordsTheEdit(t *testing.T) {
 // ── parallel, executed for real ───────────────────────────────────────────────
 
 func TestCLI_Parallel_RunsABatchAndPersistsIt(t *testing.T) {
-	_, repo := dispatchable(t, marked("edited content"))
+	_, repo := dispatchable(t, marked("before\n", "edited content"))
 
 	a := filepath.Join(repo, "a.txt")
 	b := filepath.Join(repo, "b.txt")

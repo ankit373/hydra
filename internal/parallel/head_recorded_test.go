@@ -16,7 +16,7 @@ import (
 // then only find a head in last_edit.json, which a batch never writes, so a
 // human's approve or reject trained nothing (#1032).
 func TestEdit_TheResultAndTheReviewLogBothNameTheHead(t *testing.T) {
-	repo := editSandbox(t, marked("package main\n\nfunc main() {}"))
+	repo := editSandbox(t, marked("package main\n", "package main\n\nfunc main() {}"))
 	file := filepath.Join(repo, "main.go")
 	if err := os.WriteFile(file, []byte("package main\n"), 0o644); err != nil {
 		t.Fatal(err)

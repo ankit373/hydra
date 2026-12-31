@@ -17,7 +17,7 @@ func TestEdit_KeepsLineEndings(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := editSandbox(t, "unused")
-			anthropicReply(t, marked(tc.answer), "end_turn")
+			anthropicReply(t, marked(tc.before, tc.answer), "end_turn")
 			file := filepath.Join(repo, "a.txt")
 			if err := os.WriteFile(file, []byte(tc.before), 0o644); err != nil {
 				t.Fatal(err)
