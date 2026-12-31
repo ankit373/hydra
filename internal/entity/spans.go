@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -75,17 +74,17 @@ func LoadReports(path string) (map[string]Measured, error) {
 
 // SaveReport records head's report, keeping every other head's, in a 0600 file.
 func SaveReport(path, head string, r Report, at time.Time) error {
-	all, err := LoadReports(path)
-	if err != nil {
-		return err
-	}
-	all[head] = Measured{Report: r, MeasuredAt: at.UTC()}
-	raw, err := json.MarshalIndent(all, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	return store.WriteThrough(path, raw)
+	return store.UpdateThrough(path, func(old []byte) ([]byte, error) {
+		all := map[string]Measured{}
+		if old != nil {
+			if err := json.Unmarshal(old, &all); err != nil {
+				return nil, err
+			}
+		}
+		if all == nil { // the file held JSON null
+			all = map[string]Measured{}
+		}
+		all[head] = Measured{Report: r, MeasuredAt: at.UTC()}
+		return json.MarshalIndent(all, "", "  ")
+	})
 }

@@ -96,3 +96,32 @@ func TestWriteThrough_WritesInPlaceWhereItCannotReplace(t *testing.T) {
 		t.Errorf("a device: %v", err)
 	}
 }
+
+func TestUpdateThrough_FollowsALinkAndNeedsNoLockFile(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "home")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	real, link := filepath.Join(root, "models.json"), filepath.Join(dir, "models.json")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	add := func(old []byte) ([]byte, error) { return append(old, 'x'), nil }
+	if err := UpdateThrough(link, add); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(link + ".lock"); err != nil {
+		t.Fatalf("no lock was taken: %v", err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if err := UpdateThrough(link, add); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, real); got != "xx" {
+		t.Errorf("the linked file holds %q, want xx", got)
+	}
+}

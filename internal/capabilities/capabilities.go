@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -329,39 +330,48 @@ func SaveOverlay(path string, entries []Entry) error {
 // AddModel upserts an entry in the overlay by ID and returns whether it replaced
 // an existing overlay entry.
 func AddModel(path string, e Entry) (replaced bool, err error) {
-	entries, err := LoadOverlay(path)
-	if err != nil {
-		return false, err
-	}
 	e.Source = "user"
-	for i := range entries {
-		if entries[i].ID == e.ID {
+	err = updateOverlay(path, func(entries []Entry) ([]Entry, error) {
+		if i := indexOf(entries, e.ID); i >= 0 {
+			replaced = true
 			entries[i] = e
-			return true, SaveOverlay(path, entries)
+			return entries, nil
 		}
-	}
-	entries = append(entries, e)
-	return false, SaveOverlay(path, entries)
+		return append(entries, e), nil
+	})
+	return replaced, err
 }
 
 // RemoveModel deletes an entry from the overlay by ID; returns whether it existed.
 func RemoveModel(path, id string) (removed bool, err error) {
-	entries, err := LoadOverlay(path)
-	if err != nil {
-		return false, err
-	}
-	out := entries[:0]
-	for _, e := range entries {
-		if e.ID == id {
-			removed = true
-			continue
+	err = updateOverlay(path, func(entries []Entry) ([]Entry, error) {
+		if indexOf(entries, id) < 0 {
+			return nil, store.ErrNoChange
 		}
-		out = append(out, e)
-	}
-	if !removed {
-		return false, nil
-	}
-	return true, SaveOverlay(path, out)
+		removed = true
+		return slices.DeleteFunc(entries, func(e Entry) bool { return e.ID == id }), nil
+	})
+	return removed, err
+}
+
+func indexOf(entries []Entry, id string) int {
+	return slices.IndexFunc(entries, func(e Entry) bool { return e.ID == id })
+}
+
+func updateOverlay(path string, edit func([]Entry) ([]Entry, error)) error {
+	return store.UpdateThrough(path, func(old []byte) ([]byte, error) {
+		var entries []Entry
+		if old != nil {
+			if err := json.Unmarshal(old, &entries); err != nil {
+				return nil, err
+			}
+		}
+		entries, err := edit(entries)
+		if err != nil {
+			return nil, err
+		}
+		return json.MarshalIndent(entries, "", "  ")
+	})
 }
 
 // HeuristicCapScore estimates a provisional capScore from a model id/name, used

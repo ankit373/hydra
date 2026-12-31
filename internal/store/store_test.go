@@ -101,6 +101,16 @@ func TestUpdate_EditsWhatIsThere(t *testing.T) {
 	}
 }
 
+func TestUpdate_ErrNoChangeLeavesTheFileAlone(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "x")
+	if err := Update(path, func([]byte) ([]byte, error) { return []byte("lost"), ErrNoChange }); err != nil {
+		t.Errorf("err = %v, want none", err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the file was made: %v", err)
+	}
+}
+
 // A path that cannot be read is an error, or edit would start from nothing and
 // replace what is there.
 func TestUpdate_AnUnreadableFileIsAnError(t *testing.T) {
