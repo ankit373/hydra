@@ -53,6 +53,8 @@ type Options struct {
 	Cmd bool // allow cmd: checks; only for specs the local user typed
 	// Dir runs cmd: checks there. A command may then leave out {answer} and {file}, since it judges the directory.
 	Dir string
+	// Offline runs cmd: checks with no network where the platform can cut it.
+	Offline bool
 }
 
 // Check is one parsed check.
@@ -95,7 +97,7 @@ func Parse(spec, prompt string, opt Options) (Check, error) {
 		if len(fields) == 0 {
 			return Check{}, errors.New("cmd: needs a command")
 		}
-		o := &oracle.CommandOracle{Template: arg, Source: "verifier:" + fields[0], Dir: opt.Dir, Env: workspace.ValidatorEnvNames(config.ScriptHome())}
+		o := &oracle.CommandOracle{Template: arg, Source: "verifier:" + fields[0], Dir: opt.Dir, Offline: opt.Offline, Env: workspace.ValidatorEnvNames(config.ScriptHome())}
 		return Check{Oracle: o, Source: o.Source}, nil
 	}
 	return Check{}, errors.New("unknown check, want one of " + strings.Join(Specs, ", "))

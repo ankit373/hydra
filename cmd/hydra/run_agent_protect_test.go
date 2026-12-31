@@ -105,7 +105,7 @@ func TestRunAgent_ProtectedFileLeftAlonePasses(t *testing.T) {
 	dir, specs := gradeDir(t, "0\n")
 	scriptServe(t, &[3]string{"out.txt", "0", "42"}, nil)
 	got, spans := runGraded(t, agentRun{dir: dir, checks: specs, protect: []string{"want.txt"}, retries: 1})
-	if !strings.Contains(got, "before the first step, verifier:grade fails\n") || !strings.Contains(got, "verdict: passed verifier:grade  run") {
+	if !strings.Contains(got, "before the first step, verifier:grade fails") || !strings.Contains(got, "verdict: passed verifier:grade  run") {
 		t.Errorf("output:\n%s\nwant a plain first-try pass", got)
 	}
 	wantMeta(t, spans, map[string]any{"attempt": 1.0, "saw_output": false, "weak": false})

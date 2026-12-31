@@ -97,6 +97,9 @@ type CommandOracle struct {
 	// MemMB and CPUSeconds cap the command through sandbox.WithLimits; 0 is no cap.
 	MemMB      int
 	CPUSeconds int
+	// Offline runs the command with no network where the platform can cut it.
+	// A caller that sets it says so when sandbox.NetworkIsolation cannot.
+	Offline bool
 	// writeTemp allows tests to stub file materialization; nil uses the real one.
 	writeTemp func(content string) (path string, cleanup func(), err error)
 }
@@ -130,6 +133,11 @@ func (o *CommandOracle) Verify(ctx context.Context, candidate string, _ trust.Ta
 	cmd.Dir = o.Dir
 	if err := sandbox.WithLimits(cmd, o.MemMB, o.CPUSeconds); err != nil {
 		return Verdict{}, err
+	}
+	if o.Offline && sandbox.NetworkIsolation() == nil {
+		if err := sandbox.Offline(cmd); err != nil {
+			return Verdict{}, err
+		}
 	}
 	// Both streams share one bounded Accumulator, matching CombinedOutput's
 	// interleaving, but capped, unlike the bytes.Buffer it replaces.
