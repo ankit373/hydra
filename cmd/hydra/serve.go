@@ -588,7 +588,7 @@ func cmdServe() *cobra.Command {
 	f.StringVar(&addr, "addr", "127.0.0.1:8787", "address to bind")
 	f.StringVar(&token, "token", "", "bearer token required of every request (or HYDRA_SERVE_TOKEN)")
 	f.StringVar(&enum, "enum", dispatch.ServedDefaultEnum, "routing enum for a request that names no key")
-	f.StringVar(&obj, "objective", "", "route `hydra` by objective, quality or cost (opt-in; quality becomes the default in v2.0.0)")
+	f.StringVar(&obj, "objective", "", "route the model name hydra by objective, quality or cost (opt-in; quality becomes the default in v2.0.0)")
 	f.StringVar(&taskClass, "task-class", "", "dotted task class for a request that names none, e.g. classification.banking77")
 	f.BoolVar(&localOnly, "local", false, "local Heads only, no API calls")
 	f.Float64Var(&confidence, "confidence", 0.95, "stop asking decision sources, or escalating a verified class, once an answer is this sure")

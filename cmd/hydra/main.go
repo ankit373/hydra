@@ -121,9 +121,9 @@ func main() {
 	select {
 	case latest := <-updateCh:
 		if latest != "" {
-			fmt.Fprintf(stderr, "\n  %s  hyctl %s is available → brew upgrade hyctl\n",
+			fmt.Fprintf(stderr, "\n  %s  hyctl %s is available → %s\n",
 				lipgloss.NewStyle().Foreground(lipgloss.Color("214")).Render("✦"),
-				latest,
+				latest, upgradeCommand(),
 			)
 		}
 	default:
@@ -236,6 +236,9 @@ func cmdUpgrade() *cobra.Command {
 	}
 }
 
+// windowsUpgrade replaces a standalone install there, where a running binary cannot be renamed over.
+const windowsUpgrade = "re-run install.ps1"
+
 // executablePath is a var so a test can point runUpgrade at a fake path
 // (e.g. one inside a fake Cellar) without depending on where the test binary lives.
 var executablePath = os.Executable
@@ -251,7 +254,7 @@ func runUpgrade(ctx context.Context, w io.Writer) error {
 		}
 	}
 	if runtime.GOOS == "windows" {
-		return errors.New("hyctl upgrade does not run on Windows, re-run install.ps1 or `npm install -g hyctl`")
+		return errors.New("hyctl upgrade does not run on Windows, " + windowsUpgrade + " or `npm install -g hyctl`")
 	}
 	dir := update.DefaultBinDir()
 	if exeErr == nil {
@@ -263,6 +266,20 @@ func runUpgrade(ctx context.Context, w io.Writer) error {
 // pipBinary matches where the pip launcher caches the binary:
 // $XDG_CACHE_HOME/hyctl/<version>/hyctl (pip/hyctl/__init__.py).
 var pipBinary = regexp.MustCompile(`/hyctl/\d+\.\d+\.\d+[^/]*/hyctl(\.exe)?$`)
+
+// upgradeCommand is what upgrades this install: its package manager's own
+// command, or for a standalone binary the way it was installed.
+func upgradeCommand() string {
+	if exe, err := executablePath(); err == nil {
+		if manager, command := packageManager(exe); manager != "" {
+			return command
+		}
+	}
+	if runtime.GOOS == "windows" {
+		return windowsUpgrade
+	}
+	return "hyctl upgrade"
+}
 
 // packageManager names the package manager that owns the binary at exePath
 // and the command that upgrades it, or "" for a standalone install. Replacing
@@ -1642,7 +1659,7 @@ func cmdDispatch() *cobra.Command {
 	cmd.Flags().StringVar(&enumKey, "enum", "", "routing enum key, e.g. SIMPLE, selects the tier when --tier is unset")
 	cmd.Flags().Float64Var(&maxCost, "max-cost", 0, "refuse a candidate head if its estimated cost exceeds this USD (denial-of-wallet guard)")
 	cmd.Flags().Float64Var(&maxUSD, "max-usd", 0, "spend cap for the request in USD: once the answer and its generated checks have spent it, the remaining checks are not checked (0 = none)")
-	cmd.Flags().StringVar(&redact, "redact", "", "send a hosted model placeholders for detected emails, keys and numbers, and restore them in the answer locally; --redact=names also has a local model measured by `hyctl policy ner` mark names and addresses")
+	cmd.Flags().StringVar(&redact, "redact", "", "send a hosted model placeholders for detected emails, keys and numbers, and restore them in the answer locally; --redact=names also has a local model measured by hyctl policy ner mark names and addresses")
 	cmd.Flags().Lookup("redact").NoOptDefVal = "on"
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "print one JSON object on stdout: answer, model, cost_usd and verdict (passed, failed or not_checked)")
 	cmd.Flags().BoolVar(&noStream, "no-stream", false, "print the answer in one block instead of as it arrives, and draw no fan-out panel (piped output never streams)")
@@ -1662,7 +1679,7 @@ func cmdDispatch() *cobra.Command {
 	cmd.Flags().StringVar(&domain, "domain", trust.DefaultDomain, "calibration domain: ranks heads on what they got right at this kind of work, and keys --confidence. Prefer --kind")
 	cmd.Flags().StringVar(&kind, "kind", "", "kind of work, <kind>[.<area>], routes and keys --confidence on that record: "+strings.Join(trust.Kinds, ", "))
 	cmd.Flags().StringVar(&file, "file", "", "target file, derives a confidence target from its blast radius, so this alone selects the SPRT ensemble")
-	cmd.Flags().BoolVar(&verifyRun, "verify", false, "refused: a dispatch writes nothing to disk, so a verifier cannot judge its answer. Use --check, `hyctl edit`, which validates the file it wrote, or `hyctl oracle verify --candidate`")
+	cmd.Flags().BoolVar(&verifyRun, "verify", false, "refused: a dispatch writes nothing to disk, so a verifier cannot judge its answer. Use --check, or hyctl edit, which validates the file it wrote, or hyctl oracle verify --candidate")
 	cmd.Flags().StringArrayVar(&checks, "check", nil, "check the answer itself, repeatable: ground (every number and identifier appears in the prompt's fenced context), "+
 		"links (fetch each URL in the answer, at most 20, and look for any quote in the link's sentence on the page; only the URL leaves the machine, "+
 		"each fetch is asked of the MCP ledger first and recorded, and a denied fetch or no network is not checked), "+
@@ -2644,7 +2661,7 @@ func cmdOracle() *cobra.Command {
 	verify.Flags().StringVar(&candidateFile, "candidate", "", "file holding the answer to verify (for {file}/{answer})")
 	verify.Flags().StringVar(&record, "record", "", "train calibration with the true outcome: correct|incorrect")
 	verify.Flags().StringVar(&scoreRun, "run", "", "run holding the span to score (default: newest)")
-	verify.Flags().StringVar(&scoreSpan, "span", "", "span this verdict judges, so `hyctl trace view` can show it")
+	verify.Flags().StringVar(&scoreSpan, "span", "", "span this verdict judges, so hyctl trace view can show it")
 	verify.Flags().StringVar(&enumKey, "enum", "", "routing enum this verdict judges (default: read from --span)")
 	verify.Flags().IntVar(&tierNum, "tier", 0, "tier this verdict judges (default: read from --span)")
 	cmd.AddCommand(verify, cmdOracleGround())
@@ -5649,7 +5666,7 @@ func cmdTrustStats() *cobra.Command {
 				return json.NewEncoder(os.Stdout).Encode(s)
 			}
 			if s.Runs == 0 {
-				fmt.Fprintln(stdout, "\n  No SPRT runs yet. Try `hyctl dispatch --confidence 0.95 --prompt ...`.")
+				fmt.Fprintln(stdout, "\n  No SPRT runs yet. Try `hyctl dispatch --confidence 0.95 \"...\"`.")
 				return nil
 			}
 			fmt.Fprintf(stdout, "\n  Trust stats (%d runs)\n", s.Runs)
@@ -5848,7 +5865,7 @@ func cmdTrustRecord() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&source, "source", "", "evidence source: a head ID from `hyctl probe` (e.g. ollama/qwen3:4b), or verifier:<name>")
+	cmd.Flags().StringVar(&source, "source", "", "evidence source: a head ID from hyctl probe (e.g. ollama/qwen3:4b), or verifier:<name>")
 	cmd.Flags().StringVar(&domain, "domain", "", "task domain")
 	cmd.Flags().BoolVar(&saidCorrect, "said-correct", false, "the source's raw verdict")
 	cmd.Flags().StringVar(&outcome, "outcome", "", "ground truth: correct|incorrect")

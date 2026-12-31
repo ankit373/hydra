@@ -175,7 +175,7 @@ It only reports: no calibration, span score or eval-set entry.`,
 	cmd.Flags().StringVar(&domain, "domain", "", "task domain")
 	cmd.Flags().StringVar(&record, "record", "", "train calibration with the true outcome: correct|incorrect")
 	cmd.Flags().StringVar(&scoreRun, "run", "", "run holding the span to score (default: newest)")
-	cmd.Flags().StringVar(&scoreSpan, "span", "", "span this verdict judges, so `hyctl trace view` can show it")
+	cmd.Flags().StringVar(&scoreSpan, "span", "", "span this verdict judges, so hyctl trace view can show it")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "machine-readable output")
 	cmd.Flags().BoolVar(&bySentence, "by-sentence", false, "check one sentence at a time and show each with the source lines that back it")
 	return cmd
