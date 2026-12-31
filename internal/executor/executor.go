@@ -123,6 +123,9 @@ type AgentEvent struct {
 	Change   string        // an edit's kind, such as "add", "update" or "delete"
 	Status   string        // as the agent reported it
 	Duration time.Duration // zero when the agent reported none
+
+	// Added and Removed are an edit's line counts, zero when the agent sent no content.
+	Added, Removed int
 }
 
 // EstimateTokens approximates a token count from text length, for the CLI

@@ -3,6 +3,8 @@
 package dispatch
 
 import (
+	"fmt"
+
 	"github.com/ankit373/hydra/internal/executor"
 	"github.com/ankit373/hydra/internal/runlog"
 	"github.com/ankit373/hydra/internal/util"
@@ -39,6 +41,9 @@ func logAgentEvents(rl *runlog.Logger, taskID, parent string, events []executor.
 			e.Kind = runlog.KindEdit
 			e.File = agentText(ae.File, maxFileRunes)
 			e.Detail = agentText(ae.Change, 20)
+			if ae.Added > 0 || ae.Removed > 0 {
+				e.Detail += fmt.Sprintf(" +%d/-%d", ae.Added, ae.Removed)
+			}
 		default:
 			continue
 		}

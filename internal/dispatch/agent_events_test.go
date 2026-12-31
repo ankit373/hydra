@@ -126,3 +126,20 @@ func TestLogAgentEvents_CapsAndCounts(t *testing.T) {
 		t.Errorf("meta = %v, want agent_events_omitted 5", m)
 	}
 }
+
+// An edit that came with its content carries its line counts in the trace.
+func TestLogAgentEvents_EditLineCounts(t *testing.T) {
+	testutil.NewSandbox(t)
+	rl := runlog.New("run-counts")
+	logAgentEvents(rl, "task", "parent", []executor.AgentEvent{
+		{Kind: executor.AgentEdit, File: "notes.md", Change: "update", Status: "completed", Added: 3, Removed: 1},
+		{Kind: executor.AgentEdit, File: "b.md", Change: "update"},
+	})
+	events, err := runlog.Load("run-counts")
+	if err != nil || len(events) != 2 {
+		t.Fatalf("events %+v (%v)", events, err)
+	}
+	if events[0].Detail != "update +3/-1" || events[1].Detail != "update" {
+		t.Errorf("details %q, %q, want counts only where they were sent", events[0].Detail, events[1].Detail)
+	}
+}

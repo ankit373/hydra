@@ -36,7 +36,9 @@ func (e *ACPExecutor) Execute(ctx context.Context, req Request) (*Response, erro
 		prompt = req.System + "\n\n" + prompt
 	}
 	start := time.Now()
-	res, err := acp.Run(ctx, acp.Config{Command: h.Executable, Args: args, Env: env}, "", prompt, acp.Handler{OnPermission: ledgerPermission(h, req.Prompt)})
+	events := newACPEvents()
+	res, err := acp.Run(ctx, acp.Config{Command: h.Executable, Args: args, Env: env}, "", prompt,
+		acp.Handler{OnUpdate: events.OnUpdate, OnPermission: ledgerPermission(h, req.Prompt)})
 	if err != nil {
 		return nil, &CLIError{Head: h.ID, Err: err, Stderr: res.Stderr}
 	}
@@ -50,5 +52,6 @@ func (e *ACPExecutor) Execute(ctx context.Context, req Request) (*Response, erro
 		Duration:        measured(time.Since(start)),
 		Truncated:       res.Truncated,
 		FinishReason:    res.StopReason,
+		AgentEvents:     events.Events(),
 	}, nil
 }
