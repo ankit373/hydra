@@ -62,13 +62,35 @@ func newDecisionRouter(ctx context.Context, confidence float64, localOnly bool, 
 		return decisionRouter{}, err
 	}
 	ceiling, _ := costCeiling(fp, false, 0)
+	var history *trust.Corrections
+	if len(heads) > 0 { // reading every run is only worth it when there is a source to ask
+		if history, err = decisionHistory(); err != nil {
+			return decisionRouter{}, err
+		}
+	}
 	return decisionRouter{router: decide.Router{
 		Heads:  heads,
 		Price:  decisionPrice(pricing.Load()),
 		Ask:    executor.DecisionExecutor{},
 		Cal:    cal,
 		Target: trust.Target{Confidence: confidence, MaxCostUSD: ceiling},
+
+		History: history,
 	}, unlisted: unlisted}, nil
+}
+
+// decisionHistory corrects each source's stated probability by the verdicts on its past
+// answers, as they stand when the server starts. nil when config.toml turns it off.
+func decisionHistory() (*trust.Corrections, error) {
+	if !config.ConfidenceUsesHistory() {
+		return nil, nil
+	}
+	rec, err := readReliabilityLog("")
+	if err != nil {
+		return nil, err
+	}
+	fitted := trust.FitCorrections(rec.sources)
+	return &fitted, nil
 }
 
 // servePolicy is policy.yaml decided for a served request, which names no

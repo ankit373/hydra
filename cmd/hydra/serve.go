@@ -489,7 +489,9 @@ func cmdServe() *cobra.Command {
 			"logging all apply the way they do to `hyctl dispatch`.\n\n" +
 			"POST /v1/decisions and /v1/systemone take typed questions in either wire format and\n" +
 			"ask the decision sources in order: one when its answer clears --confidence, more\n" +
-			"through the SPRT when not. X-Hydra-Decision-Sources and -Confidence say which.\n\n" +
+			"through the SPRT when not. X-Hydra-Decision-Sources and -Confidence say which.\n" +
+			"A source with 20 or more judged answers at that kind of work is read by how often it\n" +
+			"was right when it stated about that much; until then its own number is taken as it is.\n\n" +
 			"The model field is the routing instruction. `hydra` takes the default enum,\n" +
 			"`hydra/hard` or `hydra/t4` pin an enum or a tier, and a head id pins that head.\n\n" +
 			"Routing by objective is opt-in: --objective, or X-Hydra-Objective per request, has\n" +

@@ -5,6 +5,7 @@ package swarm
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -458,6 +459,57 @@ func TestRunSPRT_AgreeingHeadsReachTheTargetAndRecordTheirAttempts(t *testing.T)
 		if a.FinishedAt.IsZero() {
 			t.Errorf("%s has no finish time", a.Head.ID)
 		}
+	}
+}
+
+// Heads with a long good record start above even odds, past runs that reached the target
+// and were wrong lower the confidence, and one config key turns both off.
+func TestRunSPRT_ReadsTheRecordUnlessConfigSaysNot(t *testing.T) {
+	s := swarmSandbox(t)
+	sw := newSwarm(t, swarmHead(t, s, "a", 90, "same"), swarmHead(t, s, "b", 85, "same"))
+	seedCalibration(t, "go", "a", "b")
+	cal, err := trust.New(trust.DefaultPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"a", "b"} {
+		for range 60 {
+			if err := cal.Update(id, "go", true, trust.OutcomeCorrect); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	conf := func() float64 {
+		t.Helper()
+		res, err := sw.RunSPRT(context.Background(), "q", Options{Confidence: 0.75, Domain: "go"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Trust.Confidence
+	}
+	started := conf()
+	for i := range 30 {
+		span := fmt.Sprintf("past-%d", i)
+		if err := trust.LogRun(trust.DefaultLogPath(), trust.RunLog{SpanID: span, Domain: "go", RawConf: 0.8}); err != nil {
+			t.Fatal(err)
+		}
+		if err := trust.MarkApplied(trust.AppliedPath(), span, trust.OutcomeIncorrect); err != nil {
+			t.Fatal(err)
+		}
+	}
+	corrected := conf()
+	if err := os.WriteFile(config.Path(), []byte("confidence_ignores_history = true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	off := conf()
+	if !(started > off) {
+		t.Errorf("a good record starts at %.3f, even odds end at %.3f", started, off)
+	}
+	if corrected >= 0.75 {
+		t.Errorf("30 past runs that reached the target were all wrong, yet this one states %.3f", corrected)
+	}
+	if !(off > corrected) {
+		t.Errorf("switched off, a run still states %.3f, no more than the corrected %.3f", off, corrected)
 	}
 }
 

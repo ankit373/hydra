@@ -16,7 +16,7 @@ func randomTallies(rng *rand.Rand, n int) []tally {
 	points := make([]tally, n)
 	for i := range points {
 		size := 1 + rng.Intn(5)
-		points[i] = tally{hits: float64(rng.Intn(size + 1)), n: float64(size)}
+		points[i] = tally{hits: float64(rng.Intn(size + 1)), n: float64(size), expected: float64(size) / 2}
 	}
 	return points
 }
@@ -112,7 +112,7 @@ func repeated(stated float64, n, hits int) []reliability.Observation {
 
 func TestFitCorrection_IsMonotone(t *testing.T) {
 	rng := rand.New(rand.NewSource(3))
-	c, err := fitCorrection(overconfidentSource(rng, 500))
+	c, err := fitCorrection(overconfidentSource(rng, 500), evenOdds)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestFitCorrection_ShrinksHeldOutErrorOnOverconfidentSource(t *testing.T) {
 	train := overconfidentSource(rng, 2000)
 	heldOut := overconfidentSource(rng, 2000)
 
-	c, err := fitCorrection(train)
+	c, err := fitCorrection(train, evenOdds)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestFitCorrection_ShrinksHeldOutErrorOnOverconfidentSource(t *testing.T) {
 func TestFitCorrection_BelowFloorIsRefused(t *testing.T) {
 	rng := rand.New(rand.NewSource(5))
 	few := overconfidentSource(rng, reliability.MinObservations-1)
-	if _, err := fitCorrection(few); !errors.Is(err, reliability.ErrTooFew) {
+	if _, err := fitCorrection(few, evenOdds); !errors.Is(err, reliability.ErrTooFew) {
 		t.Fatalf("err = %v, want ErrTooFew", err)
 	}
 }
@@ -175,7 +175,7 @@ func TestFitCorrection_RefusesNonProbability(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			obs := overconfidentSource(rand.New(rand.NewSource(6)), reliability.MinObservations)
 			obs[3].Predicted = tc.stated
-			if _, err := fitCorrection(obs); err == nil {
+			if _, err := fitCorrection(obs, evenOdds); err == nil {
 				t.Fatalf("stated %v was accepted", tc.stated)
 			}
 		})
@@ -185,27 +185,12 @@ func TestFitCorrection_RefusesNonProbability(t *testing.T) {
 // Three right answers are worth what three verdicts support, however many sit below them.
 func TestFitCorrection_BoundsEachBlockByItsOwnCount(t *testing.T) {
 	obs := append(repeated(0.6, 1000, 600), repeated(0.99, 3, 3)...)
-	c, err := fitCorrection(obs)
+	c, err := fitCorrection(obs, evenOdds)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got, want := c.apply(0.99), 4.0/5; got != want {
 		t.Errorf("apply(0.99) = %v, want the three-verdict bound %v", got, want)
-	}
-	if got, wald := c.llr(0.99), math.Log(19); got >= wald {
-		t.Errorf("llr(0.99) = %.2f nats, want under the %.2f Wald needs at 95%%", got, wald)
-	}
-}
-
-// A stated value that says nothing beyond the source's base rate is no evidence,
-// or summing votes would count that base rate once per source.
-func TestCorrection_LLRExcludesTheBaseRate(t *testing.T) {
-	c, err := fitCorrection(repeated(0.9, 100, 80))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := c.llr(0.9); got != 0 {
-		t.Errorf("llr(0.9) = %v, want 0 for a source right 80%% of the time whatever it states", got)
 	}
 }
 
@@ -216,48 +201,38 @@ func TestFitCorrection_PoolsEqualRates(t *testing.T) {
 		stated := 0.9 + 0.1*float64(i)/200
 		obs = append(obs, reliability.Observation{Predicted: stated, Correct: true})
 	}
-	c, err := fitCorrection(obs)
+	c, err := fitCorrection(obs, evenOdds)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := c.llr(0.99); got < 0 {
-		t.Errorf("llr(0.99) = %v for a source right 200 of 200, want >= 0", got)
-	}
-}
-
-func TestCorrections_UnfittedSourceCarriesNoEvidence(t *testing.T) {
-	var cs corrections
-	for _, stated := range []float64{0.5, 0.99, 1} {
-		if got := cs.llr("head-a", "go", stated); got != 0 {
-			t.Errorf("llr(%v) = %v, want 0 with nothing fitted", stated, got)
-		}
+	if got, want := c.apply(0.99), 201.0/202; got != want {
+		t.Errorf("apply(0.99) = %v for a source right 200 of 200, want %v", got, want)
 	}
 }
 
 // Corrections share the calibration store's key, so "" and "default" are one cell.
-func TestCorrections_KeyedLikeCalibration(t *testing.T) {
-	rng := rand.New(rand.NewSource(7))
-	var cs corrections
-	if err := cs.fit("head-a", "", overconfidentSource(rng, 1000)); err != nil {
-		t.Fatal(err)
-	}
-	if got := cs.llr("head-a", DefaultDomain, 0.95); got <= 0 {
-		t.Errorf("fitted cell llr = %v, want positive evidence at a high stated value", got)
-	}
-	if got := cs.llr("head-a", "go", 0.95); got != 0 {
-		t.Errorf("other domain llr = %v, want 0", got)
-	}
-}
-
-func TestCorrections_NonProbabilityCarriesNoEvidence(t *testing.T) {
-	rng := rand.New(rand.NewSource(8))
-	var cs corrections
-	if err := cs.fit("head-a", "go", overconfidentSource(rng, 1000)); err != nil {
-		t.Fatal(err)
-	}
-	for _, stated := range []float64{-0.5, 1.2, math.NaN()} {
-		if got := cs.llr("head-a", "go", stated); got != 0 {
-			t.Errorf("llr(%v) = %v, want 0", stated, got)
+// A cell with too few verdicts, or a value that is not a probability, is left alone.
+func TestCorrections_ApplyOnlyWhereThereIsARecord(t *testing.T) {
+	cs := FitCorrections(map[reliability.Key]*reliability.Tally{
+		{Source: "head-a"}:               {Observations: repeated(0.95, 98, 79)},
+		{Source: "head-b"}:               {Observations: repeated(0.95, reliability.MinObservations-1, 0)},
+		{Source: "head-a", Domain: "go"}: {Observations: append(repeated(0.9, 30, 30), repeated(1.5, 1, 1)...)},
+	})
+	for _, tc := range []struct {
+		source, domain string
+		stated, want   float64
+	}{
+		{"head-a", DefaultDomain, 0.95, 0.8},
+		{"head-b", DefaultDomain, 0.95, 0.95},
+		{"head-a", "go", 0.95, 0.95}, // its record is unusable
+		{"head-a", "summary", 0.95, 0.95},
+		{"head-a", DefaultDomain, 1.2, 1.2},
+	} {
+		if got := cs.Apply(tc.source, tc.domain, tc.stated); got != tc.want {
+			t.Errorf("Apply(%s, %q, %v) = %v, want %v", tc.source, tc.domain, tc.stated, got, tc.want)
 		}
+	}
+	if got := (Corrections{}).Apply("head-a", "", 0.7); got != 0.7 {
+		t.Errorf("no corrections = %v, want the stated 0.7", got)
 	}
 }

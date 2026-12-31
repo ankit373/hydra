@@ -43,7 +43,7 @@ func TestApplied_IsRecordedOnceAndSurvivesReopen(t *testing.T) {
 	if done, err := IsApplied(path, "span-1"); err != nil || done {
 		t.Fatalf("a fresh install reports span-1 already applied (done=%v err=%v)", done, err)
 	}
-	if err := MarkApplied(path, "span-1"); err != nil {
+	if err := MarkApplied(path, "span-1", OutcomeCorrect); err != nil {
 		t.Fatal(err)
 	}
 	if done, err := IsApplied(path, "span-1"); err != nil || !done {
@@ -52,7 +52,7 @@ func TestApplied_IsRecordedOnceAndSurvivesReopen(t *testing.T) {
 	if done, err := IsApplied(path, "span-2"); err != nil || done {
 		t.Errorf("span-2 was never marked and reads applied (done=%v err=%v)", done, err)
 	}
-	if err := MarkApplied(path, ""); err == nil {
+	if err := MarkApplied(path, "", OutcomeCorrect); err == nil {
 		t.Error("an empty span was accepted; it would mark every unspanned run applied")
 	}
 }

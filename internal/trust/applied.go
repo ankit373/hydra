@@ -20,6 +20,8 @@ import (
 type applied struct {
 	SpanID string `json:"span_id"`
 	TS     string `json:"ts"`
+	// Outcome is what the verdict said; 0 on a row from before it was kept.
+	Outcome Outcome `json:"outcome,omitempty"`
 }
 
 // AppliedPath is where replayed spans are recorded (~/.hydra/trust_applied.jsonl).
@@ -33,15 +35,23 @@ func IsApplied(path, spanID string) (bool, error) {
 	if spanID == "" {
 		return false, nil
 	}
+	spans, err := appliedOutcomes(path)
+	_, ok := spans[spanID]
+	return ok, err
+}
+
+// appliedOutcomes is every replayed span and its outcome. A missing file has none.
+func appliedOutcomes(path string) (map[string]Outcome, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return false, nil
+			return nil, nil
 		}
-		return false, err
+		return nil, err
 	}
 	defer f.Close()
 
+	out := map[string]Outcome{}
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -52,15 +62,13 @@ func IsApplied(path, spanID string) (bool, error) {
 		if err := json.Unmarshal([]byte(line), &a); err != nil {
 			continue
 		}
-		if a.SpanID == spanID {
-			return true, nil
-		}
+		out[a.SpanID] = a.Outcome
 	}
-	return false, sc.Err()
+	return out, sc.Err()
 }
 
-// MarkApplied records that this span's ledger has been replayed.
-func MarkApplied(path, spanID string) error {
+// MarkApplied records that this span's ledger has been replayed, and the outcome.
+func MarkApplied(path, spanID string, outcome Outcome) error {
 	if spanID == "" {
 		return fmt.Errorf("trust: cannot mark an empty span as applied")
 	}
@@ -72,7 +80,7 @@ func MarkApplied(path, spanID string) error {
 		return err
 	}
 	defer f.Close()
-	raw, err := json.Marshal(applied{SpanID: spanID, TS: time.Now().UTC().Format(time.RFC3339)})
+	raw, err := json.Marshal(applied{SpanID: spanID, TS: time.Now().UTC().Format(time.RFC3339), Outcome: outcome})
 	if err != nil {
 		return err
 	}

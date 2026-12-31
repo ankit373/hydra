@@ -9,6 +9,8 @@ import (
 	"math"
 	"sort"
 	"strings"
+
+	"github.com/ankit373/hydra/internal/reliability"
 )
 
 // Target configures an SPRT run. The domain used for calibration lookups comes
@@ -98,6 +100,8 @@ type Result struct {
 	Samples    int          `json:"samples"`
 	Ledger     []Evidence   `json:"ledger"`
 	Hypotheses []Hypothesis `json:"hypotheses,omitempty"`
+	// RawConfidence is Confidence before past runs corrected it, set under WithHistory.
+	RawConfidence float64 `json:"raw_confidence,omitempty"`
 }
 
 // Run executes a multi-hypothesis sequential probability ratio test: it samples
@@ -122,6 +126,9 @@ type Result struct {
 // which is as far as a sensitivity/specificity parameterization reaches. A
 // generator likelihood that makes them mutually exclusive needs the answer
 // model in #771's follow-up, not a normalization here.
+//
+// Every answer starts at even odds and σ(Λ) is compared as it is, unless WithHistory
+// gives a measured start and past outcomes to correct by.
 func Run(ctx context.Context, task Task, sources []Source, exec Executor, cal *Calibrator, t Target, opts ...RunOption) (*Result, error) {
 	if len(sources) == 0 {
 		return nil, fmt.Errorf("sprt: no sources provided")
@@ -148,9 +155,12 @@ func Run(ctx context.Context, task Task, sources []Source, exec Executor, cal *C
 		return nil, &NoEvidenceError{Domain: task.Domain, Sources: sourceIDs(sources)}
 	}
 	A := math.Log((1 - alpha) / alpha)
-	// At or below even odds the cutoff would accept with no evidence, since Λ starts at 0.
-	if cfg.accept > 0.5 {
-		A = logit(cfg.accept)
+	start, correct := 0.0, func(conf float64) float64 { return conf }
+	if cfg.history {
+		start, correct = startLogOdds(cal, sources, task.Domain), tighten(cfg.past, t.Confidence)
+		if cfg.startMost > 0 {
+			start = min(start, logit(clamp01(cfg.startMost)))
+		}
 	}
 
 	order := sampleOrder(sources, cal, task.Domain)
@@ -195,7 +205,13 @@ func Run(ctx context.Context, task Task, sources []Source, exec Executor, cal *C
 		modelSeen[src.Model] = true
 
 		votes = append(votes, vote{src: src, text: ans.Text, weight: weight})
-		hyps := scoreHypotheses(votes, cal, task.Domain, cfg.equiv)
+		hyps := scoreHypotheses(votes, start, cal, task.Domain, cfg.equiv)
+		if cfg.history {
+			res.RawConfidence = hyps[0].Confidence
+			if conf := correct(hyps[0].Confidence); conf < hyps[0].Confidence {
+				hyps[0].Confidence, hyps[0].Lambda = conf, logit(clamp01(conf))
+			}
+		}
 		lead := hyps[0]
 
 		agreed := cfg.equiv(lead.Answer, ans.Text)
@@ -240,12 +256,12 @@ type vote struct {
 }
 
 // scoreHypotheses scores every distinct answer against all votes so far,
-// strongest first. Λ_c sums LLR(agree) over the votes matching c and
+// strongest first. Λ_c is start plus LLR(agree) over the votes matching c and
 // LLR(disagree) over the rest, which is the log-odds that c is the correct
 // answer. Recomputing from all votes each sample is O(votes × answers) on a
 // handful of heads, and is what lets a hypothesis benefit from evidence
 // gathered before anyone proposed it.
-func scoreHypotheses(votes []vote, cal *Calibrator, domain string, equiv AnswerEquivalence) []Hypothesis {
+func scoreHypotheses(votes []vote, start float64, cal *Calibrator, domain string, equiv AnswerEquivalence) []Hypothesis {
 	var hyps []Hypothesis
 	for _, v := range votes {
 		seen := false
@@ -260,7 +276,7 @@ func scoreHypotheses(votes []vote, cal *Calibrator, domain string, equiv AnswerE
 		}
 	}
 	for i := range hyps {
-		var lambda float64
+		lambda := start
 		votesFor := 0
 		for _, v := range votes {
 			match := equiv(hyps[i].Answer, v.text)
@@ -330,7 +346,9 @@ type runConfig struct {
 	equiv             AnswerEquivalence
 	allowUncalibrated bool
 	observe           Observer
-	accept            float64
+	history           bool // start from the measured rate and correct by past
+	past              []reliability.Observation
+	startMost         float64           // 0: no cap on the start
 	coAgreement       *CoAgreement      // nil: coagreement.jsonl, read and appended to
 	families          map[string]string // each source's family by ID, for records that name it otherwise
 }
@@ -355,12 +373,6 @@ func WithCoAgreement(co *CoAgreement) RunOption {
 // the refusal.
 func AllowNoEvidence() RunOption {
 	return func(c *runConfig) { c.allowUncalibrated = true }
-}
-
-// withAcceptThreshold stops once the leader's confidence reaches th.accept instead of
-// Wald's bound. The zero threshold, which is what no data gives, changes nothing.
-func withAcceptThreshold(th threshold) RunOption {
-	return func(c *runConfig) { c.accept = th.accept }
 }
 
 // ErrNoEvidence is returned when no source carries diagnostic power for the
