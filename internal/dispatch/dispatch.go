@@ -938,8 +938,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 		// the user looks, sees the head, and learns nothing (#248). Name the
 		// blocked heads and why instead.
 		if unfit := unfitHeads(gates); unfit != "" {
-			return nil, fmt.Errorf("%w: no head can do this job (localOnly=%v).\n%s",
-				ErrNoHeads, localOnly, unfit)
+			return nil, fmt.Errorf("%w (localOnly=%v).\n%s", ErrNoneFit, localOnly, unfit)
 		}
 		if blocked := d.blockedHeads(localOnly); blocked != "" {
 			return nil, fmt.Errorf("%w: no routable heads for %s (localOnly=%v).\n%s",

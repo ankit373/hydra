@@ -22,7 +22,8 @@ import (
 
 // Guard is what Dispatch decides before it sends one request anywhere, for a
 // caller that runs the heads itself: the policy, redaction, the ledger, the
-// egress gate and the breaker, through the same functions Dispatch calls.
+// egress gate, the breaker and what each head can do, through the same functions
+// Dispatch calls.
 type Guard struct {
 	// LocalOnly is what the caller asked for, or the policy or a secret forced.
 	LocalOnly bool
@@ -38,6 +39,7 @@ type Guard struct {
 	rules    *egress.Rules
 	secret   []string // origins only a local head may see
 	forced   bool     // LocalOnly is the secret's doing alone
+	job      need
 }
 
 // Guard decides once for the request. A nil Dispatcher has no policy, config or
@@ -63,7 +65,7 @@ func (d *Dispatcher) Guard(ctx context.Context, agent, prompt string, opts Optio
 		LocalOnly: action.LocalOnly || opts.LocalOnly,
 		d:         d, agent: agent, runID: runid.ResolveRun(opts.RunID), resource: opts.Resource,
 		full:  outgoing{prompt: prompt, system: opts.System, parts: parts, class: class},
-		vault: vault, namePass: namePass, rules: rules,
+		vault: vault, namePass: namePass, rules: rules, job: needOf(prompt, opts),
 	}
 	g.hosted = g.full
 	if vault != nil {
@@ -92,6 +94,19 @@ func (g *Guard) NoLocalHead() error {
 func (g *Guard) Parked(h provider.Head) string {
 	why, _ := g.d.health.Blocked(h.ID, time.Now())
 	return why
+}
+
+// Fit keeps the heads that can do the job. When that is none of them, the error is
+// ErrNoneFit and names each with the reason. A nil Guard drops none; Clear refuses them.
+func (g *Guard) Fit(heads []provider.Head) ([]provider.Head, error) {
+	if g == nil {
+		return heads, nil
+	}
+	kept, gates := g.d.fit(heads, nil, g.job)
+	if len(kept) == 0 && len(gates) > 0 {
+		return nil, fmt.Errorf("%w (localOnly=%v).\n%s", ErrNoneFit, g.LocalOnly, unfitHeads(gates))
+	}
+	return kept, nil
 }
 
 // Sent is what one head was cleared to receive.

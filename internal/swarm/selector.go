@@ -67,7 +67,7 @@ func (s *TierSelector) Select(all []provider.Head, opts Options) ([]provider.Hea
 	}
 	if len(candidates) > 0 {
 		sort.Slice(candidates, func(i, j int) bool { return candidates[i].CapScore > candidates[j].CapScore })
-		return applyFiltersAndCap(candidates, opts), nil
+		return applyFiltersAndCap(candidates, opts)
 	}
 
 	// Nothing at or below the requested tier, degrade to the cheapest
@@ -82,7 +82,7 @@ func (s *TierSelector) Select(all []provider.Head, opts Options) ([]provider.Hea
 		return nil, errNoExecutableHeads
 	}
 	sort.Slice(candidates, func(i, j int) bool { return candidates[i].CapScore < candidates[j].CapScore })
-	return applyFiltersAndCap(candidates, opts), nil
+	return applyFiltersAndCap(candidates, opts)
 }
 
 // ── IDSelector ────────────────────────────────────────────────────────────────
@@ -118,7 +118,7 @@ func (s *IDSelector) Select(all []provider.Head, opts Options) ([]provider.Head,
 		return nil, fmt.Errorf("swarm: no executable heads in the requested ID list")
 	}
 
-	return applyFiltersAndCap(selected, opts), nil
+	return applyFiltersAndCap(selected, opts)
 }
 
 // ── CapScoreSelector ─────────────────────────────────────────────────────────
@@ -144,7 +144,7 @@ func (s *CapScoreSelector) Select(all []provider.Head, opts Options) ([]provider
 		return candidates[i].CapScore > candidates[j].CapScore
 	})
 
-	return applyFiltersAndCap(candidates, opts), nil
+	return applyFiltersAndCap(candidates, opts)
 }
 
 // ── helpers ───────────────────────────────────────────────────────────────────
@@ -153,8 +153,9 @@ func executable(h provider.Head) bool {
 	return executor.Supports(h)
 }
 
-// applyFiltersAndCap applies MinCapScore filter and MaxHeads cap in one pass.
-func applyFiltersAndCap(heads []provider.Head, opts Options) []provider.Head {
+// applyFiltersAndCap applies the LocalOnly and MinCapScore filters, drops heads that
+// cannot do the job, and caps what is left at MaxHeads.
+func applyFiltersAndCap(heads []provider.Head, opts Options) ([]provider.Head, error) {
 	maxHeads := opts.MaxHeads
 	if maxHeads <= 0 {
 		// An explicit HeadIDs list is the caller's stated intent, so the
@@ -177,9 +178,14 @@ func applyFiltersAndCap(heads []provider.Head, opts Options) []provider.Head {
 			continue
 		}
 		out = append(out, h)
-		if len(out) >= maxHeads {
-			break
+	}
+	// After the tier is settled, as in dispatch, so a tier whose heads all fall
+	// short is an error and not a climb. A head named by the user is asked anyway.
+	if len(opts.HeadIDs) == 0 {
+		var err error
+		if out, err = opts.guard.Fit(out); err != nil {
+			return nil, err
 		}
 	}
-	return out
+	return out[:min(len(out), maxHeads)], nil
 }

@@ -11,6 +11,9 @@ import (
 	"github.com/ankit373/hydra/internal/provider"
 )
 
+// ErrNoneFit is ErrNoHeads because no head that could be asked can do the job.
+var ErrNoneFit = fmt.Errorf("%w: no head can do this job", ErrNoHeads)
+
 // need is what a request asks of any head that runs it.
 type need struct {
 	tokens int

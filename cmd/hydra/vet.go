@@ -109,7 +109,7 @@ func (r vetRouter) reviewEnsemble(ctx context.Context, prompt, domain, file stri
 		if errors.As(err, &ne) {
 			return vet.Answer{}, fmt.Errorf("%w: %s", vet.ErrCannotSample, noEvidenceAdvice(ne))
 		}
-		return vet.Answer{}, scopeRouterErr(err)
+		return vet.Answer{}, r.scopeRouterErr(err, file)
 	}
 
 	// Nothing was sampled: the ceiling refused the first candidate, or every
@@ -181,10 +181,7 @@ func (r vetRouter) Review(ctx context.Context, prompt, domain, resource string) 
 		PromptCache:   fp.PromptCache,
 	})
 	if err != nil {
-		if !r.contentCanForceLocal(resource) {
-			err = scopeRouterErr(err)
-		}
-		return vet.Answer{}, err
+		return vet.Answer{}, r.scopeRouterErr(err, resource)
 	}
 	a := vet.Answer{
 		Output: res.Output,
@@ -201,12 +198,13 @@ func (r vetRouter) Review(ctx context.Context, prompt, domain, resource string) 
 
 // scopeRouterErr marks a refusal that is about the machine rather than the
 // file. With no routable head every file refuses identically, and that is
-// exactly what vet.ErrNoHeads stops being paid once per file (#1152).
-func scopeRouterErr(err error) error {
-	if errors.Is(err, dispatch.ErrNoHeads) {
-		return fmt.Errorf("%w: %s", vet.ErrNoHeads, err)
+// exactly what vet.ErrNoHeads stops being paid once per file (#1152). A file too
+// long for every head, or kept local for its content, says nothing about the next.
+func (r vetRouter) scopeRouterErr(err error, file string) error {
+	if !errors.Is(err, dispatch.ErrNoHeads) || errors.Is(err, dispatch.ErrNoneFit) || r.contentCanForceLocal(file) {
+		return err
 	}
-	return err
+	return fmt.Errorf("%w: %s", vet.ErrNoHeads, err)
 }
 
 // contentCanForceLocal reports whether dispatch may route this one file
