@@ -61,10 +61,9 @@ func Key(q Query) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// stopwords are the English function words a prompt can differ in without
-// changing what it asks. The content-token gate below ignores them, so "how do
-// I delete this branch" and "how to delete this branch" are the same question
-// while "…this repo" is not.
+// stopwords are the English function words the content-token gate below ignores,
+// so "how do I delete this branch" and "how to delete this branch" have the same
+// content while "…this repo" does not. sameWording compares them afterwards.
 //
 // A list of function words is a linguistic artifact, not a tuned threshold:
 // nothing here decides how similar is similar enough, only which words carry
@@ -174,19 +173,23 @@ func contains(super, sub map[string]bool) bool {
 	return true
 }
 
-// referentsIn is the identities each class names, as a set: "send it to them"
-// names 3n and 3p, and repeating one says nothing more than using it once.
+// referentsIn is the identities each class names, each with its place among the
+// other words: "my branch into yours" is not "your branch into mine".
 func referentsIn(normalized string) map[string]map[string]bool {
 	out := map[string]map[string]bool{}
-	for _, tok := range retrieve.Tokenize(normalized) {
+	place := 0
+	for _, tok := range unframed(normalized) {
 		r, ok := referents[tok]
 		if !ok {
+			if tok != "the" {
+				place++
+			}
 			continue
 		}
 		if out[r.class] == nil {
 			out[r.class] = map[string]bool{}
 		}
-		out[r.class][r.id] = true
+		out[r.class][fmt.Sprint(r.id, " ", place)] = true
 	}
 	return out
 }
