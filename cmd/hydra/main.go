@@ -1108,20 +1108,11 @@ func cmdDispatch() *cobra.Command {
 			if certify > 0 && (cmd.Flags().Changed("confidence") || doSwarm) {
 				return errors.New("--certify judges one answer by its checks; it does not combine with --confidence or --swarm")
 			}
-			effectiveConf := confidence
 			// Classified once, here, the only place a plain, swarm, or SPRT
 			// dispatch first needs it, and threaded through so nothing downstream
 			// re-runs DetectPII/InjectionMarker on the same prompt (#522).
 			promptClass := policy.Classify(prompt)
 			touchesPII := promptClass.PII
-			// The plain dispatch path (d.Dispatch) reads cfg.Policies["pii"] itself
-			// and forces LocalOnly. The SPRT/swarm branches below take a shortcut
-			// straight past it and only ever saw --local, so a PII-touching prompt
-			// silently went out to remote heads the instant touchesPII made
-			// effectiveConf > 0 and picked one of those branches instead (#500).
-			if d.PIILocalOnly() && touchesPII {
-				localOnly = true
-			}
 			if redact != "" && redact != "on" && redact != "names" {
 				return fmt.Errorf("--redact takes on or names, not %q", redact)
 			}
@@ -1156,21 +1147,13 @@ func cmdDispatch() *cobra.Command {
 			if ruleDecision.Action.Type == signals.ActionBlock {
 				return &dispatch.ErrBlocked{Rule: ruleDecision.Rule, Reason: ruleDecision.Action.Reason}
 			}
-			// require_confidence is applied here because this is where the
-			// stopping rule is read; dispatch applies route and block.
-			if ruleDecision.Action.Type == signals.ActionRequireConfidence &&
-				ruleDecision.Action.Value > effectiveConf {
-				effectiveConf = ruleDecision.Action.Value
-			}
-			if ruleDecision.Action.Type == signals.ActionRoute && ruleDecision.Action.LocalOnly {
-				localOnly = true
-			}
 			// Before the dry-run branches below, all of which return: a rule
 			// that changed this dispatch has to be visible on every path, not
 			// only the plain one.
 			printRuleDecision(stdout, ruleDecision, dryRun)
 
 			// Redacted PII never reaches a hosted head, so it alone does not demand an ensemble.
+			var defectBar float64
 			if file != "" || irreversible || production || (touchesPII && redact == "") {
 				radius := 1.0
 				if file != "" {
@@ -1197,10 +1180,12 @@ func cmdDispatch() *cobra.Command {
 				derived := trust.NewDefectModel().RequiredConfidence(task)
 				fmt.Fprintf(stdout, "  %s blast=%.2f irreversible=%v pii=%v prod=%v → demands confidence ≥ %.1f%%\n",
 					dimStyle.Render("defect:"), task.BlastRadius, irreversible, touchesPII, production, derived*100)
-				if derived > effectiveConf {
-					effectiveConf = derived
-				}
+				defectBar = derived
 			}
+			// require_confidence and pii local-only are applied here because the
+			// SPRT and swarm paths below skip d.Dispatch, which would apply them (#500).
+			effectiveConf, ensembleLocal := d.EnsembleTarget(ruleDecision, confidence, defectBar, promptClass)
+			localOnly = localOnly || ensembleLocal
 			// An enum is a routing instruction, not just a cost label: resolve
 			// it to a tier when no explicit --tier was given (#165).
 			tierHint := tier
