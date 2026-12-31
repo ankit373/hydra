@@ -3,8 +3,11 @@
 package runlog
 
 import (
+	"archive/tar"
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -87,27 +90,146 @@ func LogEdit(runID, taskID, file string, before, after []byte, added, removed in
 	})
 }
 
-// LoadEdit returns a stored edit's before/after content.
+// LoadEdit returns a stored edit's before/after content, sealed or not.
 func LoadEdit(runID, ref string) (before, after []byte, err error) {
 	if err := validRef(ref); err != nil {
 		return nil, nil, err
 	}
-	dir := EditsDir(runID)
-	before, err = os.ReadFile(filepath.Join(dir, ref+".before"))
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil, ErrNoSnapshot
-		}
-		return nil, nil, err
+	base := filepath.Join(EditsDir(runID), ref)
+	before, err = os.ReadFile(base + ".before")
+	if err == nil {
+		after, err = os.ReadFile(base + ".after")
 	}
-	after, err = os.ReadFile(filepath.Join(dir, ref+".after"))
+	if os.IsNotExist(err) {
+		return loadSealedEdit(runID, ref)
+	}
 	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil, ErrNoSnapshot
-		}
 		return nil, nil, err
 	}
 	return before, after, nil
+}
+
+// loadSealedEdit is LoadEdit for a run whose snapshots are in a segment.
+func loadSealedEdit(runID, ref string) (before, after []byte, err error) {
+	e, ok, err := findEntry(runID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !ok || e.EditsLen == 0 {
+		return nil, nil, ErrNoSnapshot
+	}
+	f, err := os.Open(segPath(monthOf(runID)))
+	if err != nil {
+		return nil, nil, err
+	}
+	defer f.Close()
+	found := 0
+	err = eachSealedEdit(f, e, func(name string, body []byte) error {
+		switch name {
+		case ref + ".before":
+			before = body
+			found++
+		case ref + ".after":
+			after = body
+			found++
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	if found < 2 {
+		return nil, nil, ErrNoSnapshot
+	}
+	return before, after, nil
+}
+
+// eachSealedEdit calls fn with every snapshot file in an entry's edits frame,
+// which is a tar of what was in the run's edits directory.
+func eachSealedEdit(data io.ReaderAt, e IndexEntry, fn func(name string, body []byte) error) error {
+	if e.EditsLen == 0 {
+		return nil
+	}
+	return readFrame(data, e.EditsOff, e.EditsLen, func(r io.Reader) error {
+		tr := tar.NewReader(r)
+		for {
+			h, err := tr.Next()
+			if err == io.EOF {
+				return nil
+			}
+			if err != nil {
+				return fmt.Errorf("sealed edit snapshots are unreadable: %w", err)
+			}
+			body, err := io.ReadAll(tr)
+			if err != nil {
+				return fmt.Errorf("sealed edit snapshots are unreadable: %w", err)
+			}
+			if err := fn(h.Name, body); err != nil {
+				return err
+			}
+		}
+	})
+}
+
+// appendEdits seals a run's loose snapshots together with the ones prev holds,
+// a loose file replacing a sealed one of the same name, and says where they are.
+func (s *segment) appendEdits(prev IndexEntry, runID string) (off, size int64, err error) {
+	dir := EditsDir(runID)
+	loose, err := os.ReadDir(dir)
+	if err != nil && !os.IsNotExist(err) {
+		return 0, 0, err
+	}
+	if len(loose) == 0 {
+		return prev.EditsOff, prev.EditsLen, nil
+	}
+	return s.frame(func(w io.Writer) error {
+		tw := tar.NewWriter(w)
+		add := func(name string, body []byte) error {
+			if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: int64(len(body))}); err != nil {
+				return err
+			}
+			_, err := tw.Write(body)
+			return err
+		}
+		names := map[string]bool{}
+		for _, f := range loose {
+			body, err := os.ReadFile(filepath.Join(dir, f.Name()))
+			if err != nil {
+				return err
+			}
+			names[f.Name()] = true
+			if err := add(f.Name(), body); err != nil {
+				return err
+			}
+		}
+		err := eachSealedEdit(s.data, prev, func(name string, body []byte) error {
+			if names[name] {
+				return nil
+			}
+			return add(name, body)
+		})
+		if err != nil {
+			return err
+		}
+		return tw.Close()
+	})
+}
+
+// dropEdits removes the loose snapshots the segment holds byte for byte.
+func (s *segment) dropEdits(e IndexEntry) error {
+	dir := EditsDir(e.RunID)
+	err := eachSealedEdit(s.data, e, func(name string, body []byte) error {
+		path := filepath.Join(dir, name)
+		if loose, err := os.ReadFile(path); err != nil || !bytes.Equal(loose, body) {
+			return nil
+		}
+		return os.Remove(path)
+	})
+	if err != nil {
+		return err
+	}
+	_ = os.Remove(dir) // only once empty
+	return nil
 }
 
 // validRef rejects anything that could address a file outside the run's own

@@ -52,7 +52,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -404,56 +403,32 @@ func (l *Logger) Append(e Event) error {
 	return err
 }
 
-// Load reads a run's events in append order, from the live file if it is still
-// loose and from its sealed segment otherwise. A missing run yields no events
-// and no error, a run that logged nothing is not a failure.
+// Load reads a run's events in append order: what is sealed, then what was
+// added to the loose file since. A missing run yields no events and no error.
 //
 // Sealing is invisible here on purpose: internal/tree, the cockpit and the
 // desktop app all call this, and none of them should learn about segments.
 func Load(runID string) ([]Event, error) {
-	events, _, err := LoadCounted(Path(runID))
-	if err != nil {
+	// The loose file first: a seal in progress deletes it only once the
+	// segment holds it.
+	loose, err := os.ReadFile(Path(runID))
+	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
-	if len(events) > 0 {
-		return events, nil
-	}
+	// A damaged segment is an error, never a run that did nothing.
 	sealed, ok, err := loadSealed(runID)
 	if err != nil {
-		// A damaged segment must not read back as a run that did nothing,
-		// that is the "incomplete rendered as complete" failure LoadCounted
-		// exists to avoid, and sealing must not reintroduce it.
 		return nil, err
 	}
-	if !ok {
-		return events, nil
+	if ok {
+		loose = joinLogs(sealed, loose)
 	}
-	return sealed, nil
+	events, _, err := parseEvents(loose)
+	return events, err
 }
 
-// LoadCounted is Load for an explicit path, plus the number of unparseable
-// lines skipped. An append-only record that silently drops entries is worse
-// than useless for reconstruction, a crash mid-write leaves a truncated tail,
-// and a reader that hides it will render an incomplete run as a complete one.
-func LoadCounted(path string) ([]Event, int, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, 0, nil
-		}
-		return nil, 0, err
-	}
-	defer f.Close()
-
-	raw, err := io.ReadAll(f)
-	if err != nil {
-		return nil, 0, err
-	}
-	return parseEvents(raw)
-}
-
-// parseEvents decodes an events file. Shared by the live and sealed readers so
-// a sealed run cannot parse differently from a loose one.
+// parseEvents decodes an events log, plus the number of unparseable lines
+// skipped: a crash mid-write leaves a truncated tail.
 func parseEvents(raw []byte) ([]Event, int, error) {
 	var (
 		events  []Event

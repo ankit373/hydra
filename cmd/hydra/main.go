@@ -1895,8 +1895,9 @@ func cmdTrace() *cobra.Command {
 		Long: `hyctl trace seal folds run logs older than --older-than into one
 compressed segment per month.
 
-This is lossless relocation, not retention: every event is still readable
-through the same ` + "`hyctl`" + ` and desktop views afterwards. What it recovers is
+This is lossless relocation, not retention: every event and every edit's
+before and after content is still readable through the same ` + "`hyctl`" + ` and
+desktop views afterwards, and a score can still be added. What it recovers is
 disk. One file per run is charged a whole filesystem block, so 60 short runs
 holding ~30 KB of events can occupy 240 KB.`,
 		RunE: func(_ *cobra.Command, _ []string) error {
