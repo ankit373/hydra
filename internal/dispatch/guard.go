@@ -110,8 +110,11 @@ func (g *Guard) Clear(h provider.Head) (Sent, error) {
 	if !h.LocalOnly {
 		out = g.hosted
 	}
-	decision, err := checkLedger(g.agent, g.resource, g.runID, out, h, g.vault, g.namePass)
+	why := egressRefusal(out, h, g.d.cfg.StrictEgress())
+	decision, refused, err := checkLedger(g.agent, g.resource, g.runID, out, h, g.vault, g.namePass, why)
 	switch {
+	case refused:
+		return Sent{}, fmt.Errorf("egress denied: %s: head %s", why, h.ID)
 	case err != nil:
 		return Sent{}, fmt.Errorf("ledger policy check failed: %w: head %s", err, h.ID)
 	case decision == ledger.Ask:
@@ -119,9 +122,6 @@ func (g *Guard) Clear(h provider.Head) (Sent, error) {
 		return Sent{}, fmt.Errorf("waiting on a human decision, so skipped in fan-out: head %s", h.ID)
 	case decision != ledger.Allow:
 		return Sent{}, fmt.Errorf("denied by ledger policy: head %s", h.ID)
-	}
-	if why := checkEgress(g.agent, g.resource, out, h, g.d.cfg.StrictEgress()); why != "" {
-		return Sent{}, fmt.Errorf("egress denied: %s: head %s", why, h.ID)
 	}
 	return Sent{Prompt: out.prompt, System: out.system, redacted: out.redacted}, nil
 }
@@ -190,32 +190,50 @@ func secretNeedsLocal(origins []string, strict bool) error {
 	return nil
 }
 
-// checkLedger asks the ledger policy whether h may have out, and records it.
-func checkLedger(agent, resource, runID string, out outgoing, h provider.Head, v *policy.Vault, namePass string) (ledger.Decision, error) {
-	return ledger.CheckAndRecordDispatch(ledger.Dispatch{
+// checkLedger asks the ledger policy whether h may have out, and records one entry.
+// refusal is the caller's own reason it will not be sent. Unless the policy denies
+// it anyway, that is what the entry says, and refused is true.
+func checkLedger(agent, resource, runID string, out outgoing, h provider.Head, v *policy.Vault, namePass, refusal string) (d ledger.Decision, refused bool, err error) {
+	prov := provenanceRecord(out, h, runID, v, namePass)
+	if refusal != "" {
+		class := ""
+		if out.class.PII {
+			class = "pii"
+		}
+		pol, err := ledger.LoadPolicy(ledger.DefaultPolicyPath())
+		if err != nil {
+			return "", false, err
+		}
+		if d, _ := pol.Decide(agent, h.ID, resource, ledger.Exec, class); d != ledger.Deny {
+			// Held back whether or not this can be written, so an error changes nothing.
+			_ = ledger.Record(ledger.DefaultPath(), ledger.Event{
+				Agent: agent, Tool: h.ID, Resource: resource, Action: ledger.Exec,
+				Decision: ledger.Deny, Reason: refusal,
+				Classification: class, PIITypes: out.class.PIITypes,
+				Flagged: out.class.FlagReason != "", FlagReason: out.class.FlagReason, Provenance: prov,
+			})
+			return ledger.Deny, true, nil
+		}
+	}
+	d, err = ledger.CheckAndRecordDispatch(ledger.Dispatch{
 		Agent: agent, HeadID: h.ID, Resource: resource,
-		Content: out.prompt, Class: out.class,
-		Provenance: provenanceRecord(out, h, runID, v, namePass),
+		Content: out.prompt, Class: out.class, Provenance: prov,
 	})
+	return d, false, err
 }
 
-// checkEgress is the last gate before h is handed out: why it may not have it, or
+// egressRefusal is the last gate before h is handed out: why it may not have it, or
 // "". Independent of the ledger, which answers who may act, not where content may
-// go. The local reroute should make a refusal here unreachable; it is recorded.
-func checkEgress(agent, resource string, out outgoing, h provider.Head, strict bool) string {
+// go. The local reroute should make a refusal here unreachable.
+func egressRefusal(out outgoing, h provider.Head, strict bool) string {
 	sink := egress.Sink{Kind: egress.SinkRemote, Head: h.ID}
 	if h.LocalOnly {
 		sink.Kind = egress.SinkLocal
 	}
-	v := egress.Guard(out.parts, sink, strict)
-	if v.Decision == egress.Allow {
-		return ""
+	if v := egress.Guard(out.parts, sink, strict); v.Decision != egress.Allow {
+		return v.Reason
 	}
-	_ = ledger.Record(ledger.DefaultPath(), ledger.Event{
-		Agent: agent, Tool: h.ID, Resource: resource,
-		Action: ledger.Exec, Decision: ledger.Deny, Reason: v.Reason,
-	})
-	return v.Reason
+	return ""
 }
 
 // recordFailure parks a head so the rest of this run, and the next one, skip it.
