@@ -2377,7 +2377,7 @@ replaced before it is written.`,
 	payloads.Flags().BoolVar(&jsonOut, "json", false, "machine-readable output")
 
 	cmd.AddCommand(seal, evaluate, export, payloads, cmdTraceEmbeddings(), cmdTraceSearch(), cmdTraceView(),
-		cmdTraceScore(), cmdTraceCache())
+		cmdTraceScore(), cmdTraceCache(), cmdTraceRequest())
 	return cmd
 }
 
