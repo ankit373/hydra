@@ -1082,18 +1082,6 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 		if vault != nil && !h.LocalOnly {
 			out = redactOutgoing(out, vault, rules)
 		}
-		// Proceeds only on an explicit Allow. Testing `== Deny` instead would
-		// let any other verdict through, which stopped being safe the moment
-		// Deny was not the only one that withholds permission, a pending
-		// ledger.Ask would have read as approval (#580).
-		//
-		// Fails closed the same way on error: a policy-check failure (unreadable
-		// policy file, ledger write failure) must deny, not silently let the
-		// candidate through just because the decision couldn't be computed.
-		// CheckAndRecordDispatch's LoadPolicy is itself mtime-cached, so trying
-		// every candidate against the same prompt no longer re-reads and
-		// re-parses the identical policy file from disk once per candidate.
-		decision, lerr := checkLedger("hydra-dispatch", opts.Resource, rl.RunID(), out, h, vault, namePass)
 		refuse := func(code GateCode, detail string) {
 			lastErr = fmt.Errorf("%s: head %s", detail, h.ID)
 			attempts = append(attempts, Attempt{Head: h.ID, Model: h.Name, Tier: tier, Reason: detail})
@@ -1119,8 +1107,53 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 			tooWarm++
 			continue
 		}
-		if why := checkEgress("hydra-dispatch", opts.Resource, out, h, strict); why != "" {
-			refuse(GateEgress, "egress denied: "+why)
+		// Worked out before the ledger is asked, so a head that will not be sent the
+		// request has one entry, a denial that says why, and never an allow (#2392).
+		refusal := egressRefusal(out, h, strict)
+		leaks := refusal != ""
+		estInputTokens := len(out.prompt) / 4
+		estCost := CallCost(d.pricing, h, pricing.Usage{In: estInputTokens, Out: estInputTokens / 2})
+		limit := opts.MaxCostUSD - escalatedUSD
+		if !leaks && opts.MaxCostUSD > 0 && estCost > limit {
+			refusal = fmt.Sprintf("exceeds cost ceiling: estimated $%.4f > limit $%.4f", estCost, limit)
+		}
+		// Proceeds only on an explicit Allow. Testing `== Deny` instead would
+		// let any other verdict through, which stopped being safe the moment
+		// Deny was not the only one that withholds permission, a pending
+		// ledger.Ask would have read as approval (#580).
+		//
+		// Fails closed the same way on error: a policy-check failure (unreadable
+		// policy file, ledger write failure) must deny, not silently let the
+		// candidate through just because the decision couldn't be computed.
+		// CheckAndRecordDispatch's LoadPolicy is itself mtime-cached, so trying
+		// every candidate against the same prompt no longer re-reads and
+		// re-parses the identical policy file from disk once per candidate.
+		decision, refused, lerr := checkLedger("hydra-dispatch", opts.Resource, rl.RunID(), out, h, vault, namePass, refusal)
+		if refused && leaks {
+			refuse(GateEgress, "egress denied: "+refusal)
+			continue
+		}
+		if refused {
+			// Named only when the caller said where the ceiling came from.
+			// Defaulting to a source would mean printing "--max-cost" at an
+			// edit whose ceiling came out of policy.yaml.
+			where := ""
+			if opts.MaxCostSource != "" {
+				where = " set by " + opts.MaxCostSource
+			}
+			lastErr = fmt.Errorf("estimated cost $%.4f for head %s exceeds limit $%.4f%s",
+				estCost, h.ID, limit, where)
+			_ = rl.Append(runlog.Event{
+				Kind: runlog.KindError, TaskID: taskID,
+				SpanID: span, ParentSpanID: taskSpan, Level: runlog.LevelError,
+				Head: h.ID, Model: h.Name, Tier: tier,
+				Status: "denied", Detail: "exceeds cost ceiling",
+				Meta: map[string]any{"est_cost_usd": estCost, "limit_usd": limit},
+			})
+			reason := fmt.Sprintf("estimated $%.4f exceeds the $%.4f ceiling", estCost, limit)
+			attempts = append(attempts, Attempt{Head: h.ID, Model: h.Name, Tier: tier, Reason: reason})
+			gates = append(gates, Gate{Head: h.ID, Code: GateCostCeiling, Detail: reason})
+			overCost++
 			continue
 		}
 
@@ -1174,40 +1207,6 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 		case !approved:
 			refuse(GateLedgerDeny, "denied by ledger policy")
 			continue
-		}
-		if opts.MaxCostUSD > 0 {
-			estInputTokens := len(out.prompt) / 4
-			estCost := CallCost(d.pricing, h, pricing.Usage{In: estInputTokens, Out: estInputTokens / 2})
-			if limit := opts.MaxCostUSD - escalatedUSD; estCost > limit {
-				// Named only when the caller said where the ceiling came from.
-				// Defaulting to a source would mean printing "--max-cost" at an
-				// edit whose ceiling came out of policy.yaml.
-				where := ""
-				if opts.MaxCostSource != "" {
-					where = " set by " + opts.MaxCostSource
-				}
-				lastErr = fmt.Errorf("estimated cost $%.4f for head %s exceeds limit $%.4f%s",
-					estCost, h.ID, limit, where)
-				_ = rl.Append(runlog.Event{
-					Kind: runlog.KindError, TaskID: taskID,
-					SpanID: span, ParentSpanID: taskSpan, Level: runlog.LevelError,
-					Head: h.ID, Model: h.Name, Tier: tier,
-					Status: "denied", Detail: "exceeds cost ceiling",
-					Meta: map[string]any{"est_cost_usd": estCost, "limit_usd": limit},
-				})
-				reason := fmt.Sprintf("estimated $%.4f exceeds the $%.4f ceiling", estCost, limit)
-				attempts = append(attempts, Attempt{Head: h.ID, Model: h.Name, Tier: tier, Reason: reason})
-				gates = append(gates, Gate{Head: h.ID, Code: GateCostCeiling, Detail: reason})
-				// Shares the ledger's accountability trail with policy denials
-				// (Reason distinguishes them) so `hyctl security` has one place
-				// to find every kind of refused access, cost or policy.
-				_ = ledger.Record(ledger.DefaultPath(), ledger.Event{
-					Agent: "hydra-dispatch", Tool: h.ID, Decision: ledger.Deny,
-					Reason: fmt.Sprintf("exceeds cost ceiling: estimated $%.4f > limit $%.4f", estCost, limit),
-				})
-				overCost++
-				continue
-			}
 		}
 		sent++
 		started := time.Now()
