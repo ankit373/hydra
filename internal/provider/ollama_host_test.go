@@ -102,3 +102,18 @@ func TestIsLoopback(t *testing.T) {
 		}
 	}
 }
+
+func TestIsLoopbackURL(t *testing.T) {
+	for base, want := range map[string]bool{
+		"http://localhost:8000":    true,
+		"http://127.0.0.1:8000":    true,
+		"http://[::1]:8000":        true,
+		"https://gpu.example:8000": false,
+		"http://10.0.0.5:8000":     false,
+		"://bad":                   false,
+	} {
+		if got := IsLoopbackURL(base); got != want {
+			t.Errorf("IsLoopbackURL(%q) = %v, want %v", base, got, want)
+		}
+	}
+}
