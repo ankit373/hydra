@@ -14,7 +14,6 @@ import (
 	"github.com/ankit373/hydra/internal/pricing"
 	"github.com/ankit373/hydra/internal/provider"
 	"github.com/ankit373/hydra/internal/rank"
-	"github.com/ankit373/hydra/internal/runid"
 	"github.com/ankit373/hydra/registry"
 )
 
@@ -104,8 +103,6 @@ func logAttempts(attempts []Attempt, mode SwarmMode, opts Options, promptPreview
 	}
 	defer f.Close()
 
-	runID := runid.ResolveRun(opts.RunID)
-	taskID := runid.ResolveTask(opts.TaskID)
 	breadcrumb, _ := config.Breadcrumb()
 
 	for _, a := range attempts {
@@ -131,9 +128,9 @@ func logAttempts(attempts []Attempt, mode SwarmMode, opts Options, promptPreview
 			"enum":            opts.Enum,
 			"swarm_mode":      string(mode),
 			"swarm_winner":    a.Status == StatusOK && a.Rank == 1,
-			"task_id":         taskID,
-			"run_id":          runID,
-			"span_id":         attemptSpan(taskID, fanOutAgent(mode), a.Head.ID),
+			"task_id":         opts.TaskID,
+			"run_id":          opts.RunID,
+			"span_id":         attemptSpan(opts.TaskID, fanOutAgent(mode), a.Head.ID),
 			"prompt_preview":  promptPreview,
 			// 1 for both: a swarm runs the heads it fans out to rather than
 			// drawing one, so every attempt logged here was certain to appear.

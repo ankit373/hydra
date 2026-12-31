@@ -80,35 +80,6 @@ func TestLogAttempts_AllHeadsShareRunAndTaskID(t *testing.T) {
 	}
 }
 
-// With no explicit identity the rows must still be correlatable, the whole
-// point is that run_id/task_id are never empty again.
-func TestLogAttempts_DerivesIdentityWhenAbsent(t *testing.T) {
-	result := &SwarmResult{
-		Mode:     ModeRace,
-		Attempts: []Attempt{idAttempt("a"), idAttempt("b")},
-	}
-
-	rows := costRows(t, func() { logAttempts(result.Attempts, result.Mode, Options{}, "p") })
-
-	if len(rows) != 2 {
-		t.Fatalf("wrote %d rows, want 2", len(rows))
-	}
-	runID, _ := rows[0]["run_id"].(string)
-	taskID, _ := rows[0]["task_id"].(string)
-	if runID == "" || taskID == "" {
-		t.Fatalf("derived identity is empty: run_id=%q task_id=%q", runID, taskID)
-	}
-	// Derived once for the whole call, not per row.
-	for i, r := range rows {
-		if r["run_id"] != runID {
-			t.Errorf("row %d run_id = %v, want all rows to share %q", i, r["run_id"], runID)
-		}
-		if r["task_id"] != taskID {
-			t.Errorf("row %d task_id = %v, want all rows to share %q", i, r["task_id"], taskID)
-		}
-	}
-}
-
 // An external orchestrator can group Hydra invocations via env, but an explicit
 // Options value must win, env is process-global and can't distinguish
 // concurrent runs inside one host process.

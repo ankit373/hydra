@@ -15,7 +15,6 @@ import (
 	"github.com/ankit373/hydra/internal/policy"
 	"github.com/ankit373/hydra/internal/provider"
 	"github.com/ankit373/hydra/internal/rank"
-	"github.com/ankit373/hydra/internal/runid"
 	"github.com/ankit373/hydra/internal/runlog"
 )
 
@@ -212,8 +211,7 @@ func (d *Dispatcher) remember(ctx context.Context, prompt string, opts Options, 
 // serveCached hands back a stored answer, records that it was used, and logs
 // the hit. The only path on which a dispatch returns without a head running.
 func (d *Dispatcher) serveCached(opts Options, out cache.Outcome) *Result {
-	rl := runlog.New(runid.ResolveRun(opts.RunID))
-	taskID := runid.ResolveTask(opts.TaskID)
+	rl, taskID := runlog.New(opts.RunID), opts.TaskID
 	_ = rl.Append(runlog.Event{
 		Kind: runlog.KindTaskStarted, TaskID: taskID,
 		SpanID: runlog.SpanIDFor(taskID), Detail: opts.Enum, Meta: conversationMeta(opts),
