@@ -18,12 +18,12 @@ func labelArgs(t *testing.T, extra ...string) []string {
 	return append(append(args, extra...), "label this ticket: I was charged twice")
 }
 
-// seedLabels runs one plain dispatch to learn the head, kind and check names the
-// verdict log uses, then adds `wrong` wrong answers the check never passed and
-// 30 right ones it always did, all under those names, with ground truth.
-func seedLabels(t *testing.T, wrong int) {
+// seedLabels runs one plain dispatch, with extra flags, to learn the head, kind
+// and check names the verdict log uses, then adds `wrong` wrong answers the check
+// never passed and 30 right ones it always did, all under those names, with ground truth.
+func seedLabels(t *testing.T, wrong int, extra ...string) {
 	t.Helper()
-	if _, out, err := run(t, labelArgs(t)...); err != nil {
+	if _, out, err := run(t, labelArgs(t, extra...)...); err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, out)
 	}
 	joint, err := evalset.Joint(evalset.VerdictsPath())
