@@ -54,7 +54,9 @@ func exploredRows(n int) []cost.Row {
 	for i := 0; i < n; i++ {
 		pick, prob := tiers[0], greedy
 		if rng.Float64() < eps {
-			pick, prob = tiers[1+rng.IntN(2)], explore
+			if pick = tiers[rng.IntN(len(tiers))]; pick.tier != tiers[0].tier {
+				prob = explore
+			}
 		}
 		out = append(out, cost.Row{
 			TS: "2026-09-01T10:00:00Z", Tier: pick.tier, Enum: "STANDARD",
@@ -116,7 +118,7 @@ func TestCLI_TraceEvaluateNamesTheRightRemedyForAStaleLog(t *testing.T) {
 	}
 	seedCostLog(t, stale)
 
-	out, _, err := run(t, "trace", "evaluate")
+	out, _, err := run(t, "trace", "evaluate", "--policy", "tier:8")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +177,7 @@ func TestCLI_TraceEvaluateRejectsAnUnknownPolicy(t *testing.T) {
 	if err == nil {
 		t.Fatal("an unknown policy was accepted")
 	}
-	if !strings.Contains(err.Error(), "cheaper") {
+	if !strings.Contains(err.Error(), "constraint") {
 		t.Errorf("the error does not list valid policies: %v", err)
 	}
 }
@@ -241,8 +243,8 @@ func evaluatePassRate(t *testing.T, policy string) passRateOut {
 	return got
 }
 
-// Tier 8 passes half its answers and tier 3 all of them, so a cheaper policy's
-// pass rate is tier 8's, which the cost estimate alone cannot show (#1543).
+// Tier 8 passes half its answers and tier 3 all of them, so "always tier 8" has
+// tier 8's pass rate, which the cost estimate alone cannot show (#1543).
 func TestTraceEvaluate_PassRateFromJoinedVerdicts(t *testing.T) {
 	cliSandbox(t)
 	rows := spannedRows(3000)
@@ -280,7 +282,7 @@ func TestTraceEvaluate_RefusesPassRateWithFewVerdicts(t *testing.T) {
 	seedCostLog(t, rows)
 	seedVerdicts(t, rows, func(i int, _ cost.Row) (bool, bool) { return true, i < 20 })
 
-	got := evaluatePassRate(t, "cheaper")
+	got := evaluatePassRate(t, "tier:8")
 	if !strings.Contains(got.Refused, "below the floor of 30") {
 		t.Errorf("pass_rate_refused = %q, want a refusal for too few rows", got.Refused)
 	}

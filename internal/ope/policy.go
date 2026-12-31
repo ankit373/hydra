@@ -10,10 +10,9 @@ import (
 
 // A counterfactual policy says what it would have done in a logged context.
 //
-// Deterministic policies are the useful ones here, "always one tier cheaper",
-// "always local", so Would returns a probability that is 1 or 0 rather than a
-// distribution. The signature keeps room for a stochastic policy without
-// changing the estimator, which already takes TargetProb as a probability.
+// It names heads the log can match a row against. A policy defined by a shift from
+// what the router would have picked ("one tier cheaper") cannot be scored: no row
+// logs that pick, only the one exploration may have replaced it with.
 
 // Decision is the part of a logged dispatch a policy gets to see. Deliberately
 // narrow: a policy that could read the outcome would be cheating.
@@ -35,35 +34,34 @@ type Decision struct {
 type Policy interface {
 	// Name is what the report calls it.
 	Name() string
-	// Would returns π_target(logged action | context), in [0,1].
-	Would(d Decision) float64
+	// Would says whether the policy picks the logged head in this context. known is
+	// false when the row does not carry what the policy decides on.
+	Would(d Decision) (picks, known bool)
 }
 
-// TierShift is "route everything n tiers away from where it actually went".
-// A positive shift is cheaper (tier numbers rise as capability falls).
-type TierShift struct {
-	Shift int
-	// Tiers is the set of tiers the log actually contains, so a shift off the
-	// end of the ladder is recognised as unroutable rather than silently
-	// mapping onto a tier that does not exist.
-	Tiers map[int]bool
-}
-
-func (p TierShift) Name() string {
-	if p.Shift > 0 {
-		return fmt.Sprintf("%d tier(s) cheaper", p.Shift)
+// Score is each decision's π_target(logged action | context), and whether the policy
+// can say. A tier, a model or "local" can match several heads, and the policy does
+// not name one, so each is taken equally often; heads is how many matched.
+func Score(p Policy, ds []Decision) (probs []float64, known []bool, heads int) {
+	probs, known = make([]float64, len(ds)), make([]bool, len(ds))
+	matched := map[string]bool{}
+	for i, d := range ds {
+		var picks bool
+		if picks, known[i] = p.Would(d); picks {
+			probs[i] = 1
+			if d.Head != "" { // rows from before heads were logged name none
+				matched[d.Head] = true
+			}
+		}
 	}
-	return fmt.Sprintf("%d tier(s) stronger", -p.Shift)
-}
-
-// Would treats a logged row as on-policy when its tier is what the shifted
-// policy would have chosen for *some* logged context, that is, when this row's
-// tier equals another observed tier plus the shift.
-func (p TierShift) Would(d Decision) float64 {
-	if p.Tiers[d.Tier-p.Shift] {
-		return 1
+	heads = max(1, len(matched))
+	if _, one := p.(Constraint); one { // one head per domain, however many domains
+		return probs, known, 1
 	}
-	return 0
+	for i := range probs {
+		probs[i] /= float64(heads)
+	}
+	return probs, known, heads
 }
 
 // PinnedTier is "always route to tier n".
@@ -71,23 +69,15 @@ type PinnedTier struct{ Tier int }
 
 func (p PinnedTier) Name() string { return fmt.Sprintf("always tier %d", p.Tier) }
 
-func (p PinnedTier) Would(d Decision) float64 {
-	if d.Tier == p.Tier {
-		return 1
-	}
-	return 0
-}
+func (p PinnedTier) Would(d Decision) (picks, known bool) { return d.Tier == p.Tier, true }
 
 // PinnedModel is "always route to this model".
 type PinnedModel struct{ Model string }
 
 func (p PinnedModel) Name() string { return "always " + p.Model }
 
-func (p PinnedModel) Would(d Decision) float64 {
-	if strings.EqualFold(d.Model, p.Model) {
-		return 1
-	}
-	return 0
+func (p PinnedModel) Would(d Decision) (picks, known bool) {
+	return strings.EqualFold(d.Model, p.Model), true
 }
 
 // LocalOnly is "never leave the machine". Pool is the discriminator the cost
@@ -96,11 +86,8 @@ type LocalOnly struct{}
 
 func (LocalOnly) Name() string { return "local heads only" }
 
-func (LocalOnly) Would(d Decision) float64 {
-	if strings.EqualFold(d.Executor, "ollama") || strings.EqualFold(d.Pool, "local") {
-		return 1
-	}
-	return 0
+func (LocalOnly) Would(d Decision) (picks, known bool) {
+	return strings.EqualFold(d.Executor, "ollama") || strings.EqualFold(d.Pool, "local"), true
 }
 
 // Constraint is "route to the cheapest head measured competent at this row's
@@ -118,40 +105,34 @@ type Constraint struct {
 
 func (Constraint) Name() string { return "cheapest head measured competent in-domain" }
 
-func (p Constraint) Would(d Decision) float64 {
+func (p Constraint) Would(d Decision) (picks, known bool) {
 	if p.Chosen == nil || d.Domain == "" || d.Head == "" {
-		return 0
+		return false, false
 	}
 	id, ok := p.Chosen(d.Domain)
-	if !ok || !strings.EqualFold(id, d.Head) {
-		return 0
-	}
-	return 1
+	return ok && strings.EqualFold(id, d.Head), ok
 }
 
-// Env is what a policy needs besides the log row: the tiers the log contains,
-// and the machine's own routing for the constraint policy.
+// Env is what a policy needs besides the log row: the machine's own routing, for
+// the constraint policy.
 type Env struct {
-	Tiers  map[int]bool
 	Chosen func(domain string) (headID string, ok bool)
 }
 
 // ParsePolicy resolves a policy name from the command line.
 func ParsePolicy(spec string, env Env) (Policy, error) {
-	tiers := env.Tiers
 	spec = strings.TrimSpace(strings.ToLower(spec))
 	switch {
 	case spec == "constraint":
 		if env.Chosen == nil {
 			return nil, fmt.Errorf("ope: the constraint policy needs this machine's heads and calibration, which are not available here")
 		}
-		return Constraint{Chosen: env.Chosen}, nil
-	case spec == "" || spec == "cheaper":
-		return TierShift{Shift: 1, Tiers: tiers}, nil
-	case spec == "cheaper-by-2":
-		return TierShift{Shift: 2, Tiers: tiers}, nil
-	case spec == "stronger":
-		return TierShift{Shift: -1, Tiers: tiers}, nil
+		return Constraint(env), nil
+	case spec == "":
+		return nil, fmt.Errorf("ope: name a policy: %s", strings.Join(PolicyNames(), ", "))
+	case spec == "cheaper" || spec == "cheaper-by-2" || spec == "stronger":
+		return nil, fmt.Errorf("ope: %q cannot be answered: no row logs the tier the router would have picked "+
+			"without exploring, so a shift from it is unknown. Try %s", spec, strings.Join(PolicyNames(), ", "))
 	case spec == "local":
 		return LocalOnly{}, nil
 	case strings.HasPrefix(spec, "tier:"):
@@ -172,7 +153,7 @@ func ParsePolicy(spec string, env Env) (Policy, error) {
 
 // PolicyNames lists what ParsePolicy accepts, for help text and errors.
 func PolicyNames() []string {
-	return []string{"cheaper", "cheaper-by-2", "stronger", "local", "constraint", "tier:<n>", "model:<name>"}
+	return []string{"local", "constraint", "tier:<n>", "model:<name>"}
 }
 
 // TiersIn collects the tiers a log actually contains.

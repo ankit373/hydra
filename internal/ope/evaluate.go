@@ -43,10 +43,9 @@ const DefaultMinESS = 10
 // percentile interval at two decimal places and costs milliseconds.
 const DefaultBootstrap = 2000
 
-// DefaultClip caps an importance weight. Unclipped self-normalised IPS is
-// unbiased but its variance is driven by the single largest weight, so one rare
-// action the evaluated policy loves can swamp everything else.
-const DefaultClip = 20
+// maxUnsupported is the share of requests the log may say nothing about before an
+// estimate is refused. It bounds how far a pass rate can be off for that reason.
+const maxUnsupported = 0.01
 
 // CounterfactualSample is one logged decision plus what the evaluated policy
 // would have done in the same context.
@@ -68,7 +67,7 @@ type CounterfactualSample struct {
 // Options configures Evaluate. The zero value is usable and means the defaults.
 type Options struct {
 	Level     float64 // confidence level; 0 means DefaultLevel
-	ClipAt    float64 // weight cap; 0 means DefaultClip, negative means no clipping
+	ClipAt    float64 // weight cap; 0 or less means none, since a cap biases the estimate
 	MinESS    float64 // refuse below this; 0 means DefaultMinESS
 	MinRows   int     // refuse below this many usable rows; 0 means no floor
 	Bootstrap int     // resamples; 0 means DefaultBootstrap
@@ -94,6 +93,11 @@ type Estimate struct {
 	// ESS is the effective sample size, (Σw)²/Σw². It is the honest count: a
 	// thousand rows dominated by one weight are worth about one observation.
 	ESS float64 `json:"ess"`
+
+	// MeanWeight is Σw/N before clipping, 1 on average when every request had a
+	// chance of the evaluated policy's pick. Unsupported is the share that had none.
+	MeanWeight  float64 `json:"mean_weight"`
+	Unsupported float64 `json:"unsupported"`
 
 	// Method names the estimator and the variance control actually applied, so
 	// a reader is never left guessing whether clipping was in effect.
@@ -121,17 +125,15 @@ func Evaluate(samples []CounterfactualSample, opts Options) (Estimate, error) {
 		resamples = DefaultBootstrap
 	}
 	clip := opts.ClipAt
-	switch {
-	case clip == 0:
-		clip = DefaultClip
-	case clip < 0:
-		clip = math.Inf(1) // explicitly unclipped
+	if clip <= 0 {
+		clip = math.Inf(1)
 	}
 
 	est := Estimate{Level: level}
 	var (
-		values  []float64
-		weights []float64
+		values     []float64
+		weights    []float64
+		sum, sumSq float64 // of the weights before clipping
 	)
 	for _, s := range samples {
 		if !(s.LoggedProb > 0 && s.LoggedProb <= 1) || isNaN(s.Value) ||
@@ -140,10 +142,15 @@ func Evaluate(samples []CounterfactualSample, opts Options) (Estimate, error) {
 			continue
 		}
 		est.N++
+		if s.LoggedProb == 1 {
+			est.Unsupported += 1 - s.TargetProb // the router could not have picked anything else
+		}
 		if s.TargetProb == 0 {
 			continue // in the log, but not on this policy's path
 		}
 		w := s.TargetProb / s.LoggedProb
+		sum += w
+		sumSq += w * w
 		if w > clip {
 			w = clip
 			est.Clipped++
@@ -160,6 +167,8 @@ func Evaluate(samples []CounterfactualSample, opts Options) (Estimate, error) {
 		return est, fmt.Errorf("%w: all %d rows were skipped, so nothing can be evaluated against them",
 			ErrNoPropensity, est.Skipped)
 	}
+	est.MeanWeight = sum / float64(est.N)
+	est.Unsupported /= float64(est.N)
 	// ESS alone lets a handful of evenly weighted rows through, which is too few
 	// for a pass rate however even their weights are.
 	if est.N < opts.MinRows {
@@ -176,6 +185,10 @@ func Evaluate(samples []CounterfactualSample, opts Options) (Estimate, error) {
 			ErrInsufficientSupport, est.ESS, minESS, est.Supporting)
 	}
 
+	if err := checkSupport(est, sumSq/sum); err != nil {
+		return est, err
+	}
+
 	var err error
 	if est.Mean, err = stats.WeightedMeanAll(values, weights); err != nil {
 		return est, err
@@ -187,9 +200,26 @@ func Evaluate(samples []CounterfactualSample, opts Options) (Estimate, error) {
 	if math.IsInf(clip, 1) {
 		est.Method += ", weights unclipped"
 	} else {
-		est.Method += fmt.Sprintf(", weights clipped at %g", clip)
+		est.Method += fmt.Sprintf(", weights clipped at %g, which biases it toward the common picks", clip)
 	}
 	return est, nil
+}
+
+// checkSupport refuses a log that leaves out part of what the policy would do. Σπ_target
+// is 1 in every context the router could have followed it, so Σw/n is 1 on average, and
+// self-normalising would hide a shortfall. Unsupported catches what a noisy sum cannot.
+func checkSupport(est Estimate, targetWeight float64) error {
+	if est.Unsupported > maxUnsupported {
+		return fmt.Errorf("%w: for %.1f%% of the %d rows the router had no chance of doing what this policy would",
+			ErrInsufficientSupport, est.Unsupported*100, est.N)
+	}
+	// Under support Var(w) = E[w²] - 1 = E_target[w] - 1, and targetWeight is that mean.
+	slack := maxUnsupported + stats.Z95*math.Sqrt(math.Max(0, targetWeight-1)/float64(est.N))
+	if math.Abs(est.MeanWeight-1) > slack {
+		return fmt.Errorf("%w: the weights average %.2f per row, and a log that can answer averages 1 (within %.2f here)",
+			ErrInsufficientSupport, est.MeanWeight, slack)
+	}
+	return nil
 }
 
 // effectiveSampleSize is Kish's (Σw)²/Σw². With equal weights it equals the
