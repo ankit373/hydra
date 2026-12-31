@@ -101,12 +101,12 @@ func TestFoldCase(t *testing.T) {
 	for _, same := range [][]string{{".env", ".ENV", ".eNv"}, {".ssh", ".SSH", ".\u017fsh", ".\u00dfh", ".\u1e9eh"},
 		{"a.key", "a.\u212aEY"}, {"first", "\ufb01rst", "FIR\ufb05"}, {"\u00e9", "\u00c9"}} {
 		for _, s := range same[1:] {
-			if foldCase(s) != foldCase(same[0]) {
-				t.Errorf("foldCase(%+q) = %+q, want it equal to %+q", s, foldCase(s), foldCase(same[0]))
+			if FoldCase(s) != FoldCase(same[0]) {
+				t.Errorf("FoldCase(%+q) = %+q, want it equal to %+q", s, FoldCase(s), FoldCase(same[0]))
 			}
 		}
 	}
-	if foldCase("a") == foldCase("b") {
+	if FoldCase("a") == FoldCase("b") {
 		t.Error("two different names fold to one")
 	}
 }
@@ -153,5 +153,19 @@ func TestCheck_CaseCannotStepAroundANestedWorkspace(t *testing.T) {
 	}
 	if got, err := r.Check(filepath.Join(outer, "Unmade", "x")); err != nil || got != want {
 		t.Errorf("Check(Unmade/x) = %q, %v, want %q", got, err, want)
+	}
+}
+
+func TestSameInAnyCase(t *testing.T) {
+	dir := t.TempDir()
+	f := filepath.Join(dir, "readme")
+	if err := os.WriteFile(f, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := SameInAnyCase(f), ignoresCaseHere(t, dir); got != want {
+		t.Errorf("SameInAnyCase = %v, want %v on this file system", got, want)
+	}
+	if SameInAnyCase(filepath.Join(dir, "gone")) {
+		t.Error("a missing file was proven to ignore case")
 	}
 }
