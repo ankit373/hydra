@@ -82,6 +82,7 @@ func (r dispatchRouter) options(prompt, enum string) (dispatch.Options, policy.F
 		LocalOnly:     r.localOnly,
 		RunID:         r.runID,
 		TaskID:        runid.New(),
+		ParentSpan:    runlog.RequestSpanID(r.runID),
 		MaxCostUSD:    ceiling,
 		MaxCostSource: ceilingFrom,
 		MaxMemoryMB:   fp.MaxMemoryMB,
@@ -507,6 +508,14 @@ func runWorkflow(ctx context.Context, w workflow.Workflow) error {
 	taskID := runid.New()
 	runlog.DeclareRun(w.RunID, taskID, w.Task)
 	defer runlog.FinishRun(w.RunID, taskID)
+	// Declared, or the steps would name a parent no event writes.
+	rl := runlog.New(w.RunID)
+	_ = rl.Append(runlog.Event{Kind: runlog.KindTaskStarted, Agent: "workflow",
+		SpanID: runlog.RequestSpanID(w.RunID), Detail: w.ID})
+	defer func() {
+		_ = rl.Append(runlog.Event{Kind: runlog.KindTaskFinished, Agent: "workflow",
+			SpanID: runlog.RequestSpanID(w.RunID)})
+	}()
 
 	coupleFiles(&w)
 	r := routerFor(d, w)
