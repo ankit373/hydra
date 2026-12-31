@@ -106,6 +106,39 @@ func TestDispatch_CertifyAcceptsWithCalibratedChecks(t *testing.T) {
 	}
 }
 
+// A check this answer did not run must not hold back the one that did, even
+// though the two never judged the same wrong answer.
+func TestDispatch_CertifyIgnoresChecksThatDidNotRun(t *testing.T) {
+	dispatchable(t, "billing")
+	seedLabels(t, 80)
+	joint, err := evalset.Joint(evalset.VerdictsPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := joint[0].Checks[0]
+	for i := range 130 {
+		span, out := fmt.Sprintf("retired-%d", i), evalset.OutcomeIncorrect
+		if i >= 100 {
+			out = evalset.OutcomeCorrect
+		}
+		v := evalset.Verdict{TS: "2026-10-01T00:00:00Z", SpanID: span, Head: ref.Head, Domain: ref.Domain, Check: "retired", Passed: i >= 100}
+		if err := evalset.AddVerdict(evalset.VerdictsPath(), v); err != nil {
+			t.Fatal(err)
+		}
+		if err := evalset.AddTruth(evalset.VerdictsPath(), evalset.Truth{TS: v.TS, SpanID: span, Outcome: out}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, cobraOut, err := run(t, labelArgs(t, "--certify", "0.05", "--certify-candidates", "1")...)
+	if err != nil {
+		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
+	}
+	// Two checks in the kind, 0 false passes in 80: q̄ = 1 - 0.025^(1/80) = 0.0451, worth 22.2.
+	if !strings.Contains(out, "certified (under independence) at alpha 0.05: product 22.2 >= bar 20") {
+		t.Fatalf("a retired check blocked the one that ran:\n%s", out)
+	}
+}
+
 func TestDispatch_CertifyNotVerifiedWithFewLabels(t *testing.T) {
 	dispatchable(t, "billing")
 	seedLabels(t, 20)
