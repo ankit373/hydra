@@ -15,11 +15,11 @@ func OfflineCheck(isolation error) Check {
 	if isolation != nil {
 		c.Status = "not available"
 		c.Detail = fmt.Sprintf("%v. Generated tests are not run here "+
-			"and read as not checked, never a pass", isolation)
+			"and read as not checked, never a pass. Commands from hyctl run --agent run with the network on", isolation)
 		return c
 	}
 	c.Status = "network off"
-	c.Detail = "generated tests (--check gen:tests) run in " + sandbox.NetworkMethod + ", with no credentials " +
-		"and bounded CPU and time. They can still read and write your files"
+	c.Detail = "generated tests (--check gen:tests) and commands from hyctl run --agent run in " + sandbox.NetworkMethod + ", with no credentials " +
+		"and bounded time. They can still read and write your files"
 	return c
 }

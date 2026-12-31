@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -20,6 +21,7 @@ import (
 	"github.com/ankit373/hydra/internal/loop/tools"
 	"github.com/ankit373/hydra/internal/runid"
 	"github.com/ankit373/hydra/internal/runlog"
+	"github.com/ankit373/hydra/internal/sandbox"
 	"github.com/ankit373/hydra/internal/serve"
 	"github.com/ankit373/hydra/internal/util"
 )
@@ -35,6 +37,7 @@ func cmdRun() *cobra.Command {
 		maxSteps   int
 		maxCost    float64
 		localOnly  bool
+		net        bool
 		keepResult int
 		checkSpecs []string
 		protect    []string
@@ -51,8 +54,12 @@ func cmdRun() *cobra.Command {
 			"--tools takes a profile, `read` (read, list, search, notes) or `code` (run, read,\n" +
 			"edit, notes), or tool names joined by commas. With none, --kind picks: extraction,\n" +
 			"summary, answer and writing get `read`, anything else `code`. Commands are asked\n" +
-			"of the MCP ledger first and run confined; edits are checked and rolled back on a\n" +
-			"failed check. Old tool results are masked once more than --keep-results are in.\n\n" +
+			"of the MCP ledger first and run with no credential variables or network; edits are\n" +
+			"checked and rolled back on a failed check. Old tool results are masked once more\n" +
+			"than --keep-results are in.\n\n" +
+			"--net gives those commands the network back, for work such as go mod download or\n" +
+			"tests that open a local port. Where a machine cannot cut it, the run says so and\n" +
+			"goes on. --check commands are yours, not the model's, and keep the network.\n\n" +
 			"--check judges each answer, with the specs hyctl dispatch --check takes. A cmd:\n" +
 			"check runs in --dir and need not name {answer} or {file}. A failed check goes\n" +
 			"back to the model, at most --retries times, before the run ends not verified.\n" +
@@ -83,7 +90,7 @@ func cmdRun() *cobra.Command {
 			}
 			return runAgent(ctx, stdout, agentRun{
 				task: args[0], dir: abs, tools: toolSpec, maxSteps: maxSteps,
-				maxCost: maxCost, localOnly: localOnly, keep: keepResult,
+				maxCost: maxCost, localOnly: localOnly, net: net, keep: keepResult,
 				checks: checkSpecs, protect: protect, retries: retries,
 			})
 		},
@@ -96,6 +103,7 @@ func cmdRun() *cobra.Command {
 	f.IntVar(&maxSteps, "max-steps", loop.DefaultMaxSteps, "most model turns")
 	f.Float64Var(&maxCost, "max-cost", 0, "stop once the run has cost this many USD (0 for no cap)")
 	f.BoolVar(&localOnly, "local", false, "only local models answer (the server this command starts)")
+	f.BoolVar(&net, "net", false, "let commands the model runs use the network")
 	f.IntVar(&keepResult, "keep-results", tools.DefaultKeepResults, "recent tool results each request keeps whole")
 	f.StringArrayVar(&checkSpecs, "check", nil, "check each answer must pass (repeatable): "+strings.Join(checks.Specs, ", "))
 	f.StringArrayVar(&protect, "protect", nil, "files the --check reads, as a glob under --dir; a change to one ends the run not verified (repeatable)")
@@ -107,7 +115,7 @@ type agentRun struct {
 	task, dir, tools string
 	maxSteps, keep   int
 	maxCost          float64
-	localOnly        bool
+	localOnly, net   bool
 	checks, protect  []string
 	retries          int
 }
@@ -142,7 +150,7 @@ func runAgent(ctx context.Context, w io.Writer, a agentRun) error {
 	runID, taskID := runid.New(), runid.New()
 	runlog.DeclareRun(runID, taskID, a.task)
 	defer runlog.FinishRun(runID, taskID)
-	ts, err := tools.Select(tools.Env{Dir: a.dir, RunID: runID, TaskID: taskID}, a.tools)
+	ts, err := tools.Select(tools.Env{Dir: a.dir, Net: a.net, RunID: runID, TaskID: taskID}, a.tools)
 	if err != nil {
 		return err
 	}
@@ -159,6 +167,9 @@ func runAgent(ctx context.Context, w io.Writer, a agentRun) error {
 	}
 	if len(a.checks) > 0 {
 		cfg.Check = judge.check
+	}
+	if slices.ContainsFunc(ts, func(t loop.Tool) bool { return t.Def().Function.Name == "run" }) {
+		fmt.Fprintln(w, networkLine(a.net, sandbox.NetworkIsolation()))
 	}
 	judge.before(ctx, w)
 	task := "Task directory: " + a.dir + "\n\n" + a.task
@@ -180,6 +191,18 @@ func runAgent(ctx context.Context, w io.Writer, a agentRun) error {
 	fmt.Fprintf(w, "stopped: %s after %d steps, $%.4f  verdict: %s  run %s\n",
 		res.Stop, res.Steps, res.CostUSD, judge.verdict(res), runID)
 	return nil
+}
+
+// networkLine says whether commands the model runs can reach the network.
+// isolation is why this machine cannot cut it, nil when it can.
+func networkLine(net bool, isolation error) string {
+	switch {
+	case net:
+		return "network: on for commands the model runs (--net)"
+	case isolation != nil:
+		return util.SafeTerminal(fmt.Sprintf("network: ON for commands the model runs, this machine cannot turn it off (%v)", isolation))
+	}
+	return "network: off for commands the model runs, --net turns it on"
 }
 
 // agentChecks judges each answer with every --check and keeps the last verdicts.

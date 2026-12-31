@@ -56,7 +56,7 @@ func runDialHelper(t *testing.T, addr string, offline bool) map[string]string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := Confine(exec.CommandContext(t.Context(), self), nil)
+	cmd := FilterEnv(exec.CommandContext(t.Context(), self), nil)
 	cmd.Env = append(cmd.Env, dialHelperEnv+"="+addr)
 	if offline {
 		if err := WithLimits(cmd, 0, 60); err != nil {

@@ -131,9 +131,10 @@ func ValidatorEnv(extra []string) (env, refused []string) {
 	return WithVars(names...), refused
 }
 
-// Confine hardens cmd and gives it ValidatorEnv(extra). Every command that
-// runs model-written files goes through this, never a bare exec.Command.
-func Confine(cmd *exec.Cmd, extra []string) *exec.Cmd {
+// FilterEnv hardens cmd and gives it ValidatorEnv(extra). It leaves the files and
+// the network alone, see Offline. Every command that runs model-written files
+// goes through this, never a bare exec.Command.
+func FilterEnv(cmd *exec.Cmd, extra []string) *exec.Cmd {
 	cmd.Env, _ = ValidatorEnv(extra)
 	return Harden(cmd)
 }

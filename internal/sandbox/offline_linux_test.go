@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// Harden used to replace SysProcAttr, so Offline then Confine silently ran
+// Harden used to replace SysProcAttr, so Offline then FilterEnv silently ran
 // the command with the network on.
 func TestHarden_KeepsOfflineNamespaces(t *testing.T) {
 	cmd := exec.Command("/bin/true")

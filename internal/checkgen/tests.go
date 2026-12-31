@@ -188,7 +188,7 @@ func tally(names []string, before, after map[string]bool) (oracle.Verdict, error
 func (o testsOracle) goTest(ctx context.Context, dir string, names []string) (map[string]bool, error) {
 	run, cancel := context.WithTimeout(ctx, o.wall)
 	defer cancel()
-	cmd := sandbox.Confine(exec.CommandContext(run, "go", "test", "-count=1", "-json",
+	cmd := sandbox.FilterEnv(exec.CommandContext(run, "go", "test", "-count=1", "-json",
 		"-run", "^("+strings.Join(names, "|")+")$", "."), nil)
 	cmd.Dir = dir
 	// Offline, a module fetch can only fail; GOPROXY=off makes it fail now.
