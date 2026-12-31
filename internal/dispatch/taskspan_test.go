@@ -9,6 +9,7 @@ import (
 	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/runlog"
 	"github.com/ankit373/hydra/internal/tree"
+	"github.com/ankit373/hydra/internal/usage"
 	"github.com/ankit373/hydra/internal/waterfall"
 )
 
@@ -152,4 +153,46 @@ func TestDispatch_TaskSpanNestsUnderTheRequestSpan(t *testing.T) {
 		}
 	}
 	t.Fatal("no task_started for the step's span")
+}
+
+// A dispatch that is the whole request ends with one request event whose
+// totals equal folding its spans.
+func TestDispatch_WritesRequestEvent(t *testing.T) {
+	events := dispatchOnce(t, "run-req", "task-req")
+	var n int
+	for _, e := range events {
+		r, ok := usage.ReadRequest(e)
+		if !ok {
+			continue
+		}
+		n++
+		if want := usage.Fold(events).Total; r.Total != want || want.Calls == 0 {
+			t.Errorf("request totals %+v, fold gives %+v", r.Total, want)
+		}
+		if e.SpanID != runlog.SpanIDFor("task-req") {
+			t.Errorf("request event on %q, want the task span", e.SpanID)
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d request events, want 1", n)
+	}
+}
+
+// A workflow step is a part: its owner writes the record, so the step does not.
+func TestDispatch_PartWritesNoRequestEvent(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	d := captureDispatcher(t, &config.Config{})
+	if _, err := d.Dispatch(context.Background(), "hello", Options{
+		RunID: "run-part", TaskID: "step", ParentSpan: runlog.RequestSpanID("run-part"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	events, _ := runlog.Load("run-part")
+	for _, e := range events {
+		if e.Kind == runlog.KindRequest {
+			t.Fatal("a part wrote its own request event")
+		}
+	}
 }

@@ -11,6 +11,7 @@
 package waterfall
 
 import (
+	"encoding/json"
 	"sort"
 	"time"
 
@@ -52,6 +53,10 @@ type Span struct {
 	InputRef  string         `json:"input_ref,omitempty"`
 	OutputRef string         `json:"output_ref,omitempty"`
 	Meta      map[string]any `json:"meta,omitempty"`
+
+	// Request is the request record written on this span when the request
+	// ended (internal/usage); its totals are kept apart from the span's own.
+	Request json.RawMessage `json:"request,omitempty"`
 
 	// Scores are verdicts on this span, appended after it closed. They never
 	// touch the fields above: a judgement must not be able to rewrite what the
@@ -260,6 +265,9 @@ func fold(s *Span, e runlog.Event) {
 	}
 	if e.Route != nil {
 		s.Route = e.Route
+	}
+	if e.Request != nil {
+		s.Request = e.Request
 	}
 	for k, v := range e.Meta {
 		if s.Meta == nil {

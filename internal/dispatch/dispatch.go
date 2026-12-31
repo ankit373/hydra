@@ -47,6 +47,7 @@ import (
 	"github.com/ankit373/hydra/internal/signals"
 	"github.com/ankit373/hydra/internal/sketch"
 	"github.com/ankit373/hydra/internal/trust"
+	"github.com/ankit373/hydra/internal/usage"
 	"github.com/ankit373/hydra/internal/util"
 	"github.com/ankit373/hydra/registry"
 )
@@ -618,6 +619,18 @@ func (d *Dispatcher) CapturesPayloads() bool {
 	return d.cfg != nil && d.cfg.CapturePayloads
 }
 
+// finishRequest writes the request record when this dispatch is the whole
+// request; a workflow step or parallel task is a part, and its owner writes it.
+func (d *Dispatcher) finishRequest(rl *runlog.Logger, taskID string, opts Options) {
+	if opts.ParentSpan == "" {
+		_ = usage.Finish(rl, taskID, usage.PriceFrom(d.pricing),
+			runlog.Event{TaskID: taskID, SpanID: runlog.SpanIDFor(taskID)})
+	}
+}
+
+// Pricing is the price table every call is logged with, nil when none loaded.
+func (d *Dispatcher) Pricing() *pricing.DB { return d.pricing }
+
 // EstimateCost is swarm.PricingReader's tier price for its pre-run estimates;
 // nothing in this package reads it.
 func (d *Dispatcher) EstimateCost(tier, inputTokens, outputTokens int) float64 {
@@ -988,6 +1001,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, prompt string, opts Options) 
 	// Every candidate attempt hangs off the task's span, derived rather than
 	// minted so swarm and parallel agree on the same parent without passing it.
 	taskSpan := runlog.SpanIDFor(taskID)
+	defer d.finishRequest(rl, taskID, opts)
 	// And declared, or it is a parent nothing writes: waterfall promotes a span
 	// whose parent no event declared to a root, so every attempt read as an
 	// unrelated dispatch and no run had a tree at all (#864).
