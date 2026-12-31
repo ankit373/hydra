@@ -46,7 +46,7 @@ type openAIChatRequest struct {
 	Stream     bool            `json:"stream"`
 	Tools      []ToolDef       `json:"tools,omitempty"`
 	ToolChoice json.RawMessage `json:"tool_choice,omitempty"`
-	// Reasoning is a head's Meta["reasoning_effort"]; "none" turns a local model's thinking off.
+	// Reasoning is reasoningEffort's answer; "none" turns a model's thinking off.
 	Reasoning string `json:"reasoning_effort,omitempty"`
 }
 
@@ -59,9 +59,11 @@ var takesCompletionCap = map[string]bool{
 }
 
 // capOutput sets the output cap under the name the client used for it. OpenAI's
-// reasoning models refuse max_tokens (#2354).
+// reasoning models refuse max_tokens (#2354), its fallback among them, and every
+// chat model on its own API takes max_completion_tokens (#2413).
 func (r *openAIChatRequest) capOutput(req Request) {
-	if req.MaxCompletion && takesCompletionCap[req.Head.Provider] {
+	ownAPI := req.Head.Provider == "openai" && req.Head.Endpoint == ""
+	if ownAPI || req.MaxCompletion && takesCompletionCap[req.Head.Provider] {
 		r.MaxOutput = req.MaxTokens
 		return
 	}
@@ -78,7 +80,7 @@ func openAIBody(req Request, model string, stream bool) openAIChatRequest {
 		Stream:     stream,
 		Tools:      req.Tools,
 		ToolChoice: req.ToolChoice,
-		Reasoning:  req.Head.Meta["reasoning_effort"],
+		Reasoning:  reasoningEffort(req.Head, model),
 	}
 	body.capOutput(req)
 	return body
@@ -146,7 +148,8 @@ func (c openAICompatConfig) target(Request) (string, string, map[string]string, 
 
 var errUnsupportedHTTPProvider = errors.New("provider is discovered but not executable via Hydra's HTTP executors")
 
-func (e *HTTPExecutor) Execute(ctx context.Context, req Request) (*Response, error) {
+func (e *HTTPExecutor) Execute(ctx context.Context, req Request) (resp *Response, err error) {
+	defer func() { err = nameModelSetting(err, req.Head) }()
 	switch req.Head.Provider {
 	case "anthropic":
 		return e.executeAnthropic(ctx, req)
@@ -1000,36 +1003,19 @@ func modelFor(h provider.Head) string {
 	return defaultModelFor(h.Provider)
 }
 
+// defaultModelFor is the model providerID's head asks for: the user's setting,
+// else the fallback, which on Bedrock is the Region's inference profile, if it has one.
 func defaultModelFor(providerID string) string {
-	type modelSpec struct {
-		fallback string
-		envs     []string
-	}
-	specs := map[string]modelSpec{
-		"anthropic": {fallback: "claude-sonnet-4-20250514", envs: []string{"ANTHROPIC_MODEL", "HYDRA_MODEL_ANTHROPIC"}},
-		"openai":    {fallback: "gpt-4o", envs: []string{"OPENAI_MODEL", "HYDRA_MODEL_OPENAI"}},
-		// OpenRouter spells Claude point releases with a dot; the dashed form
-		// above is Anthropic's own convention, and crossing the two left this
-		// pointing at an id the catalogue has never held (#755).
-		"openrouter": {fallback: "anthropic/claude-sonnet-4.5", envs: []string{"OPENROUTER_MODEL", "HYDRA_MODEL_OPENROUTER"}},
-		"google":     {fallback: "gemini-2.5-flash", envs: []string{"GEMINI_MODEL", "GOOGLE_MODEL", "HYDRA_MODEL_GOOGLE"}},
-		"xai":        {fallback: "grok-3-latest", envs: []string{"XAI_MODEL", "HYDRA_MODEL_XAI"}},
-		"groq":       {fallback: "llama-3.3-70b-versatile", envs: []string{"GROQ_MODEL", "HYDRA_MODEL_GROQ"}},
-		"together":   {fallback: "meta-llama/Llama-3.3-70B-Instruct-Turbo", envs: []string{"TOGETHER_MODEL", "HYDRA_MODEL_TOGETHER"}},
-		"fireworks":  {fallback: "accounts/fireworks/models/llama-v3p3-70b-instruct", envs: []string{"FIREWORKS_MODEL", "HYDRA_MODEL_FIREWORKS"}},
-		"mistral":    {fallback: "mistral-large-latest", envs: []string{"MISTRAL_MODEL", "HYDRA_MODEL_MISTRAL"}},
-		"deepseek":   {fallback: "deepseek-chat", envs: []string{"DEEPSEEK_MODEL", "HYDRA_MODEL_DEEPSEEK"}},
-		"bedrock":    {fallback: "anthropic.claude-3-5-sonnet-20241022-v2:0", envs: []string{"BEDROCK_MODEL_ID", "AWS_BEDROCK_MODEL_ID", "HYDRA_MODEL_BEDROCK"}},
-		"perplexity": {fallback: "sonar-pro", envs: []string{"PERPLEXITY_MODEL", "HYDRA_MODEL_PERPLEXITY"}},
-		"cohere":     {fallback: "command-a-plus-05-2026", envs: []string{"COHERE_MODEL", "HYDRA_MODEL_COHERE"}},
-		"replicate":  {fallback: "", envs: []string{"REPLICATE_MODEL", "HYDRA_MODEL_REPLICATE"}},
-	}
-	spec, ok := specs[providerID]
-	if !ok {
-		return ""
-	}
+	spec := modelSpecs[providerID]
 	if v := firstEnv(spec.envs...); v != "" {
 		return v
+	}
+	if providerID == "bedrock" {
+		geo := bedrockGeo(bedrockRegion())
+		if geo == "" {
+			return ""
+		}
+		return geo + spec.fallback
 	}
 	return spec.fallback
 }
@@ -1099,7 +1085,7 @@ func bedrockUnroutableReason() string {
 	case creds.Region == "":
 		return "no AWS region set: export AWS_REGION or set one in ~/.aws/config"
 	case defaultModelFor("bedrock") == "":
-		return "no Bedrock model configured: set BEDROCK_MODEL"
+		return "no default Bedrock model for " + creds.Region + ": set BEDROCK_MODEL_ID to a model or inference profile it can use"
 	}
 	// Only reached if this and SupportsHTTP disagree. Returning "" would mean
 	// routable, so the head would be dispatched to on the strength of a bug

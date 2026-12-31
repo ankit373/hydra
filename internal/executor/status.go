@@ -19,11 +19,16 @@ type StatusError struct {
 	Body   string
 	// RetryAfter is what the server asked for, zero when it asked for nothing.
 	RetryAfter time.Duration
+	// Hint is what the user can change to fix it, set by nameModelSetting.
+	Hint string
 }
 
 // Error keeps the wording the string form had, so anything reading the message
-// rather than the type is unaffected.
+// rather than the type is unaffected. A Hint goes before the body, which a table cuts.
 func (e *StatusError) Error() string {
+	if e.Hint != "" {
+		return fmt.Sprintf("http exec %s: %s: status %d, %s", e.HeadID, e.Hint, e.Code, e.Body)
+	}
 	return fmt.Sprintf("http exec %s: status %d, %s", e.HeadID, e.Code, e.Body)
 }
 

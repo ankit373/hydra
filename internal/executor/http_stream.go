@@ -46,7 +46,8 @@ type openAIChatChunk struct {
 // wire shape, plus Anthropic, Gemini, Cohere and Bedrock, which do not (#845,
 // #851, #860, #876). Replicate is the one left on Execute: its prediction API
 // polls rather than streams, so there is nothing to read incrementally.
-func (e *HTTPExecutor) ExecuteStream(ctx context.Context, req Request, onDelta OnDelta) (*Response, error) {
+func (e *HTTPExecutor) ExecuteStream(ctx context.Context, req Request, onDelta OnDelta) (resp *Response, err error) {
+	defer func() { err = nameModelSetting(err, req.Head) }()
 	switch req.Head.Provider {
 	case "azure":
 		return e.streamOpenAILike(ctx, req, onDelta, azureTarget)
