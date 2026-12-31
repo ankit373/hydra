@@ -6,8 +6,8 @@
 #
 # Globs use Hydra's shared dialect (internal/glob): `**` crosses separators and
 # matches zero of them, so `**/.env` matches `.env`, `app/.env` and
-# `/Users/x/p/.env` alike. Matching is case-insensitive on the extension only
-# where the pattern says so, list both spellings when it matters.
+# `/Users/x/p/.env` alike. A secret pattern matches in any letter case, on
+# every platform. An allow pattern does so only where the file system ignores case.
 
 # secret: refused to any head that is not local. This is the list that makes
 # "no local configs leave the machine" a guarantee rather than a hope.

@@ -291,9 +291,9 @@ func (ws Workspace) denied(path string) (string, error) {
 
 	// Denied globs win. Where the file system ignores case so do they, since
 	// .ENV then opens the .env a rule names.
-	folded := foldCase(rel)
+	folded := FoldCase(rel)
 	for _, pat := range ws.DeniedGlobs {
-		if matchGlob(rel, pat) || matchGlob(folded, foldCase(pat)) && ignoresCase(ws.scopeRoot(), path) {
+		if matchGlob(rel, pat) || matchGlob(folded, FoldCase(pat)) && ignoresCase(ws.scopeRoot(), path) {
 			return "", fmt.Errorf("denied by glob %q in workspace %q: %s", pat, ws.Name, path)
 		}
 	}
