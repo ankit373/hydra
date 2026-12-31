@@ -1238,13 +1238,16 @@ func cmdDispatch() *cobra.Command {
 			// One policy decision for whichever path below runs. A named tier
 			// resolves to its number, so an enum_tier rule matches either spelling.
 			enumTier, _ := dispatch.ResolveTier(tierHint)
-			fp := policy.ForFile(config.ScriptHome(), policy.Spec{
+			fp, err := policy.ForFile(config.ScriptHome(), policy.Spec{
 				File:         file,
 				Prompt:       prompt,
 				PromptLength: len(prompt),
 				EnumTier:     enumTier,
 				TaskType:     trust.KindLabel(domain),
 			})
+			if err != nil {
+				return err
+			}
 			// An explicit --certify, 0 included, wins over the policy for this kind of work.
 			certifyFrom := ""
 			switch {

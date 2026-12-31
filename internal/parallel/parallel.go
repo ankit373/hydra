@@ -223,13 +223,17 @@ func runTextTask(ctx context.Context, d *dispatch.Dispatcher, dispatchErr error,
 		}
 	}
 
+	fp, err := policy.ForPrompt(config.ScriptHome(), prompt)
+	if err != nil {
+		return failText(task, err.Error())
+	}
 	result, err := d.Dispatch(ctx, prompt, dispatch.Options{
 		TierHint:    enumToTier(task.Enum),
 		RunID:       runID,
 		TaskID:      taskID,
 		ParentSpan:  runlog.RequestSpanID(runID),
 		Resource:    task.Context,
-		PromptCache: policy.ForPrompt(config.ScriptHome(), prompt).PromptCache,
+		PromptCache: fp.PromptCache,
 	})
 	if err != nil {
 		return failText(task, err.Error())
@@ -291,7 +295,7 @@ func runEditTask(ctx context.Context, d *dispatch.Dispatcher, dispatchErr error,
 	// Security view's own "file-policy caps declared but never run" finding
 	// traced to this exact line (#501).
 	enumTier, _ := strconv.Atoi(enumToTier(task.Enum))
-	fp := policy.ForFile(config.ScriptHome(), policy.Spec{
+	fp, err := policy.ForFile(config.ScriptHome(), policy.Spec{
 		File:          file,
 		FileLines:     strings.Count(origContent, "\n") + 1,
 		FileCount:     1,
@@ -300,6 +304,10 @@ func runEditTask(ctx context.Context, d *dispatch.Dispatcher, dispatchErr error,
 		EnumTier:      enumTier,
 		Workspace:     wsName,
 	})
+	if err != nil {
+		cleanupBackup()
+		return failEdit(task, err.Error())
+	}
 
 	// Build prompt
 	ctxNote := "The file currently exists. Modify it per the instruction below."

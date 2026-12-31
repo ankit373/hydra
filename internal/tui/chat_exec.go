@@ -198,7 +198,11 @@ func ckRealDispatchStage(ctx context.Context, t *ckTask, prompt, tierHint string
 	defer d.Close()
 	class := policy.Classify(prompt)
 	localOnly := t.localOnly || (d.PIILocalOnly() && class.PII)
-	promptCache := policy.ForPrompt(config.ScriptHome(), prompt).PromptCache
+	fp, err := policy.ForPrompt(config.ScriptHome(), prompt)
+	if err != nil {
+		return ckStageOut{}, err
+	}
+	promptCache := fp.PromptCache
 	domain := ckTaskDomain(*t)
 	switch strat {
 	case 'B':

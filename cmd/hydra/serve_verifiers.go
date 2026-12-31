@@ -101,9 +101,6 @@ func (r serveRouter) escalationFor(ev *serve.Evidence, req serve.Request, opts *
 	}
 	// The whole cascade, its first head included, spends within one ceiling:
 	// dispatch asks each further head only within what the earlier ones left.
-	if opts.MaxCostUSD <= 0 {
-		opts.MaxCostUSD, opts.MaxCostSource = servePolicyCeiling()
-	}
 	e := &escalation{cascade: &decide.Cascade{
 		Target:         trust.Target{Confidence: r.confidence, MaxCostUSD: opts.MaxCostUSD},
 		MaxEscalations: r.maxEscalations,

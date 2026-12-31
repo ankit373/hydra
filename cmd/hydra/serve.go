@@ -231,7 +231,10 @@ func (r serveRouter) options(req serve.Request) (dispatch.Options, *serve.Eviden
 		Vault:        req.Vault,
 		Provenance:   toolResults(req.Messages),
 	}
-	fp := servePolicy()
+	fp, err := servePolicy()
+	if err != nil {
+		return dispatch.Options{}, nil, err
+	}
 	opts.MaxCostUSD, opts.MaxCostSource = requestCeiling(fp, req.MaxCostUSD)
 	opts.PromptCache = fp.PromptCache
 	opts.MaxCompletion = req.MaxCompletion

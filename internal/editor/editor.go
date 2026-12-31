@@ -158,7 +158,7 @@ func Edit(ctx context.Context, req Request) (*Result, error) {
 	// `hyctl edit` *is*, so `atomic: false` does not turn off atomicity here
 	// and `--no-validate` remains the only way to skip validation.
 	enumTier, _ := strconv.Atoi(enumToTier(req.Enum))
-	fp := policy.ForFile(config.ScriptHome(), policy.Spec{
+	fp, err := policy.ForFile(config.ScriptHome(), policy.Spec{
 		File:          req.File,
 		FileLines:     strings.Count(origContent, "\n") + 1,
 		FileCount:     1,
@@ -167,6 +167,10 @@ func Edit(ctx context.Context, req Request) (*Result, error) {
 		EnumTier:      enumTier,
 		Workspace:     wsName,
 	})
+	if err != nil {
+		cleanupBackup()
+		return failResult(req, wsName, resolved.GitRoot, err.Error()), nil
+	}
 
 	// ── Build prompt ──────────────────────────────────────────────────────────
 	var ctxNote string

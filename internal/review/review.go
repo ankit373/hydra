@@ -284,6 +284,10 @@ Output exactly one of:
 APPROVED <one-line reason>
 CONCERNS <bullet list of issues>`, file, diffText)
 
+	fp, err := policy.ForPrompt(config.ScriptHome(), qaPrompt)
+	if err != nil {
+		return nil, err
+	}
 	d, err := dispatch.New(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("dispatcher init: %w", err)
@@ -291,7 +295,7 @@ CONCERNS <bullet list of issues>`, file, diffText)
 	defer d.Close()
 	result, err := d.Dispatch(ctx, qaPrompt, dispatch.Options{
 		TierHint:    strconv.Itoa(tier),
-		PromptCache: policy.ForPrompt(config.ScriptHome(), qaPrompt).PromptCache,
+		PromptCache: fp.PromptCache,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("dispatch failed: %w", err)
