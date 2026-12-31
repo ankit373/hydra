@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { GetMCPServers, SyncMCPRegistry } from '../bindings'
-import type { MCPPanel, MCPServer } from '../types'
+import { GetMCPServers, SyncMCPRegistry, onMCPSyncProgress } from '../bindings'
+import type { MCPPanel, MCPServer, MCPSyncResult } from '../types'
 
 /**
  * The MCP servers an agent on this machine can call, and what is known about
@@ -23,13 +23,18 @@ export function MCPServers() {
     if (syncing) return
     setSyncing(true)
     setSyncNote('')
+    const off = onMCPSyncProgress((p) =>
+      setSyncNote(`Page ${p.page}, ${p.servers} server records so far…`),
+    )
     try {
       const r = await SyncMCPRegistry()
-      setSyncNote(r.error ? r.error : `Pulled ${r.servers} server records.`)
-      if (!r.error) load()
+      setSyncNote(syncText(r))
+      // A walk that stopped part way still saved what it fetched.
+      if (r.servers > 0) load()
     } catch (e) {
       setSyncNote(e instanceof Error ? e.message : String(e))
     } finally {
+      off()
       setSyncing(false)
     }
   }
@@ -141,4 +146,13 @@ export function scoreText(s: MCPServer): string {
   if (!s.scored) return 'not scored'
   if (s.confidence === 'insufficient_evidence') return 'insufficient evidence'
   return `${Math.round(s.score)}/100 · ${(s.confidence || '').replace(/_/g, ' ')}`
+}
+
+/** What a finished sync run says: done, stopped with its place saved, or failed. */
+export function syncText(r: MCPSyncResult): string {
+  if (r.complete) return `Pulled ${r.servers} server records.`
+  if (r.servers > 0) {
+    return `Saved ${r.servers} server records so far. Check the registry again to continue where it stopped.`
+  }
+  return r.error ?? 'The registry check stopped before any page arrived.'
 }

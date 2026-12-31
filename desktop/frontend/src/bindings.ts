@@ -16,6 +16,7 @@ import type {
   InstallResult,
   KeyTest,
   MCPPanel,
+  MCPSyncProgress,
   MCPSyncResult,
   HeadPanel,
   ModelRegistry,
@@ -91,6 +92,16 @@ export function onChatStream(cb: (ev: ChatStreamEvent) => void): () => void {
   const rt = window.runtime
   if (!rt?.EventsOn) return () => {}
   return rt.EventsOn(CHAT_STREAM_EVENT, (...data: unknown[]) => cb(data[0] as ChatStreamEvent))
+}
+
+/** Must match api.MCPSyncProgressEvent. */
+export const MCP_SYNC_PROGRESS_EVENT = 'mcp:sync-progress'
+
+/** Subscribe to registry sync progress, returning the unsubscribe. */
+export function onMCPSyncProgress(cb: (p: MCPSyncProgress) => void): () => void {
+  const rt = window.runtime
+  if (!rt?.EventsOn) return () => {}
+  return rt.EventsOn(MCP_SYNC_PROGRESS_EVENT, (...data: unknown[]) => cb(data[0] as MCPSyncProgress))
 }
 
 function backend() {
