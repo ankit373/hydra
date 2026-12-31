@@ -3,13 +3,10 @@
 package mcpregistry
 
 import (
-	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/ankit373/hydra/internal/config"
-	"github.com/ankit373/hydra/internal/store"
 )
 
 // aliasEntry is the minimum needed to classify a local server alias without
@@ -26,36 +23,7 @@ func aliasPath() string {
 
 // LoadAliases reads the persisted local-alias -> registry-resolution map,
 // keyed lowercase. A missing file yields an empty map.
-func LoadAliases() (map[string]aliasEntry, error) {
-	raw, err := os.ReadFile(aliasPath())
-	if err != nil {
-		if os.IsNotExist(err) {
-			return map[string]aliasEntry{}, nil
-		}
-		return nil, err
-	}
-	var m map[string]aliasEntry
-	if err := json.Unmarshal(raw, &m); err != nil {
-		return nil, err
-	}
-	if m == nil {
-		m = map[string]aliasEntry{}
-	}
-	return m, nil
-}
-
-// SaveAliases writes the alias map atomically.
-func SaveAliases(m map[string]aliasEntry) error {
-	raw, err := json.MarshalIndent(m, "", "  ")
-	if err != nil {
-		return err
-	}
-	path := aliasPath()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	return store.WriteThrough(path, raw)
-}
+func LoadAliases() (map[string]aliasEntry, error) { return loadMap[aliasEntry](aliasPath()) }
 
 // ParseMCPToolName extracts the server alias from an MCP-style tool name,
 // the "mcp__<alias>__<tool>" convention Claude Code and other MCP clients
