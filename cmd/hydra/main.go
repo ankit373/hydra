@@ -1263,7 +1263,8 @@ func cmdDispatch() *cobra.Command {
 				}
 			}
 
-			// Placeholders are restored inside Dispatch; the ensembles call heads directly.
+			// The flag also reruns locally when a placeholder hid what was needed, which only
+			// a single dispatch does. Under the pii policy an ensemble does redact.
 			if redact != "" && (effectiveConf > 0 || doSwarm) {
 				return errors.New("--redact runs a single dispatch; it does not combine " +
 					"with --swarm or a confidence run (--confidence, --file, --irreversible, --production)")

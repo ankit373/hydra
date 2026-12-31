@@ -24,7 +24,7 @@ import (
 // precision that is not there.
 var (
 	privateSources   = map[string]bool{"file": true, "env": true}
-	untrustedSources = map[string]bool{"head": true, "mcp": true, "web": true}
+	untrustedSources = map[string]bool{"head": true, "mcp": true, "web": true, "tool": true}
 )
 
 // TrifectaItem is one named contributor and how often it appeared.

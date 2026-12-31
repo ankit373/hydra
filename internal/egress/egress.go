@@ -11,6 +11,7 @@ package egress
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -33,6 +34,7 @@ const (
 	SourceMCP  Source = "mcp"  // an MCP tool result
 	SourceWeb  Source = "web"  // fetched over the network
 	SourceEnv  Source = "env"  // an environment variable
+	SourceTool Source = "tool" // a tool result a served client sent back
 )
 
 // Sensitivity is how far a piece of content may travel. Ordered, so the
@@ -189,6 +191,8 @@ func ClassifyContent(content string) (Sensitivity, []string) {
 //   - SourceHead, SourceMCP and SourceWeb get content rules. This is content
 //     Hydra did not originate and has no path for, so a heuristic is all there
 //     is, and forwarding a key a model just emitted is worth catching.
+//   - SourceTool is untrusted too, but only its credentials are Secret. The text is
+//     also in the prompt, where the pii policy already governs personal data.
 //   - SourceUser gets neither. A typed prompt is already governed by the
 //     configurable pii policy in internal/policy, and re-deciding it here
 //     would override a setting the operator chose and scan the same string
@@ -206,8 +210,21 @@ func (r *Rules) ClassifyPart(p Part) Part {
 		if !r.allowed(p.Origin) {
 			p.Sens, p.Reasons = ClassifyContent(p.Content)
 		}
+	case SourceTool:
+		if _, reasons := ClassifyContent(p.Content); len(reasons) > 0 {
+			reasons = slices.DeleteFunc(reasons, func(r string) bool { return personal[r] })
+			if len(reasons) > 0 {
+				p.Sens, p.Reasons = Secret, reasons
+			}
+		}
 	}
 	return p
+}
+
+// personal is the findings that identify someone rather than open something.
+var personal = map[string]bool{
+	"content:email": true, "content:ssn": true, "content:credit card": true,
+	"content:phone number": true, "content:iban": true, "content:ip address": true,
 }
 
 func (r *Rules) allowed(path string) bool {
