@@ -11,6 +11,7 @@ package health
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -86,7 +87,21 @@ type Store struct {
 	path  string
 	mu    sync.Mutex
 	heads map[string]*entry
-	dirty bool
+	// changes is what this process saw and has not written yet, per head.
+	changes map[string]*change
+}
+
+// change is replayed at Flush on what the file holds by then.
+type change struct {
+	passed time.Time // the last pass, zero when there was none
+	fails  []failure // since then
+}
+
+type failure struct {
+	reason string
+	kind   Kind
+	at     time.Time
+	stated time.Duration
 }
 
 // DefaultPath is the shared breaker file, beside the run logs.
@@ -99,17 +114,17 @@ func DefaultPath() string { return filepath.Join(config.Dir(), "logs", "health.j
 // because a cache file is corrupt would turn a bad file into a total outage,
 // and starting empty only costs one retry of a head that is genuinely down.
 func Open(path string) *Store {
-	s := &Store{path: path, heads: map[string]*entry{}}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return s
-	}
+	raw, _ := os.ReadFile(path)
+	return &Store{path: path, heads: parse(raw), changes: map[string]*change{}}
+}
+
+func parse(raw []byte) map[string]*entry {
 	var heads map[string]*entry
-	if err := json.Unmarshal(raw, &heads); err != nil || heads == nil {
-		return s
+	if json.Unmarshal(raw, &heads) != nil || heads == nil {
+		return map[string]*entry{}
 	}
-	s.heads = heads
-	return s
+	maps.DeleteFunc(heads, func(_ string, e *entry) bool { return e == nil })
+	return heads
 }
 
 // Blocked reports whether a head is parked, and why.
@@ -147,22 +162,37 @@ func (s *Store) FailFor(id, reason string, k Kind, now time.Time, stated time.Du
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	e, ok := s.heads[id]
-	if !ok {
+	f := failure{reason, k, now, stated}
+	record(s.heads, id, f)
+	c := s.changes[id]
+	if c == nil {
+		c = &change{}
+		s.changes[id] = c
+	}
+	c.fails = append(c.fails, f)
+}
+
+// record counts f against a head. A record newer than f, which only another
+// process can have written, keeps its reason and any wait a server stated.
+func record(heads map[string]*entry, id string, f failure) {
+	e := heads[id]
+	if e == nil {
 		e = &entry{}
-		s.heads[id] = e
+		heads[id] = e
 	}
 	e.Failures++
-	e.Reason = reason
-	e.Kind = k
-	e.LastFail = now
-	switch {
-	case k == RateLimited && stated > 0:
-		e.RetryAt = now.Add(min(stated, maxCooldown))
-	case k == Fatal || e.Failures >= softFailuresBeforeOpen:
-		e.RetryAt = now.Add(cooldown(e.Failures))
+	if !e.LastFail.After(f.at) {
+		e.Reason, e.Kind, e.LastFail = f.reason, f.kind, f.at
+		if f.kind == RateLimited && f.stated > 0 {
+			e.RetryAt = f.at.Add(min(f.stated, maxCooldown))
+			return
+		}
+	} else if e.Kind == RateLimited && !e.RetryAt.IsZero() {
+		return
 	}
-	s.dirty = true
+	if e.Kind == Fatal || e.Failures >= softFailuresBeforeOpen {
+		e.RetryAt = e.LastFail.Add(cooldown(e.Failures))
+	}
 }
 
 // Pass clears a head's record. A success is the only thing that closes a
@@ -173,32 +203,46 @@ func (s *Store) Pass(id string) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.heads[id]; !ok {
+	e, ok := s.heads[id]
+	if !ok {
 		return
 	}
 	delete(s.heads, id)
-	s.dirty = true
+	c := &change{passed: time.Now()}
+	if e.LastFail.After(c.passed) { // the clock went back
+		c.passed = e.LastFail
+	}
+	s.changes[id] = c
 }
 
-// Flush writes the store when something changed. Temp-then-rename, so a reader
-// racing a writer sees one whole file or the other, never a half-written one.
+// Flush applies what this process saw to the file as it is now, so another
+// process's changes stay. With nothing seen it neither locks nor writes.
 func (s *Store) Flush() error {
 	if s == nil {
 		return nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.dirty {
+	if len(s.changes) == 0 {
 		return nil
 	}
-	raw, err := json.MarshalIndent(s.heads, "", "  ")
-	if err != nil {
+	var heads map[string]*entry
+	if err := store.Update(s.path, func(old []byte) ([]byte, error) {
+		heads = parse(old)
+		for id, c := range s.changes {
+			if e := heads[id]; e != nil && !c.passed.IsZero() && !e.LastFail.After(c.passed) {
+				delete(heads, id)
+			}
+			for _, f := range c.fails {
+				record(heads, id, f)
+			}
+		}
+		return json.MarshalIndent(heads, "", "  ")
+	}); err != nil {
 		return err
 	}
-	if err := store.Write(s.path, raw); err != nil {
-		return err
-	}
-	s.dirty = false
+	s.heads = heads
+	clear(s.changes)
 	return nil
 }
 
