@@ -48,12 +48,16 @@ func readUsed(dir, conv string) map[string]usage {
 }
 
 // MarkUsed records that pack n of conv was sent in place of the turns it covers.
-// The caller serialises calls, as the read and the write are separate.
 func MarkUsed(dir, conv string, n int, at time.Time) error {
-	used := readUsed(dir, conv)
-	u := used[strconv.Itoa(n)]
-	used[strconv.Itoa(n)] = usage{Count: u.Count + 1, Last: at.UTC()}
-	return writeJSON(usedPath(dir, conv), used)
+	return store.Update(usedPath(dir, conv), func(old []byte) ([]byte, error) {
+		used := map[string]usage{}
+		if json.Unmarshal(old, &used) != nil || used == nil {
+			used = map[string]usage{}
+		}
+		u := used[strconv.Itoa(n)]
+		used[strconv.Itoa(n)] = usage{Count: u.Count + 1, Last: at.UTC()}
+		return marshal(used)
+	})
 }
 
 // Packs lists conv's staged packs, oldest first.
