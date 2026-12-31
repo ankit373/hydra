@@ -133,6 +133,9 @@ func TestForFile_AnUnknownKeyIsAnErrorNamingTheClosest(t *testing.T) {
 		{"at the top level", "version: \"1.0\"\ndefault:\n  max_cost_usd: 1\n", "line 2", "default", "defaults"},
 		{"in capitals", "Rules: []\n", "line 1", "Rules", "rules"},
 		{"from a merge key", "rules:\n  - when: &x\n      max_cost_used: 1\ndefaults:\n  <<: *x\n", "line 5", "max_cost_used", "max_cost_usd"},
+		{"when on a rule", "rules:\n  - name: r\n    whn:\n      enum_tier_lte: 2\n    apply:\n      max_cost_usd: 9\n", "line 3", "whn", "when"},
+		{"apply on a rule", "rules:\n  - name: r\n    when:\n      always: true\n    aply:\n      max_cost_usd: 9\n", "line 5", "aply", "apply"},
+		{"on a rule, from a merge key", "rules:\n  - when: &x\n      aply: 1\n  - name: r\n    <<: *x\n", "line 4", "aply", "apply"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home, path := writePolicy(t, tc.body)
@@ -146,6 +149,22 @@ func TestForFile_AnUnknownKeyIsAnErrorNamingTheClosest(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A rule may carry a note, in whatever shape it was written.
+func TestForFile_ARuleMayHaveADescription(t *testing.T) {
+	for _, note := range []string{"keep big files cheap", "[one, two]", ""} {
+		home, _ := writePolicy(t, "rules:\n  - name: r\n    description: "+note+"\n    when:\n      enum_tier_lte: 2\n    apply:\n      max_cost_usd: 9\n")
+		for tier, want := range map[int]float64{1: 9, 9: 0} {
+			fp, err := ForFile(home, Spec{EnumTier: tier})
+			if err != nil {
+				t.Fatalf("description %q: %v", note, err)
+			}
+			if fp.MaxCostUSD != want {
+				t.Errorf("description %q, tier %d: max_cost_usd %v, want %v", note, tier, fp.MaxCostUSD, want)
+			}
+		}
 	}
 }
 
