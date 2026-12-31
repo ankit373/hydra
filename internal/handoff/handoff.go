@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/ankit373/hydra/internal/store"
 	"github.com/ankit373/hydra/internal/util"
 )
 
@@ -165,7 +166,7 @@ func Inject(path, prompt string) (string, error) {
 	return h.PromptBlock(prompt), nil
 }
 
-// Save writes the handoff atomically-ish (dir created, 0600).
+// Save replaces the handoff in one step (dir created, 0600).
 func (h *Handoff) Save(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
@@ -174,7 +175,7 @@ func (h *Handoff) Save(path string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, raw, 0o600)
+	return store.WriteThrough(path, raw)
 }
 
 // PromptBlock renders the handoff as the structured context block prepended to a

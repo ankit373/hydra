@@ -29,6 +29,7 @@ import (
 	"github.com/ankit373/hydra/internal/runid"
 	"github.com/ankit373/hydra/internal/runlog"
 	"github.com/ankit373/hydra/internal/sandbox"
+	"github.com/ankit373/hydra/internal/store"
 	"github.com/ankit373/hydra/internal/trust"
 	"github.com/ankit373/hydra/internal/util"
 	"github.com/ankit373/hydra/internal/workspace"
@@ -953,7 +954,7 @@ func writeLastEdit(file, enum, ws, headID string, added, removed int) error {
 	}
 	path := filepath.Join(config.Dir(), "logs", "last_edit.json")
 	_ = os.MkdirAll(filepath.Dir(path), 0o700)
-	return os.WriteFile(path, raw, 0o600)
+	return store.WriteThrough(path, raw)
 }
 
 func enumToTier(enum string) string { return dispatch.EnumToTier(enum) }

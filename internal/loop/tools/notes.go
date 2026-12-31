@@ -14,6 +14,7 @@ import (
 	"github.com/ankit373/hydra/internal/loop"
 	"github.com/ankit373/hydra/internal/runid"
 	"github.com/ankit373/hydra/internal/runlog"
+	"github.com/ankit373/hydra/internal/store"
 	"github.com/ankit373/hydra/internal/util"
 )
 
@@ -52,7 +53,7 @@ func (n *notesTool) Call(_ context.Context, args json.RawMessage) (string, error
 	if err := os.MkdirAll(filepath.Dir(n.path), 0o700); err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(n.path, []byte(a.Text), 0o600); err != nil {
+	if err := store.WriteThrough(n.path, []byte(a.Text)); err != nil {
 		return "", err
 	}
 	n.mu.Lock()

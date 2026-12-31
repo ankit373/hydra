@@ -293,8 +293,7 @@ func TestModelPriceAndTierPrice_ReportMissesAsMisses(t *testing.T) {
 	}
 }
 
-// writeCache falls back to a direct write when the rename cannot complete, and
-// must never leave its .tmp behind either way.
+// writeCache must never leave a temp file behind.
 func TestWriteCache_LeavesNoTempFile(t *testing.T) {
 	testutil.NewSandbox(t)
 
@@ -302,8 +301,8 @@ func TestWriteCache_LeavesNoTempFile(t *testing.T) {
 	if err := writeCache(c); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(cachePath() + ".tmp"); err == nil {
-		t.Error("the .tmp file survived a successful write")
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(cachePath()), "*.tmp")); len(left) > 0 {
+		t.Errorf("temp files survived a successful write: %v", left)
 	}
 
 	// Overwriting an existing cache must work too, this is the every-refresh path.
@@ -318,8 +317,8 @@ func TestWriteCache_LeavesNoTempFile(t *testing.T) {
 	if got.Source != "second" {
 		t.Errorf("Source = %q after overwrite, want second", got.Source)
 	}
-	if _, err := os.Stat(cachePath() + ".tmp"); err == nil {
-		t.Error("the .tmp file survived an overwrite")
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(cachePath()), "*.tmp")); len(left) > 0 {
+		t.Errorf("temp files survived an overwrite: %v", left)
 	}
 }
 

@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ankit373/hydra/internal/store"
 )
 
 // Unpinner drops what an owner pinned in the payload store.
@@ -125,12 +127,12 @@ func Restored(dir, conv string) bool {
 // Restore makes every later request of conv go out as it came and stops new
 // packs being built for it, then drops its pins. Another conversation's pack
 // pinning the same originals keeps them: pins are per owner.
-func Restore(dir, conv string, store Unpinner) error {
+func Restore(dir, conv string, pins Unpinner) error {
 	if _, err := os.Stat(convDir(dir, conv)); err != nil {
 		return fmt.Errorf("idle: nothing staged for %s: %w", conv, err)
 	}
-	if err := os.WriteFile(restoredPath(dir, conv), []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o600); err != nil {
+	if err := store.WriteThrough(restoredPath(dir, conv), []byte(time.Now().UTC().Format(time.RFC3339)+"\n")); err != nil {
 		return err
 	}
-	return store.Unpin(PinOwner(conv))
+	return pins.Unpin(PinOwner(conv))
 }
