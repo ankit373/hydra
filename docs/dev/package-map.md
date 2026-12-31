@@ -18,6 +18,9 @@ cmd/hyverify/           ← A second binary, the standalone verifier: run the co
                           what a classifier can be fitted on; off unless named, since the
                           tool's contract is that it needs no services (#1026).
 internal/dispatch/      ← Tier routing + fallback + policy + cost logging (the router).
+                          Dispatch decides once (plan.go), asks heads in order (run.go) through `Guard.Attempt`,
+                          which runs every gate and names the outcome (attempt.go), then books the answer
+                          (finish.go). Only `ModelFailed` counts against a model (#2379).
 internal/executor/      ← Native executors: agy, HTTP (API providers and local servers), CLI subprocess.
                           Plus decision heads (`DecisionHeads`, `DecisionExecutor`): typed questions
                           answered with a probability per outcome, over System One, OpenAI's
