@@ -63,7 +63,7 @@ func TestStatedWait_OrdinaryErrorsCarryNone(t *testing.T) {
 // is the measured defect: a head that said 2s sat out for a minute, and every
 // dispatch in between silently ran on a weaker head.
 func TestFailFor_AStatedWaitReplacesTheBackoff(t *testing.T) {
-	s := &Store{heads: map[string]*entry{}}
+	s := newStore(t)
 	now := time.Now()
 
 	s.FailFor("h", "429", RateLimited, now, 2*time.Second)
@@ -77,7 +77,7 @@ func TestFailFor_AStatedWaitReplacesTheBackoff(t *testing.T) {
 // Parks on the first one. softFailuresBeforeOpen exists because a first
 // failure might not recur; a 429 already told us it will, until a stated time.
 func TestFailFor_AStatedWaitParksOnTheFirstFailure(t *testing.T) {
-	s := &Store{heads: map[string]*entry{}}
+	s := newStore(t)
 	now := time.Now()
 
 	s.FailFor("h", "429", RateLimited, now, time.Second)
@@ -90,7 +90,7 @@ func TestFailFor_AStatedWaitParksOnTheFirstFailure(t *testing.T) {
 // Each 429 restates the answer, so compounding our doubling on top of it is
 // how two seconds became thirty minutes.
 func TestFailFor_RepeatedRateLimitsDoNotCompound(t *testing.T) {
-	s := &Store{heads: map[string]*entry{}}
+	s := newStore(t)
 	now := time.Now()
 
 	for i := 0; i < 6; i++ {
@@ -105,7 +105,7 @@ func TestFailFor_RepeatedRateLimitsDoNotCompound(t *testing.T) {
 // A server may ask for a day. Our own ceiling still applies, or one header
 // removes a head for longer than any failure would.
 func TestFailFor_AnAbsurdStatedWaitIsClamped(t *testing.T) {
-	s := &Store{heads: map[string]*entry{}}
+	s := newStore(t)
 	now := time.Now()
 
 	s.FailFor("h", "429", RateLimited, now, 24*time.Hour)
@@ -118,7 +118,7 @@ func TestFailFor_AnAbsurdStatedWaitIsClamped(t *testing.T) {
 // A 429 naming no time falls back to the existing schedule, because without a
 // number we know no better than before.
 func TestFailFor_NoStatedWaitKeepsTheOrdinaryBackoff(t *testing.T) {
-	s := &Store{heads: map[string]*entry{}}
+	s := newStore(t)
 	now := time.Now()
 
 	s.FailFor("h", "429", RateLimited, now, 0)
@@ -131,8 +131,8 @@ func TestFailFor_NoStatedWaitKeepsTheOrdinaryBackoff(t *testing.T) {
 
 // Fail is FailFor with nothing stated, so every existing caller is unchanged.
 func TestFail_IsUnchangedForEveryOtherKind(t *testing.T) {
-	a := &Store{heads: map[string]*entry{}}
-	b := &Store{heads: map[string]*entry{}}
+	a := newStore(t)
+	b := newStore(t)
 	now := time.Now()
 
 	a.Fail("h", "boom", Transient, now)
