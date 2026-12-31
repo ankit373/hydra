@@ -159,7 +159,7 @@
       "name": "How does Hydra check an answer?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Every model and every checker, such as a test suite, a validator or a grounding check, gets a measured record of how often its verdicts turn out right for each task type. When you set a target, for example 95% with hyctl dispatch --confidence 0.95, Hydra combines their verdicts in a sequential probability ratio test (SPRT) and stops as soon as the probability that the answer is correct crosses it. If the answer cannot get there, Hydra asks the next-best model. hyctl trust calibration shows the measured records."
+        "text": "Every model and every checker, such as a test suite, a validator or a grounding check, gets a measured record of how often its verdicts turn out right for each task type. When you set a target, for example 95% with hyctl dispatch --confidence 0.95, Hydra combines their verdicts in a sequential probability ratio test (SPRT) and stops as soon as its estimate of the probability that the answer is correct crosses it. That is an estimate, not a guarantee. If the answer cannot get there, Hydra asks the next-best model. hyctl trust calibration shows the measured records."
       }
     },
     {
@@ -1069,7 +1069,7 @@ table.cmp.checks code{font-family:var(--hy-font-family-mono);font-size:.94em;}
     </div>
     <div class="faq-item">
       <h3>How does Hydra check an answer?</h3>
-      <p>Every model and every checker, such as a test suite, a validator or a grounding check, gets a measured record of how often its verdicts turn out right for each task type. When you set a target, for example 95% with hyctl dispatch --confidence 0.95, Hydra combines their verdicts in a sequential probability ratio test (SPRT) and stops as soon as the probability that the answer is correct crosses it. If the answer cannot get there, Hydra asks the next-best model. hyctl trust calibration shows the measured records.</p>
+      <p>Every model and every checker, such as a test suite, a validator or a grounding check, gets a measured record of how often its verdicts turn out right for each task type. When you set a target, for example 95% with hyctl dispatch --confidence 0.95, Hydra combines their verdicts in a sequential probability ratio test (SPRT) and stops as soon as its estimate of the probability that the answer is correct crosses it. That is an estimate, not a guarantee. If the answer cannot get there, Hydra asks the next-best model. hyctl trust calibration shows the measured records.</p>
     </div>
     <div class="faq-item">
       <h3>How does Hydra keep costs down?</h3>
