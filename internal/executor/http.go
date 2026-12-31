@@ -68,6 +68,22 @@ func (r *openAIChatRequest) capOutput(req Request) {
 	r.MaxTokens = req.MaxTokens
 }
 
+// openAIBody is the one place an OpenAI-shaped request is built, so the buffered,
+// streamed and Azure paths cannot ask for different things (#2460).
+func openAIBody(req Request, model string, stream bool) openAIChatRequest {
+	body := openAIChatRequest{
+		Model:      model,
+		Messages:   buildMessages(req),
+		Temp:       req.Temperature,
+		Stream:     stream,
+		Tools:      req.Tools,
+		ToolChoice: req.ToolChoice,
+		Reasoning:  req.Head.Meta["reasoning_effort"],
+	}
+	body.capOutput(req)
+	return body
+}
+
 type openAIChatResponse struct {
 	Model   string `json:"model"`
 	Choices []struct {
@@ -124,6 +140,10 @@ type openAICompatConfig struct {
 	Headers map[string]string
 }
 
+func (c openAICompatConfig) target(Request) (string, string, map[string]string, error) {
+	return strings.TrimRight(c.BaseURL, "/") + "/v1/chat/completions", c.Model, c.Headers, nil
+}
+
 var errUnsupportedHTTPProvider = errors.New("provider is discovered but not executable via Hydra's HTTP executors")
 
 func (e *HTTPExecutor) Execute(ctx context.Context, req Request) (*Response, error) {
@@ -145,7 +165,7 @@ func (e *HTTPExecutor) Execute(ctx context.Context, req Request) (*Response, err
 		if err != nil {
 			return nil, fmt.Errorf("http exec %s: %w", req.Head.ID, err)
 		}
-		return e.executeOpenAICompatible(ctx, req, cfg)
+		return e.executeOpenAILike(ctx, req, cfg.target)
 	}
 }
 
@@ -184,29 +204,22 @@ func SupportsHTTP(h provider.Head) bool {
 	}
 }
 
-func (e *HTTPExecutor) executeOpenAICompatible(ctx context.Context, req Request, cfg openAICompatConfig) (*Response, error) {
-	msgs := buildMessages(req)
-	body := openAIChatRequest{
-		Model:      cfg.Model,
-		Messages:   msgs,
-		Temp:       req.Temperature,
-		Stream:     false,
-		Tools:      req.Tools,
-		ToolChoice: req.ToolChoice,
-		Reasoning:  req.Head.Meta["reasoning_effort"],
+func (e *HTTPExecutor) executeOpenAILike(ctx context.Context, req Request, target openAITarget) (*Response, error) {
+	endpoint, model, headers, err := target(req)
+	if err != nil {
+		return nil, err
 	}
-	body.capOutput(req)
-	raw, err := json.Marshal(body)
+	raw, err := json.Marshal(openAIBody(req, model, false))
 	if err != nil {
 		return nil, err
 	}
 
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(cfg.BaseURL, "/")+"/v1/chat/completions", bytes.NewReader(raw))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(raw))
 	if err != nil {
 		return nil, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
-	for k, v := range cfg.Headers {
+	for k, v := range headers {
 		httpReq.Header.Set(k, v)
 	}
 
@@ -230,7 +243,7 @@ func (e *HTTPExecutor) executeOpenAICompatible(ctx context.Context, req Request,
 	}
 
 	answer := httpResponse(req, cr.Choices[0].Message.Content,
-		firstNonEmpty(cr.Model, cfg.Model),
+		firstNonEmpty(cr.Model, model),
 		cr.Usage.PromptTokens, cr.Usage.CompletionTokens, start)
 	answer.CacheReadTokens = cr.Usage.cacheRead()
 	// An answer that only asks for tools carries no text at all, so these are
@@ -603,49 +616,11 @@ func setCohereHeaders(r *http.Request) {
 }
 
 func (e *HTTPExecutor) executeAzureOpenAI(ctx context.Context, req Request) (*Response, error) {
-	body := openAIChatRequest{
-		Messages: buildMessages(req),
-		Temp:     req.Temperature,
-		Stream:   false,
-	}
-	body.capOutput(req)
-	raw, err := json.Marshal(body)
+	answer, err := e.executeOpenAILike(ctx, req, azureTarget)
 	if err != nil {
 		return nil, err
 	}
-
-	endpoint := strings.TrimRight(azureEndpoint(), "/")
-	u := fmt.Sprintf("%s/openai/deployments/%s/chat/completions?api-version=%s", endpoint, url.PathEscape(azureDeployment()), url.QueryEscape(azureAPIVersion()))
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(raw))
-	if err != nil {
-		return nil, err
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("api-key", apiKeyFor("azure"))
-
-	start := time.Now()
-	resp, err := e.httpClient(req.Head).Do(httpReq)
-	if err != nil {
-		return nil, fmt.Errorf("http exec %s: %w", req.Head.ID, err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		return nil, httpStatusError(req.Head.ID, resp)
-	}
-
-	var out openAIChatResponse
-	if err := json.NewDecoder(io.LimitReader(resp.Body, int64(util.DefaultMaxBytes)+1)).Decode(&out); err != nil {
-		return nil, fmt.Errorf("http exec %s: decode: %w", req.Head.ID, err)
-	}
-	if err := out.failure(); err != nil {
-		return nil, fmt.Errorf("http exec %s: %w", req.Head.ID, err)
-	}
-
-	answer := httpResponse(req, out.Choices[0].Message.Content,
-		firstNonEmpty(out.Model, azureDeployment()),
-		out.Usage.PromptTokens, out.Usage.CompletionTokens, start)
-	answer.CacheReadTokens = out.Usage.cacheRead()
-	answer.stopped(out.Choices[0].FinishReason)
+	answer.Model = firstNonEmpty(answer.Model, azureDeployment())
 	return answer, nil
 }
 

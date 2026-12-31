@@ -67,7 +67,7 @@ func TestOpenRouter_ResolvesToChatCompletionsEndpoint(t *testing.T) {
 	}
 
 	const want = "https://openrouter.ai/api/v1/chat/completions"
-	// Mirrors how executeOpenAICompatible builds the URL.
+	// Mirrors how openAICompatConfig.target builds the URL.
 	if got := strings.TrimRight(cfg.BaseURL, "/") + "/v1/chat/completions"; got != want {
 		t.Errorf("endpoint = %q, want %q", got, want)
 	}

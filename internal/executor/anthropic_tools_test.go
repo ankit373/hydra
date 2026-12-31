@@ -373,7 +373,7 @@ func TestAnthropic_StreamedAndBufferedAgreeOnTheSameCall(t *testing.T) {
 // dialect: the list is the claim, and a dialect that maps tools without being
 // added here is a capability nothing can reach.
 func TestCanUseTools_NamesEveryDialectThatMapsThem(t *testing.T) {
-	for _, p := range []string{"anthropic", "google", "bedrock", "cohere"} {
+	for _, p := range []string{"anthropic", "google", "bedrock", "cohere", "azure"} {
 		if !CanUseTools(head(p)) {
 			t.Errorf("%s maps tools but heads of that provider are still skipped", p)
 		}

@@ -65,7 +65,7 @@ func CanUseTools(h provider.Head) bool {
 		return false
 	}
 	switch h.Provider {
-	case "anthropic", "google", "bedrock", "cohere":
+	case "anthropic", "google", "bedrock", "cohere", "azure":
 		return true
 	case "replicate":
 		return false
