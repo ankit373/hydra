@@ -41,12 +41,31 @@ type openAIChatRequest struct {
 	Model      string          `json:"model,omitempty"`
 	Messages   []Message       `json:"messages"`
 	MaxTokens  int             `json:"max_tokens,omitempty"`
+	MaxOutput  int             `json:"max_completion_tokens,omitempty"`
 	Temp       *float64        `json:"temperature,omitempty"`
 	Stream     bool            `json:"stream"`
 	Tools      []ToolDef       `json:"tools,omitempty"`
 	ToolChoice json.RawMessage `json:"tool_choice,omitempty"`
 	// Reasoning is a head's Meta["reasoning_effort"]; "none" turns a local model's thinking off.
 	Reasoning string `json:"reasoning_effort,omitempty"`
+}
+
+// takesCompletionCap are the providers that document max_completion_tokens. Mistral,
+// DeepSeek, Together and Perplexity do not, and an older local server ignores it, so
+// those are sent max_tokens rather than losing the cap.
+var takesCompletionCap = map[string]bool{
+	"openai": true, "azure": true, "openrouter": true, "litellm": true,
+	"groq": true, "xai": true, "fireworks": true,
+}
+
+// capOutput sets the output cap under the name the client used for it. OpenAI's
+// reasoning models refuse max_tokens (#2354).
+func (r *openAIChatRequest) capOutput(req Request) {
+	if req.MaxCompletion && takesCompletionCap[req.Head.Provider] {
+		r.MaxOutput = req.MaxTokens
+		return
+	}
+	r.MaxTokens = req.MaxTokens
 }
 
 type openAIChatResponse struct {
@@ -170,13 +189,13 @@ func (e *HTTPExecutor) executeOpenAICompatible(ctx context.Context, req Request,
 	body := openAIChatRequest{
 		Model:      cfg.Model,
 		Messages:   msgs,
-		MaxTokens:  req.MaxTokens,
 		Temp:       req.Temperature,
 		Stream:     false,
 		Tools:      req.Tools,
 		ToolChoice: req.ToolChoice,
 		Reasoning:  req.Head.Meta["reasoning_effort"],
 	}
+	body.capOutput(req)
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
@@ -408,7 +427,7 @@ func (e *HTTPExecutor) executeGemini(ctx context.Context, req Request) (*Respons
 
 	text, calls := geminiParts(out.Candidates[0].Content.Parts)
 	answer := httpResponse(req, text, firstNonEmpty(out.ModelVersion, model),
-		out.UsageMetadata.PromptTokenCount, out.UsageMetadata.CandidatesTokenCount, start)
+		out.UsageMetadata.PromptTokenCount, out.UsageMetadata.output(), start)
 	answer.CacheReadTokens = out.UsageMetadata.CachedContentTokenCount
 	answer.ToolCalls = calls
 	answer.stopped(geminiFinish(out.Candidates[0].FinishReason, len(calls)))
@@ -585,11 +604,11 @@ func setCohereHeaders(r *http.Request) {
 
 func (e *HTTPExecutor) executeAzureOpenAI(ctx context.Context, req Request) (*Response, error) {
 	body := openAIChatRequest{
-		Messages:  buildMessages(req),
-		MaxTokens: req.MaxTokens,
-		Temp:      req.Temperature,
-		Stream:    false,
+		Messages: buildMessages(req),
+		Temp:     req.Temperature,
+		Stream:   false,
 	}
+	body.capOutput(req)
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return nil, err

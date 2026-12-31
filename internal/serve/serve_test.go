@@ -214,12 +214,12 @@ func TestChat_FinishReasonIsDerivedWhenTheHeadOmitsIt(t *testing.T) {
 func TestChat_HonoursBothMaxTokenSpellings(t *testing.T) {
 	s := &stubRouter{answer: Answer{Output: "x"}}
 	post(t, s, "", "", `{"model":"hydra","max_completion_tokens":64,"messages":[{"role":"user","content":"hi"}]}`)
-	if s.got.MaxTokens != 64 {
-		t.Errorf("max_completion_tokens ignored: got %d", s.got.MaxTokens)
+	if s.got.MaxTokens != 64 || !s.got.MaxCompletion {
+		t.Errorf("max_completion_tokens: got %d, named so = %v", s.got.MaxTokens, s.got.MaxCompletion)
 	}
 	post(t, s, "", "", `{"model":"hydra","max_tokens":32,"messages":[{"role":"user","content":"hi"}]}`)
-	if s.got.MaxTokens != 32 {
-		t.Errorf("max_tokens ignored: got %d", s.got.MaxTokens)
+	if s.got.MaxTokens != 32 || s.got.MaxCompletion {
+		t.Errorf("max_tokens: got %d, named max_completion_tokens = %v", s.got.MaxTokens, s.got.MaxCompletion)
 	}
 }
 
