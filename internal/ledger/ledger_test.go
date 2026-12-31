@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/ankit373/hydra/internal/policy"
 	"github.com/ankit373/hydra/internal/testutil"
@@ -1334,5 +1335,46 @@ func appendEvent(t *testing.T, path string, e Event) {
 	defer f.Close()
 	if _, err := f.Write(append(raw, '\n')); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A cut inside a character is stored as a replacement character, so the event
+// read back no longer matched its own hash and the ledger cried tampering (#2357).
+func TestRecord_LongNonASCIITextStaysIntact(t *testing.T) {
+	for _, char := range []string{"é", "ज", "😀"} {
+		for pad := range utf8.UTFMax {
+			path := filepath.Join(t.TempDir(), "ledger.jsonl")
+			long := strings.Repeat("a", pad) + strings.Repeat(char, maxFieldLen)
+			e := Event{Agent: long, Tool: long, Resource: long, Action: Write, Decision: Allow, Reason: long,
+				Provenance: &EventProvenance{Origins: []string{long}}}
+			if err := Record(path, e); err != nil {
+				t.Fatal(err)
+			}
+			res, err := VerifyChain(path)
+			if err != nil || !res.Intact {
+				t.Errorf("%q after %d bytes: %+v, err=%v, want an intact ledger", char, pad, res, err)
+			}
+			if got := SafeText(long); !utf8.ValidString(got) || len(got) > maxFieldLen+len("…") ||
+				!strings.HasPrefix(long, strings.TrimSuffix(got, "…")) {
+				t.Errorf("%q after %d bytes: cut to %q", char, pad, got)
+			}
+		}
+	}
+}
+
+// Both files were written by v1.10.0's Record. One verifies; the other holds the
+// split character and is still reported, since a rewrite would look the same.
+func TestVerifyChain_AnOlderLedgerVerifiesAsBefore(t *testing.T) {
+	for _, tc := range []struct {
+		file string
+		want ChainResult
+	}{
+		{"old-ascii.jsonl", ChainResult{Chained: 3, Intact: true}},
+		{"old-split.jsonl", ChainResult{Chained: 3, BrokenAt: 1}},
+	} {
+		got, err := VerifyChain(filepath.Join("testdata", tc.file))
+		if err != nil || got != tc.want {
+			t.Errorf("%s: %+v, err=%v, want %+v", tc.file, got, err, tc.want)
+		}
 	}
 }

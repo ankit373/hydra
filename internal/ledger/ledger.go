@@ -21,6 +21,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ankit373/hydra/internal/config"
 	"github.com/ankit373/hydra/internal/policy"
@@ -238,10 +239,16 @@ func SafeText(s string) string {
 		}
 	}
 	out := strings.TrimSpace(b.String())
-	if len(out) > maxFieldLen {
-		out = out[:maxFieldLen] + "…"
+	if len(out) <= maxFieldLen {
+		return out
 	}
-	return out
+	// Half a character is stored as another one, and the event read back then
+	// fails its own hash (#2357).
+	n := maxFieldLen
+	for !utf8.RuneStart(out[n]) {
+		n--
+	}
+	return out[:n] + "…"
 }
 
 // sanitize cleans every field an event carries that is rendered as text.
