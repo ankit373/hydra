@@ -39,6 +39,11 @@ const (
 // a prompt, system text or conversation set in Request is not sent.
 type Call struct {
 	Request executor.Request
+	// Executor runs the head; nil is the one its provider needs.
+	Executor executor.Executor
+	// Around runs ask for a caller with its own deadline or retries. The gates
+	// passed once, before it, whatever number of times it asks.
+	Around func(ctx context.Context, ask Ask) (*executor.Response, error)
 
 	retry        *outgoing // replaces the Guard's text after a rejected answer
 	maxCostUSD   float64   // 0 is no ceiling
@@ -48,6 +53,9 @@ type Call struct {
 	onStart      func()    // called once the gates pass, before the head is asked
 	onDelta      executor.OnDelta
 }
+
+// Ask sends the cleared request to the head once.
+type Ask func(context.Context) (*executor.Response, error)
 
 // Attempted is one attempt after it ended.
 type Attempted struct {
@@ -66,7 +74,8 @@ type Attempted struct {
 }
 
 // Attempt asks h once: every gate, then the call, then what the result says about
-// h. A nil Guard decided nothing, so it withholds everything.
+// h. Dispatch and a fan-out have no other way to send a request. A nil Guard
+// decided nothing, so it withholds everything.
 func (g *Guard) Attempt(ctx context.Context, h provider.Head, c Call) Attempted {
 	if g == nil {
 		return withheld(h, "", "no policy decision was made for this request", nil)
@@ -81,7 +90,18 @@ func (g *Guard) Attempt(ctx context.Context, h provider.Head, c Call) Attempted 
 	}
 	req := c.Request
 	req.Head, req.Prompt, req.System, req.Messages = h, out.prompt, out.system, out.msgs
-	resp, err := executor.Stream(ctx, executor.For(h), req, c.onDelta)
+	exec := c.Executor
+	if exec == nil {
+		exec = executor.For(h)
+	}
+	ask := func(ctx context.Context) (*executor.Response, error) {
+		return executor.Stream(ctx, exec, req, c.onDelta)
+	}
+	around := c.Around
+	if around == nil {
+		around = func(ctx context.Context, ask Ask) (*executor.Response, error) { return ask(ctx) }
+	}
+	resp, err := around(ctx, ask)
 	a := Attempted{
 		Outcome: outcomeOf(ctx, resp, err), Response: resp, Err: err, Took: time.Since(started),
 		sent: out.prompt, redacted: out.redacted,
