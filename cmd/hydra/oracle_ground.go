@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -33,6 +34,7 @@ const (
 // produced as a side effect.
 func cmdOracleGround() *cobra.Command {
 	var promptFile, candidateFile, source, domain, record, scoreRun, scoreSpan string
+	var sourceFiles []string
 	var jsonOut, bySentence bool
 
 	cmd := &cobra.Command{
@@ -40,6 +42,8 @@ func cmdOracleGround() *cobra.Command {
 		Short: "Check an answer against the context its prompt carried",
 		Long: `hyctl oracle ground verifies that an answer's claims appear in the context the
 head was given, and reports the result as calibrated evidence.
+
+  hyctl oracle ground --source-file report.txt --candidate summary.txt
 
 It answers one narrow question: does the answer state a number, date, name,
 path, flag or symbol, or quote a phrase, that appears nowhere in the prompt?
@@ -61,10 +65,18 @@ flag) also exits 1.
 "start_line","end_line"}]}],"supported","not_supported","nothing_to_check"}.
 It only reports: no calibration, span score or eval-set entry.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if promptFile == "" || candidateFile == "" {
-				return errors.New("both --prompt and --candidate are required")
+			if candidateFile == "" || (promptFile == "" && len(sourceFiles) == 0) {
+				return errors.New("--candidate and a --source-file (or the --prompt the head was given) are required")
 			}
-			promptRaw, err := os.ReadFile(promptFile)
+			var prompt string
+			if promptFile != "" {
+				raw, err := os.ReadFile(promptFile)
+				if err != nil {
+					return err
+				}
+				prompt = string(raw)
+			}
+			prompt, err := fenceSources(prompt, sourceFiles)
 			if err != nil {
 				return err
 			}
@@ -76,7 +88,7 @@ It only reports: no calibration, span score or eval-set entry.`,
 				if record != "" || scoreSpan != "" {
 					return errors.New("--by-sentence only reports; drop --record and --span")
 				}
-				return groundBySentence(cmd.Context(), string(promptRaw), string(candidateRaw), jsonOut)
+				return groundBySentence(cmd.Context(), prompt, string(candidateRaw), jsonOut)
 			}
 
 			var recordOutcome trust.Outcome
@@ -87,7 +99,7 @@ It only reports: no calibration, span score or eval-set entry.`,
 				}
 			}
 
-			o := &ground.Oracle{Prompt: string(promptRaw), Source: source}
+			o := &ground.Oracle{Prompt: prompt, Source: source}
 			v, verr := o.Verify(cmd.Context(), string(candidateRaw), trust.Task{Domain: domain})
 			src := o.Key()
 
@@ -156,6 +168,7 @@ It only reports: no calibration, span score or eval-set entry.`,
 			return nil
 		},
 	}
+	cmd.Flags().StringArrayVar(&sourceFiles, "source-file", nil, "text file the answer has to be backed by, repeatable")
 	cmd.Flags().StringVar(&promptFile, "prompt", "", "file holding the prompt the head was given, fences and all")
 	cmd.Flags().StringVar(&candidateFile, "candidate", "", "file holding the answer to check")
 	cmd.Flags().StringVar(&source, "source", "", "calibration source id (default: "+ground.DefaultSource+")")
@@ -171,7 +184,12 @@ It only reports: no calibration, span score or eval-set entry.`,
 // printNotChecked says the check had nothing to judge or could not run. Never a pass.
 func printNotChecked(src string, reason error) {
 	fmt.Fprintf(stdout, "\n  %s  %s\n", warnStyle.Render("NOT CHECKED"), dimStyle.Render(src))
-	fmt.Fprintf(stdout, "  %s\n\n", dimStyle.Render(reason.Error()))
+	fmt.Fprintf(stdout, "  %s\n", dimStyle.Render(reason.Error()))
+	// By text: a dispatch's verdict carries the reason as a string.
+	if strings.Contains(reason.Error(), ground.ErrNoContext.Error()) {
+		fmt.Fprintf(stdout, "  %s\n", dimStyle.Render("give the source with --source-file <file>"))
+	}
+	fmt.Fprintln(stdout)
 }
 
 // printGrounding prints a grounding verdict, its unsupported spans and its

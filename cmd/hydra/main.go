@@ -939,6 +939,7 @@ func cmdDispatch() *cobra.Command {
 		certifyN     int
 		requirePass  bool
 		sourceOnly   bool
+		sourceFiles  []string
 	)
 
 	cmd := &cobra.Command{
@@ -988,9 +989,21 @@ func cmdDispatch() *cobra.Command {
 					"  To verify one you have applied yourself: " +
 					"`hyctl oracle verify --candidate <file> -- <command>`")
 			}
-			prompt := strings.Join(args, " ")
+			prompt, err := fenceSources(strings.Join(args, " "), sourceFiles)
+			if err != nil {
+				return err
+			}
+			provenance, secretFile, err := sourceParts(sourceFiles)
+			if err != nil {
+				return err
+			}
+			// Set here rather than left to the egress gate, which --swarm and a
+			// confidence run do not declare their files to.
+			if secretFile != "" && !localOnly {
+				localOnly = true
+				fmt.Fprintf(stdout, "  %s\n", warnStyle.Render("--source-file: "+secretFile+" is a secret file, so only local models are asked"))
+			}
 			if sourceOnly {
-				var err error
 				if prompt, err = sourceOnlyPrompt(prompt); err != nil {
 					return err
 				}
@@ -1376,6 +1389,7 @@ func cmdDispatch() *cobra.Command {
 				Redact:       redact != "",
 				RedactNames:  redact == "names",
 				CertifyAlpha: certify,
+				Provenance:   provenance,
 			}
 
 			// Streamed on a terminal only. A pipe keeps the buffered rendering
@@ -1602,7 +1616,8 @@ func cmdDispatch() *cobra.Command {
 		"A failed check reruns on a head measured stronger at this kind of work, with the rejected answer and the error. "+
 		"gen runs checks written for the request's --kind by a head of another family where one exists, gen:<check> one of them, e.g. gen:roundtrip, gen:tests=<file> Go tests for the file the answer replaces; these only report")
 	cmd.Flags().BoolVar(&requirePass, "require-pass", false, "with --check, exit 1 when the answer failed a check and 2 when a check could not run, so a script can gate on it")
-	cmd.Flags().BoolVar(&sourceOnly, "source-only", false, "answer only from the documents fenced in the prompt, refused without one: every sentence is checked against them "+
+	cmd.Flags().StringArrayVar(&sourceFiles, "source-file", nil, "text file to add to the prompt as a fenced source, repeatable: what --check ground and --source-only read the answer against")
+	cmd.Flags().BoolVar(&sourceOnly, "source-only", false, "answer only from the documents given with --source-file or fenced in the prompt, refused without one: every sentence is checked against them "+
 		"(gen:claims-ground and gen:claims-judge, for any --kind), a failed reply reruns once on a stronger head, and if none passes "+
 		"hyctl prints \""+notCoveredReply+"\" with the failed sentences instead of the reply and exits 1 (2 when it could not check)")
 	cmd.Flags().StringVar(&schemaPath, "schema", "", "JSON Schema file whose top-level properties, types and required list are the fields check's field list, with no model call to write it; implies --check gen:fields")
