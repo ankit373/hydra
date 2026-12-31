@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 
+	"github.com/ankit373/hydra/internal/store"
 	"github.com/ankit373/hydra/internal/util"
 )
 
@@ -131,28 +132,11 @@ func (s *Store) loadPins() error {
 	return nil
 }
 
-// writePinsLocked is temp-then-rename, like rewriteIndexLocked, so a crash
-// leaves the old pins rather than none.
+// writePinsLocked replaces the pin file.
 func (s *Store) writePinsLocked() error {
 	raw, err := json.Marshal(s.pins)
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(s.dir, "pins-*.json.tmp")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(raw); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), pinsPath(s.dir))
+	return store.Write(pinsPath(s.dir), raw)
 }
