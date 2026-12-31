@@ -36,7 +36,7 @@ func containsChecker(t *testing.T, s *testutil.Sandbox) {
 func TestDispatchCheck_UngroundedNumberRerunsOnce(t *testing.T) {
 	_, f := escalating(t, "summary", "The total is 450 dollars.", "The total is 120 dollars.")
 
-	out, cobraOut, err := run(t, "dispatch", "--no-stream", "--kind", "summary", "--check", "ground", invoiceSummary)
+	out, cobraOut, err := runTTY(t, "dispatch", "--no-stream", "--kind", "summary", "--check", "ground", invoiceSummary)
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
 	}
@@ -55,7 +55,7 @@ func TestDispatchCheck_SchemaFailureRerunsOnce(t *testing.T) {
 	s, f := escalating(t, "extraction", `{"invoice": "A-17"}`, `{"invoice": "A-17", "total": 120}`)
 	containsChecker(t, s)
 
-	out, cobraOut, err := run(t, "dispatch", "--no-stream", "--kind", "extraction",
+	out, cobraOut, err := runTTY(t, "dispatch", "--no-stream", "--kind", "extraction",
 		"--check", "cmd:contains total {file}", "pull the invoice number and total from this email as JSON")
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
@@ -72,7 +72,7 @@ func TestDispatchCheck_SchemaFailureRerunsOnce(t *testing.T) {
 func TestDispatchCheck_NotCheckedNeverReruns(t *testing.T) {
 	_, f := escalating(t, "summary", "The total is 450 dollars.", "The total is 120 dollars.")
 
-	out, cobraOut, err := run(t, "dispatch", "--no-stream", "--kind", "summary", "--check", "ground", "summarise the invoice")
+	out, cobraOut, err := runTTY(t, "dispatch", "--no-stream", "--kind", "summary", "--check", "ground", "summarise the invoice")
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
 	}
@@ -85,7 +85,7 @@ func TestDispatchCheck_NotCheckedNeverReruns(t *testing.T) {
 func TestDispatchCheck_CeilingStopsTheRerun(t *testing.T) {
 	_, f := escalating(t, "summary", "The total is 450 dollars. "+strings.Repeat("Paid in full. ", 300), "The total is 120 dollars.")
 
-	out, cobraOut, err := run(t, "dispatch", "--no-stream", "--kind", "summary", "--max-cost", "0.0002",
+	out, cobraOut, err := runTTY(t, "dispatch", "--no-stream", "--kind", "summary", "--max-cost", "0.0002",
 		"--check", "ground", invoiceSummary)
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)
@@ -121,7 +121,7 @@ func TestDispatchCheck_FilesBothJudgedAnswers(t *testing.T) {
 func TestDispatchCheck_MaxEscalationsZeroTurnsItOff(t *testing.T) {
 	_, f := escalating(t, "summary", "The total is 450 dollars.", "The total is 120 dollars.")
 
-	out, cobraOut, err := run(t, "dispatch", "--no-stream", "--kind", "summary", "--max-escalations", "0",
+	out, cobraOut, err := runTTY(t, "dispatch", "--no-stream", "--kind", "summary", "--max-escalations", "0",
 		"--check", "ground", invoiceSummary)
 	if err != nil {
 		t.Fatalf("dispatch failed: %v (%s)", err, cobraOut)

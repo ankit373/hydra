@@ -45,6 +45,16 @@ func run(t *testing.T, args ...string) (stdout, cobraOut string, err error) {
 	return stdout, buf.String(), err
 }
 
+// runTTY is run with stdout taken for a terminal, where a dispatch prints its
+// route, answer and checks together.
+func runTTY(t *testing.T, args ...string) (stdout, cobraOut string, err error) {
+	t.Helper()
+	orig := stdoutIsTerminal
+	stdoutIsTerminal = func() bool { return true }
+	defer func() { stdoutIsTerminal = orig }()
+	return run(t, args...)
+}
+
 func captureStdout(t *testing.T, fn func()) string {
 	t.Helper()
 	orig := os.Stdout

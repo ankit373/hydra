@@ -130,8 +130,9 @@ func (c cannotCheck) Verify(context.Context, string, trust.Task) (oracle.Verdict
 }
 
 // refuseUncovered serves the answer only when a claims check passed it and none failed.
-// Otherwise it prints the fixed reply, never the answer, and returns the exit code.
-func refuseUncovered(checks []answerCheck, esc *decide.OnFail) error {
+// Otherwise it prints the fixed reply, never the answer, and returns the exit code
+// with the reply that was printed, "" when nothing could be checked.
+func refuseUncovered(checks []answerCheck, esc *decide.OnFail) (reply string, err error) {
 	all := esc.Verdicts()
 	served := all[len(all)-len(checks):]
 	var failed []string
@@ -147,16 +148,18 @@ func refuseUncovered(checks []answerCheck, esc *decide.OnFail) error {
 		}
 	}
 	if len(failed) > 0 {
-		fmt.Fprintf(stdout, "\n%s\n\n", notCoveredReply)
+		fmt.Fprintln(stdout)
+		fmt.Fprintln(answerOut, notCoveredReply)
+		fmt.Fprintln(stdout)
 		for _, f := range failed {
 			fmt.Fprintf(stdout, "  %s\n", dimStyle.Render(f))
 		}
 		fmt.Fprintln(stdout)
-		return exitStatus(groundUnsupported)
+		return notCoveredReply, exitStatus(groundUnsupported)
 	}
 	if !passed {
 		fmt.Fprintf(stdout, "\n%s\n\n", "the reply could not be checked against the documents, so it is not shown")
-		return exitStatus(groundNotChecked)
+		return "", exitStatus(groundNotChecked)
 	}
-	return nil
+	return "", nil
 }

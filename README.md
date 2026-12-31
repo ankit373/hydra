@@ -61,8 +61,10 @@ Once `writing.support` has a measured record, add `--confidence 0.9`: an answer 
 ```bash
 hyctl dispatch --kind extraction.invoices --enum SIMPLE \
   --check 'cmd:check-jsonschema --schemafile invoice.schema.json {file}' \
-  "return only JSON with invoice_number, date and total from this email: ..."
+  "return only JSON with invoice_number, date and total from this email: ..." | jq .total
 ```
+
+In a pipe, stdout holds only the answer. The model, the cost and the check's result go to stderr. For those in a script, `--json` prints one object with `answer`, `model`, `cost_usd` and `verdict`.
 
 Any command that exits 0 on a good answer works as the check: a JSON Schema validator, `jq -e`, a script, a test. It gets the answer as `{answer}` or as a file at `{file}`.
 

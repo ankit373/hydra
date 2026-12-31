@@ -21,6 +21,8 @@ import (
 var (
 	stdout io.Writer = profileWriter{&os.Stdout}
 	stderr io.Writer = profileWriter{&os.Stderr}
+	// answerOut gets a dispatch's answer and nothing else, so it can be piped.
+	answerOut io.Writer = profileWriter{&os.Stdout}
 )
 
 // profileWriter resolves the stream at each write, so a test that swaps
