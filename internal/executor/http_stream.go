@@ -13,6 +13,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/ankit373/hydra/internal/provider"
 )
 
 // streamOptions asks an OpenAI-compatible server to report usage on a streamed
@@ -150,7 +152,7 @@ func (e *HTTPExecutor) streamOpenAILike(ctx context.Context, req Request, onDelt
 		return nil
 	}
 
-	sink, start, err := e.streamRequest(ctx, req.Head.ID, httpReq, onDelta, func(body io.Reader, sink *deltaSink) error {
+	sink, start, err := e.streamRequest(ctx, req.Head, httpReq, onDelta, func(body io.Reader, sink *deltaSink) error {
 		err := readSSE(body, sink, readChunk)
 		// Settled here, or streamRequest reads an answer still held as empty.
 		recovered = hold.finish(sink, err == nil && ctx.Err() == nil)
@@ -178,10 +180,10 @@ func (e *HTTPExecutor) streamOpenAILike(ctx context.Context, req Request, onDelt
 }
 
 // sseStream is streamRequest for the dialects framed as server-sent events.
-func (e *HTTPExecutor) sseStream(ctx context.Context, headID string, httpReq *http.Request, onDelta OnDelta,
+func (e *HTTPExecutor) sseStream(ctx context.Context, head provider.Head, httpReq *http.Request, onDelta OnDelta,
 	onData func(payload string, sink *deltaSink) error) (*deltaSink, time.Time, error) {
 
-	return e.streamRequest(ctx, headID, httpReq, onDelta, func(body io.Reader, sink *deltaSink) error {
+	return e.streamRequest(ctx, head, httpReq, onDelta, func(body io.Reader, sink *deltaSink) error {
 		return readSSE(body, sink, onData)
 	})
 }
@@ -203,39 +205,42 @@ func readSSE(body io.Reader, sink *deltaSink, onData func(payload string, sink *
 // model and its token counts in events of its own shape, which is the whole of
 // what differs between them. Framing differs too: Bedrock answers with a binary
 // event stream rather than SSE (#876).
-func (e *HTTPExecutor) streamRequest(ctx context.Context, headID string, httpReq *http.Request, onDelta OnDelta,
+func (e *HTTPExecutor) streamRequest(ctx context.Context, head provider.Head, httpReq *http.Request, onDelta OnDelta,
 	read func(body io.Reader, sink *deltaSink) error) (*deltaSink, time.Time, error) {
 
 	// A whole-request timeout would cut a long answer off mid-sentence rather
-	// than bound a stall, so a stream is bounded by the caller's context.
-	client := *e.httpClient()
+	// than bound a stall, so a stream is bounded by its silences (quietBody).
+	client := *e.httpClient(head)
 	client.Timeout = 0
 
 	start := time.Now()
 	resp, err := client.Do(httpReq)
 	if err != nil {
-		return nil, start, fmt.Errorf("http exec %s: %w", headID, err)
+		return nil, start, fmt.Errorf("http exec %s: %w", head.ID, err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 400 {
-		return nil, start, httpStatusError(headID, resp)
+		return nil, start, httpStatusError(head.ID, resp)
 	}
 
 	sink := newDeltaSink(onDelta, start)
+	if b, ok := resp.Body.(*quietBody); ok {
+		b.answering = sink.answering
+	}
 	err = read(resp.Body, sink)
 	if ctxErr := ctx.Err(); err != nil && ctxErr != nil {
 		err = ctxErr // the read's own error only says the connection closed
 	}
 	switch {
 	case err != nil && sink.empty():
-		return nil, start, fmt.Errorf("http exec %s: %w", headID, err)
+		return nil, start, fmt.Errorf("http exec %s: %w", head.ID, err)
 	case err != nil:
-		return nil, start, fmt.Errorf("http exec %s: %w: %w", headID, ErrIncomplete, err)
+		return nil, start, fmt.Errorf("http exec %s: %w: %w", head.ID, ErrIncomplete, err)
 	case sink.empty():
-		return nil, start, fmt.Errorf("http exec %s: empty response", headID)
+		return nil, start, fmt.Errorf("http exec %s: empty response", head.ID)
 	case !sink.finished():
-		return nil, start, fmt.Errorf("http exec %s: %w: the stream ended with no finish reason", headID, ErrIncomplete)
+		return nil, start, fmt.Errorf("http exec %s: %w: the stream ended with no finish reason", head.ID, ErrIncomplete)
 	}
 	return sink, start, nil
 }

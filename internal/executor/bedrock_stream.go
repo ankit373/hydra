@@ -38,7 +38,7 @@ func (e *HTTPExecutor) streamBedrock(ctx context.Context, req Request, onDelta O
 	var finish string
 	var tools toolCallStream
 
-	sink, start, err := e.streamRequest(ctx, req.Head.ID, httpReq, onDelta, func(body io.Reader, sink *deltaSink) error {
+	sink, start, err := e.streamRequest(ctx, req.Head, httpReq, onDelta, func(body io.Reader, sink *deltaSink) error {
 		return scanEventStream(body, func(f eventFrame) error {
 			// An exception arrives inside a 200, as its own frame, so without
 			// this a throttled call reads as a short answer.
