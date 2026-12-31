@@ -188,47 +188,52 @@
       <a href="#overview">Overview</a>
       <a href="#install"><code translate="no">install</code></a>
 
+      <div class="grp" data-grp>Kinds of work</div>
+      <a href="#kinds">Kinds of work</a>
+
       <div class="grp" data-grp>Surfaces</div>
       <a href="#cli">The CLI</a>
       <a href="#commands">Command reference</a>
       <a href="#tui">The TUI cockpit</a>
       <a href="#app">The desktop app</a>
 
-      <div class="grp" data-grp>Integrations</div>
+      <div class="grp" data-grp>Find your models</div>
       <a href="#integrations">How discovery works</a>
       <a href="#agents">CLI agents</a>
       <a href="#providers">API providers</a>
       <a href="#local">Local runtimes</a>
-
-      <div class="grp" data-grp>First run</div>
       <a href="#init"><code translate="no">hyctl init</code></a>
       <a href="#probe"><code translate="no">hyctl probe</code></a>
       <a href="#status"><code translate="no">hyctl status</code></a>
 
-      <div class="grp" data-grp>Dispatch</div>
+      <div class="grp" data-grp>Send a request</div>
       <a href="#dispatch"><code translate="no">hyctl dispatch</code></a>
       <a href="#swarm"><code translate="no">--swarm</code></a>
-      <a href="#confidence"><code translate="no">--confidence</code></a>
       <a href="#recipe"><code translate="no">hyctl recipe</code></a>
-      <a href="#edit"><code translate="no">hyctl edit</code></a>
-      <a href="#review"><code translate="no">hyctl review</code></a>
       <a href="#parallel"><code translate="no">hyctl parallel</code></a>
       <a href="#serve"><code translate="no">hyctl serve</code></a>
       <a href="#run-agent"><code translate="no">hyctl run --agent</code></a>
-
-      <div class="grp" data-grp>Verification &amp; graph</div>
-      <a href="#trust"><code translate="no">hyctl trust</code></a>
-      <a href="#compare"><code translate="no">hyctl compare</code></a>
-      <a href="#graph-blast"><code translate="no">graph blast</code></a>
-      <a href="#graph-parallel"><code translate="no">graph parallel</code></a>
       <a href="#context"><code translate="no">context entropy</code></a>
       <a href="#idle"><code translate="no">idle, context packs</code></a>
+
+      <div class="grp" data-grp>Check the answer</div>
+      <a href="#check"><code translate="no">--check</code></a>
+      <a href="#confidence"><code translate="no">--confidence</code></a>
+      <a href="#oracle"><code translate="no">oracle verify, ground</code></a>
+      <a href="#trust"><code translate="no">hyctl trust</code></a>
+      <a href="#compare"><code translate="no">hyctl compare</code></a>
+
+      <div class="grp" data-grp>Code</div>
+      <a href="#edit"><code translate="no">hyctl edit</code></a>
+      <a href="#review"><code translate="no">hyctl review</code></a>
+      <a href="#vet"><code translate="no">hyctl vet</code></a>
+      <a href="#graph-blast"><code translate="no">graph blast</code></a>
+      <a href="#graph-parallel"><code translate="no">graph parallel</code></a>
 
       <div class="grp" data-grp>Accountability</div>
       <a href="#mcp"><code translate="no">hyctl mcp</code></a>
       <a href="#mcp-harness"><code translate="no">mcp in a harness</code></a>
       <a href="#mcp-registry"><code translate="no">mcp registry</code></a>
-      <a href="#oracle"><code translate="no">hyctl oracle</code></a>
       <a href="#security"><code translate="no">hyctl security</code></a>
 
       <div class="grp" data-grp>Cost &amp; registry</div>
@@ -255,7 +260,7 @@
     <h1>Documentation</h1>
     <p class="intro">Hydra has three surfaces, a <b>CLI</b>, an interactive <b>TUI cockpit</b>, and a <b>desktop app</b>: sitting in front of every AI model on your machine. This covers all three, the tools it plugs into, and every command: <b>what it does, how it works, and how to use it</b>. The deep math lives on <a class="grad" href="/first-principles.html">First Principles</a>.</p>
 
-    <!-- ══ OVERVIEW ══ -->
+    <!-- ══ START ══ -->
     <section class="doc" id="overview">
       <h2>Overview <span class="tagline">discover → route → check → observe</span></h2>
       <p class="sum">Hydra picks the model best suited to each task, and can check the answer before you rely on it. It <b>discovers</b> every model you can reach (hosted APIs, local servers, CLI agents), <b>routes</b> each request to a model measured capable at that task type (today the lowest-cost one that clears the bar, with stronger models as the fallback chain), <b>checks</b> the answer with verifiers when you ask it to, and <b>logs</b> every request. No single vendor is privileged.</p>
@@ -272,7 +277,6 @@
       </div>
     </section>
 
-    <!-- ══ INSTALL ══ -->
     <section class="doc" id="install">
       <h2><span class="cmd">install</span> <span class="tagline">one binary, no runtime</span></h2>
       <p class="sum">Pure Go, single static binary.</p>
@@ -309,7 +313,28 @@ go build -o hyctl ./cmd/hydra</pre>
       </div>
     </section>
 
-    <!-- ══ CLI ══ -->
+    <!-- ══ KINDS OF WORK ══ -->
+    <section class="doc" id="kinds">
+      <h2>Kinds of work <span class="tagline">each has its own check</span></h2>
+      <p class="sum">Hydra keeps a record per kind of work: writing, summary, extraction, classification, translation, answer, analysis, agent and code. Name one with <span class="fx">hyctl dispatch --kind summary</span>, or add an area such as <span class="fx">--kind extraction.invoices</span>. Code is one of them.</p>
+      <div class="sub"><div class="lbl">How each is checked</div>
+        <table class="ladder">
+          <thead><tr><th>Kind of work</th><th>Example</th><th>How Hydra checks it</th><th>What exists today</th></tr></thead>
+          <tbody>
+            <tr><td class="k">Write</td><td>draft a reply, rewrite a paragraph</td><td>several models agree; a judge picks the best; you confirm the outcome</td><td>agreement (<span class="fx">--confidence</span>) and a judge (<span class="fx">--swarm-mode best</span>); outcomes via <span class="fx">hyctl trust outcome</span>; a yes/no rubric from the request via <span class="fx">--check gen</span></td></tr>
+            <tr><td class="k">Summarise</td><td>a report, a call transcript</td><td>every claim appears in the source</td><td><span class="fx">--check ground</span> or <span class="fx">hyctl oracle ground</span>, numbers, dates, names, paths, identifiers and quoted phrases only; sentence by sentence via <span class="fx">--check gen</span></td></tr>
+            <tr><td class="k">Extract</td><td>invoice fields, contract terms to JSON</td><td>the output fits a schema, required fields are present</td><td>any command via <span class="fx">--check cmd:...</span> or <span class="fx">hyctl oracle verify --candidate</span>; fields and source values via <span class="fx">--check gen</span>, a second model's extraction via <span class="fx">--check gen:roundtrip</span></td></tr>
+            <tr><td class="k">Classify</td><td>label tickets, route emails</td><td>the label is one of the allowed set; models agree</td><td><span class="fx">--check match:labels=&lt;file&gt;</span> and <span class="fx">match</span> verifiers in <span class="fx">hyctl serve</span>; the label set the request names via <span class="fx">--check gen</span>; agreement via <span class="fx">--confidence</span></td></tr>
+            <tr><td class="k">Translate</td><td>release notes into German</td><td>models agree</td><td>agreement only; no dedicated check yet</td></tr>
+            <tr><td class="k">Answer from documents</td><td>questions over files you give it</td><td>the answer is grounded in the given text</td><td><span class="fx">--check ground</span> or <span class="fx">hyctl oracle ground</span></td></tr>
+            <tr><td class="k">Analyse</td><td>compare numbers, explain a trend</td><td>a script recomputes the figures</td><td>any command via <span class="fx">--check cmd:...</span> or <span class="fx">hyctl oracle verify</span></td></tr>
+            <tr><td class="k">Code</td><td>edit, generate, review</td><td>tests, build, lint; a file many others depend on needs more confidence</td><td><span class="fx">hyctl edit</span>, <span class="fx">hyctl vet</span>, <span class="fx">hyctl graph blast</span>, <span class="fx">hyverify</span>; Go tests another model writes for the change, run with the network off, via <span class="fx">--check gen:tests=&lt;file&gt;</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ══ SURFACES ══ -->
     <section class="doc" id="cli">
       <h2>The CLI <span class="badge ship">shipped</span> <span class="tagline">the whole interface</span></h2>
       <p class="sum">Everything Hydra does runs through the single <span class="fx">hyctl</span> binary: requests, discovery, verification, graph and cost. Scriptable, CI-friendly, zero daemon.</p>
@@ -323,7 +348,6 @@ go build -o hyctl ./cmd/hydra</pre>
       </div>
     </section>
 
-    <!-- ══ COMMAND REFERENCE ══ -->
     <section class="doc" id="commands">
       <h2>Command reference <span class="tagline">every command on one page</span></h2>
       <p class="sum">Every <span class="fx">hyctl</span> command, grouped by what it is for. The sections below explain the main ones in depth. <span class="fx">hyctl &lt;command&gt; --help</span> lists every flag.</p>
@@ -468,7 +492,6 @@ hyctl vet --json                        <span class="c"># exits 3 on a blocking 
       </div>
     </section>
 
-    <!-- ══ TUI ══ -->
     <section class="doc" id="tui">
       <h2><span class="cmd">hyctl tui</span> <span class="badge ship">shipped</span> <span class="tagline">interactive cockpit</span></h2>
       <p class="sum">A terminal cockpit you <b>operate</b>: type a task, press enter, and it runs. <b>Tab</b> cycles six views: Chat, Agents, Models, Activity, Usage, Audit. Every frame below is a real <span class="fx">hyctl tui --snapshot</span>, rendered by the binary itself.</p>
@@ -638,7 +661,6 @@ hyctl tui <span class="fl">--snapshot</span> <span class="fl">--view</span> 0..5
       </div>
     </section>
 
-    <!-- ══ APP ══ -->
     <section class="doc" id="app">
       <h2>The desktop app <span class="badge ship">download</span> <span class="tagline">point-and-click cockpit</span></h2>
       <p class="sum">A native window over the same engine, Wails v2 + React, in <span class="fx">desktop/</span>. It opens on the chat, with the other views behind an icon rail. <b>Every release ships a build for macOS, Windows and Linux.</b> <b>Click the sidebar</b>: the views swap live.</p>
@@ -732,7 +754,7 @@ cd desktop &amp;&amp; wails build                <span class="c"># → desktop/b
       <div class="callout">The app reads the same logs the CLI writes, so its numbers are the CLI's numbers, Usage totals match <span class="fx">hyctl cost</span> and <span class="fx">hyctl stats</span> for the same data. There is no separate daemon and no telemetry: it reads <span class="fx">~/.hydra/logs/</span> on your machine.</div>
     </section>
 
-    <!-- ══ INTEGRATIONS ══ -->
+    <!-- ══ FIND YOUR MODELS ══ -->
     <section class="doc" id="integrations">
       <h2>How discovery works <span class="tagline">no plugins, no config</span></h2>
       <p class="sum">Hydra finds every model on your machine across <b>three channels</b> in under two seconds, scores each with a CapScore, and routes across all of them. Provider-neutral: it routes <i>away</i> from expensive models, never toward a favored vendor.</p>
@@ -799,7 +821,6 @@ models = ["anthropic/claude-sonnet-4.5", "google/gemini-2.5-pro"]</pre><p><span 
       </div>
     </section>
 
-    <!-- ══ INIT ══ -->
     <section class="doc" id="init">
       <h2><span class="cmd">hyctl init</span> <span class="tagline">first-run wizard</span></h2>
       <p class="sum">Scans your machine, ranks the models that can run on it, and walks you through picking your <b>main model</b> (the orchestrator), a local model calibrated to your real free RAM, and whether you handle sensitive data. Writes <span class="fx">~/.hydra/config.toml</span>. When no model can run yet, it says why and opens the install guide instead.</p>
@@ -853,7 +874,7 @@ $ hyctl dispatch <span class="fl">--dry-run</span> <span class="fl">--enum</span
       <a class="more" href="#governor">How the governor decides →</a>
     </section>
 
-    <!-- ══ DISPATCH ══ -->
+    <!-- ══ SEND A REQUEST ══ -->
     <section class="doc" id="dispatch">
       <h2><span class="cmd">hyctl dispatch</span> <span class="tagline">the router</span></h2>
       <p class="sum">Sends a request to a model <b>measured capable at its task type</b>, with automatic fallback. Today that is the lowest-cost model that clears the bar, priced with that model's own cache hits over the last 14 days. The core command.</p>
@@ -907,35 +928,6 @@ hyctl dispatch <span class="fl">--swarm</span> <span class="fl">--swarm-mode</sp
       <div class="sub"><div class="lbl">Busy models</div><p>A model that answers 429, 502, 503 or 504 is asked again up to <span class="fl">--swarm-retries</span> times (default 2, 0 turns it off), waiting 500ms, then 1s, then longer, with a 2s start after a rate limit. A server that asks for more than 10s is left out rather than holding up the rest. Each retry and its wait is recorded on that model's cost row.</p></div>
     </section>
 
-    <section class="doc" id="confidence">
-      <h2><span class="cmd">dispatch --confidence</span> <span class="tagline">ask until the estimate clears a target</span></h2>
-      <p class="sum">Ask models <b>adaptively</b> until Hydra's estimate that the answer is correct clears your target, then stop. The estimate is only as good as the calibration behind it, so it is not a guarantee. To accept only under a stated error bound, use <a href="#trust"><span class="fx">--certify</span></a>.</p>
-      <div class="sub"><div class="lbl">How it works</div><p>Instead of always asking a fixed number of models, an <b>SPRT</b> (sequential probability ratio test) asks them one at a time, in most-evidence-per-dollar order, adds up the calibrated log-likelihood ratio of their votes, and stops as soon as it crosses the boundary your target implies. <span class="fx">--file</span> raises the bar by blast radius.</p></div>
-      <div class="sub"><div class="lbl">Usage</div><pre translate="no">hyctl dispatch <span class="fl">--confidence</span> 0.95 <span class="s">"does this contract let either side cancel early? quote the clause"</span>
-hyctl dispatch <span class="fl">--confidence</span> 0.9 <span class="fl">--kind</span> classification <span class="s">"label this ticket as billing, bug or how-to: ..."</span></pre></div>
-      <div class="sub"><div class="lbl">Calibration comes first</div>
-        <p>An uncalibrated source has sensitivity = specificity = 0.5, so its vote adds <span class="fx">ln(0.5/0.5) = 0</span> however firmly it agrees. With no calibrated source for the task type the estimate cannot move, so Hydra refuses the run rather than ask every model and arrive back at 50%, and tells you what does carry evidence:</p>
-        <pre translate="no">$ hyctl dispatch <span class="fl">--confidence</span> 0.9 <span class="fl">--kind</span> writing.support <span class="s">"draft a reply to this refund request: ..."</span>
-Error: no head this run would sample has been scored in domain "writing.support", so
---confidence would sample every head, move the estimate nowhere and hand back 50%.
-A source only carries evidence once its verdicts have been scored against outcomes.
-
-  Other domains with evidence: trust-bench-v2
-  Record an outcome:     hyctl trust record --source &lt;head-id&gt; --domain writing.support --said-correct --outcome correct</pre>
-        <p>When some source has scored the task type but this run would not ask it, the error names that source instead. The two cases need different fixes. Each model and check earns a measured sensitivity, specificity and <b>diagnostic power D</b>: a coin-flip source (D≈0) adds nothing, and a proven one lets a single vote go a long way.</p>
-        <p>Recording only your own answers is not enough. A model that produced an answer always "said correct", which leaves specificity unmeasured, so a single vote stays under <span class="fx">ln 2 = 0.693</span> nats against the <span class="fx">2.944</span> a 95% target needs. The models that disagreed are what fix it: <span class="fx">hyctl trust outcome</span> replays a past run's ledger once its answer is known, so a model that dissented from an answer that turned out wrong earns the true negative specificity comes from.</p>
-        <p>Every confidence run ends by printing its <span class="fx">task_hash</span> and the <span class="fx">hyctl trust explain</span> command for it. <span class="fx">hyctl trust stats</span> says outright when achieved confidence never left the 50% prior, which means the runs paid for models without learning anything.</p>
-      </div>
-      <div class="sub" id="blast-radius"><div class="lbl">For code: a higher bar on risky files</div>
-        <p>Point Hydra at a dependency graph (<span class="fx">graph.json</span> from <a href="https://github.com/safishamsi/graphify">Graphify</a> or any tree-sitter indexer) and the bar scales with how much code an edit could break. A fix to a file everything imports needs far more certainty than a fix to a leaf helper:</p>
-        <pre translate="no">hyctl graph blast internal/auth/token.go        <span class="c"># 3 transitive dependents → demands 96.7%</span>
-hyctl dispatch <span class="fl">--confidence</span> 0.90 <span class="fl">--file</span> internal/auth/token.go <span class="s">"rotate the signing key"</span>
-<span class="c">#   graph: blast radius 3.00 → demands confidence ≥ 96.7%  (raises the 0.90 floor)</span></pre>
-        <p>In synthetic benchmarks this cuts model calls by about 49% on easy tasks and 24% on a mixed workload at 98% accuracy or better, while asking <i>more</i> models than a fixed swarm on hard tasks, which a fixed-size ensemble cannot do.</p>
-      </div>
-      <a class="more" href="/first-principles.html#sprt">See the SPRT walk derived →</a>
-    </section>
-
     <section class="doc" id="recipe">
       <h2><span class="cmd">hyctl recipe</span> <span class="tagline">what hydra may try per kind of work</span></h2>
       <p class="sum">A <b>recipe</b> is one way to get an answer: which model, how many answers to sample, which checks judge them and when to stop.</p>
@@ -944,16 +936,6 @@ hyctl dispatch <span class="fl">--confidence</span> 0.90 <span class="fl">--file
       <div class="sub"><div class="lbl">Usage</div><pre translate="no">hyctl recipe list <span class="fl">--kind</span> extraction</pre></div>
     </section>
 
-    <section class="doc" id="edit">
-      <h2><span class="cmd">hyctl edit</span> <span class="tagline">safe file edits</span></h2>
-      <p class="sum">Scoped, validated, <b>rollback-safe</b> single-file edit through a model. A failed validator gets one rerun on a model measured stronger at that kind of file. An answer cut off by the model's output limit is refused and the file stays as it was. So is an edit to a file you changed while the model was working. Line endings (CRLF or LF) and the last newline stay as they were.</p>
-      <div class="sub"><div class="lbl">Usage</div><pre translate="no">hyctl edit <span class="fl">--file</span> "$PWD/internal/foo.go" <span class="fl">--enum</span> MODERATE <span class="fl">--prompt</span> <span class="s">"add a nil check"</span></pre></div>
-    </section>
-    <section class="doc" id="review">
-      <h2><span class="cmd">hyctl review</span> <span class="tagline">code review</span></h2>
-      <p class="sum">Review / approve / reject / QA a change.</p>
-      <div class="sub"><div class="lbl">Usage</div><pre translate="no">hyctl review <span class="fl">--file</span> internal/foo.go</pre></div>
-    </section>
     <section class="doc" id="parallel">
       <h2><span class="cmd">hyctl parallel</span> <span class="tagline">fan independent tasks</span></h2>
       <p class="sum">Fan a set of independent tasks across models. Optimal count follows <span class="fx">n*=√((1−s)/k)</span>. An edit task whose validator fails gets the same one rerun as <span class="fx">hyctl edit</span>.</p>
@@ -1013,7 +995,71 @@ hyctl run <span class="fl">--agent</span> <span class="fl">--tools</span> run,re
       </div>
     </section>
 
-    <!-- ══ TRUST / GRAPH / CONTEXT ══ -->
+    <section class="doc" id="context">
+      <h2><span class="cmd">hyctl context entropy</span> <span class="tagline">signal, not length</span></h2>
+      <p class="sum">Measures context density and tells you when to compact.</p>
+      <div class="sub"><div class="lbl">How it works</div><p><span class="fx">ρ = |gzip(C)|/|C|</span> proxies the entropy rate; <span class="fx">useful = L·ρ</span>. Compact on falling ρ, not raw length.</p></div>
+      <div class="sub"><div class="lbl">Usage</div><pre translate="no">hyctl context entropy internal/foo.go
+cat notes.md | hyctl context entropy -</pre></div>
+      <a class="more" href="/first-principles.html#entropy">See useful-tokens fall →</a>
+    </section>
+
+    <section class="doc" id="idle">
+      <h2><span class="cmd">hyctl idle</span> <span class="tagline">compact while quiet, check before use</span></h2>
+      <p class="sum">Shrinks a long conversation on a local model while you are away, and only uses the result once it has passed its checks.</p>
+      <div class="sub"><div class="lbl">What it does</div><p>When a conversation has gone quiet and the machine is free (on AC power, low load, memory to spare), Hydra writes a <span class="fx">pack</span> on a local model: the goal, the rules copied word for word, decisions with their reasons, and a pointer back to every original turn. Nothing is deleted. A new request in any conversation stops the job at once.</p></div>
+      <div class="sub"><div class="lbl">What has to pass first</div><p>The pack must be smaller than the turns it covers, every pointer must resolve, the rules must match the originals byte for byte, and it must state no number, name, date or quote the originals lack. Then the same questions are put to the local model twice, once with the full turns and once with the pack, and at least 0.8 of the answers must agree: paths and numbers exactly, other answers by word overlap. The model that wrote the pack also answers, so agreement is weaker evidence than a second opinion. A conversation too big for the model's window is checked in parts and marked partial, and a partial pack is never used automatically. A pack that fails is kept beside the others with the reason and is never used.</p></div>
+      <div class="sub"><div class="lbl">When it is used</div><p>Off by default. With <span class="fx">[idle] enabled = true</span> in <span class="fx">config.toml</span>, <span class="fx">hyctl serve</span> checks once a minute. The pack is sent in place of the turns it covers only when the provider's prompt cache for the old conversation has expired (<span class="fx">swap = "cold_only"</span>, the default), because rewriting a warm cache costs more than it saves. <span class="fx">swap = "auto"</span> also does it while the cache is warm when the cache rates say the rewrite pays back, and <span class="fx">"off"</span> never does. Any change to the covered turns sends the request as it came. A request that used a pack says so in <span class="fx">X-Hydra-Compacted</span>, and its answer is not cached. It never calls a paid model, and every original stays in the payload store.</p></div>
+      <div class="sub"><div class="lbl">See it, undo it</div><pre translate="no">hyctl idle run                          # one tick by hand
+hyctl idle status                       # each conversation and the last reason one was refused
+hyctl context packs                     # staged packs: turns covered, probes agreed, tokens, uses
+hyctl context show-pack &lt;id&gt;           # the rules and state the model is sent
+hyctl context restore &lt;conversation&gt;   # its next request goes out as it came; no new packs for it
+hyctl idle replay bench/idle-replay     # does a checked pack keep what later turns need?</pre></div>
+      <div class="sub"><div class="lbl">Needs</div><p>Payload capture on (<span class="fx">capture_payloads = true</span>), so the original turns are stored, and a local model that is up. With either missing, <span class="fx">hyctl idle status</span> says so and nothing is compacted.</p></div>
+    </section>
+
+    <!-- ══ CHECK THE ANSWER ══ -->
+    <section class="doc" id="confidence">
+      <h2><span class="cmd">dispatch --confidence</span> <span class="tagline">ask until the estimate clears a target</span></h2>
+      <p class="sum">Ask models <b>adaptively</b> until Hydra's estimate that the answer is correct clears your target, then stop. The estimate is only as good as the calibration behind it, so it is not a guarantee. To accept only under a stated error bound, use <a href="#trust"><span class="fx">--certify</span></a>.</p>
+      <div class="sub"><div class="lbl">How it works</div><p>Instead of always asking a fixed number of models, an <b>SPRT</b> (sequential probability ratio test) asks them one at a time, in most-evidence-per-dollar order, adds up the calibrated log-likelihood ratio of their votes, and stops as soon as it crosses the boundary your target implies. <span class="fx">--file</span> raises the bar by blast radius.</p></div>
+      <div class="sub"><div class="lbl">Usage</div><pre translate="no">hyctl dispatch <span class="fl">--confidence</span> 0.95 <span class="s">"does this contract let either side cancel early? quote the clause"</span>
+hyctl dispatch <span class="fl">--confidence</span> 0.9 <span class="fl">--kind</span> classification <span class="s">"label this ticket as billing, bug or how-to: ..."</span></pre></div>
+      <div class="sub"><div class="lbl">Calibration comes first</div>
+        <p>An uncalibrated source has sensitivity = specificity = 0.5, so its vote adds <span class="fx">ln(0.5/0.5) = 0</span> however firmly it agrees. With no calibrated source for the task type the estimate cannot move, so Hydra refuses the run rather than ask every model and arrive back at 50%, and tells you what does carry evidence:</p>
+        <pre translate="no">$ hyctl dispatch <span class="fl">--confidence</span> 0.9 <span class="fl">--kind</span> writing.support <span class="s">"draft a reply to this refund request: ..."</span>
+Error: no head this run would sample has been scored in domain "writing.support", so
+--confidence would sample every head, move the estimate nowhere and hand back 50%.
+A source only carries evidence once its verdicts have been scored against outcomes.
+
+  Other domains with evidence: trust-bench-v2
+  Record an outcome:     hyctl trust record --source &lt;head-id&gt; --domain writing.support --said-correct --outcome correct</pre>
+        <p>When some source has scored the task type but this run would not ask it, the error names that source instead. The two cases need different fixes. Each model and check earns a measured sensitivity, specificity and <b>diagnostic power D</b>: a coin-flip source (D≈0) adds nothing, and a proven one lets a single vote go a long way.</p>
+        <p>Recording only your own answers is not enough. A model that produced an answer always "said correct", which leaves specificity unmeasured, so a single vote stays under <span class="fx">ln 2 = 0.693</span> nats against the <span class="fx">2.944</span> a 95% target needs. The models that disagreed are what fix it: <span class="fx">hyctl trust outcome</span> replays a past run's ledger once its answer is known, so a model that dissented from an answer that turned out wrong earns the true negative specificity comes from.</p>
+        <p>Every confidence run ends by printing its <span class="fx">task_hash</span> and the <span class="fx">hyctl trust explain</span> command for it. <span class="fx">hyctl trust stats</span> says outright when achieved confidence never left the 50% prior, which means the runs paid for models without learning anything.</p>
+      </div>
+      <div class="sub" id="blast-radius"><div class="lbl">For code: a higher bar on risky files</div>
+        <p>Point Hydra at a dependency graph (<span class="fx">graph.json</span> from <a href="https://github.com/safishamsi/graphify">Graphify</a> or any tree-sitter indexer) and the bar scales with how much code an edit could break. A fix to a file everything imports needs far more certainty than a fix to a leaf helper:</p>
+        <pre translate="no">hyctl graph blast internal/auth/token.go        <span class="c"># 3 transitive dependents → demands 96.7%</span>
+hyctl dispatch <span class="fl">--confidence</span> 0.90 <span class="fl">--file</span> internal/auth/token.go <span class="s">"rotate the signing key"</span>
+<span class="c">#   graph: blast radius 3.00 → demands confidence ≥ 96.7%  (raises the 0.90 floor)</span></pre>
+        <p>In synthetic benchmarks this cuts model calls by about 49% on easy tasks and 24% on a mixed workload at 98% accuracy or better, while asking <i>more</i> models than a fixed swarm on hard tasks, which a fixed-size ensemble cannot do.</p>
+      </div>
+      <a class="more" href="/first-principles.html#sprt">See the SPRT walk derived →</a>
+    </section>
+
+    <section class="doc" id="oracle">
+      <h2><span class="cmd">hyctl oracle verify</span> <span class="tagline">any check as evidence</span></h2>
+      <p class="sum">Any command that passes or fails an answer counts as evidence: tests, a build, a schema check, <span class="fx">jq -e</span>, a script. Its verdict is a <b>high-D evidence source</b> that can outweigh a model's opinion.</p>
+      <div class="sub"><div class="lbl">Usage</div><pre translate="no">hyctl oracle verify go test ./... <span class="fl">--source</span> verifier:go-test
+hyctl oracle verify <span class="fl">--candidate</span> answer.json -- check-jsonschema <span class="fl">--schemafile</span> invoice.schema.json answer.json   <span class="c"># a schema check on an answer</span>
+hyctl oracle ground <span class="fl">--source-file</span> report.txt <span class="fl">--candidate</span> summary.txt   <span class="c"># every number, date, name, identifier and quote is in the source</span>
+hyctl oracle ground <span class="fl">--by-sentence</span> <span class="fl">--source-file</span> report.txt <span class="fl">--candidate</span> summary.txt   <span class="c"># each sentence with the source lines that back it</span></pre></div>
+      <div class="sub"><div class="lbl">Grounding</div><p><span class="fx">hyctl oracle ground</span> checks a summary you already have against the source it came from: every number, date, name of a person or company, path, identifier and quoted phrase of three or more words has to appear in it. Quotes are not checked when the source is code, where comments quote made-up speech. It exits 0 when the summary is grounded, 1 when something in it is not in the source, and 2 when there was nothing to check, so a script can gate on it. Name the source with <span class="fx">--source-file</span>, repeated for more than one file, or give the prompt a model was already sent with <span class="fx">--prompt</span>. <span class="fx">hyctl dispatch --check ground</span> runs the same check on a new answer. With <span class="fx">--by-sentence</span> it checks one sentence at a time and prints each numbered, then <span class="fx">supported [report.txt L12-14]</span> with the fenced block and lines that back it, <span class="fx">NOT SUPPORTED: number 1.9</span>, or <span class="fx">nothing to check</span>. Add <span class="fx">--json</span> for a stable shape a script can read: <span class="fx">{"v":1,"sentences":[{"n","text","status","unsupported","sources":[{"label","start_line","end_line"}]}],"supported","not_supported","nothing_to_check"}</span>. A change to that shape comes with a new <span class="fx">v</span>.</p></div>
+      <div class="sub"><div class="lbl">Labels</div><p>For a closed set of labels, <span class="fx">hyctl dispatch --check match:labels=&lt;file&gt;</span> fails any answer that is not one of the lines in the file, and <span class="fx">match:pattern=&lt;re&gt;</span> does the same with a pattern. On <span class="fx">hyctl serve</span>, a <span class="fx">[[serve.verifiers]]</span> entry with <span class="fx">kind = "match"</span> checks the answers in its class: see <a href="#serve">serve</a>.</p></div>
+    </section>
+
     <section class="doc" id="trust">
       <h2><span class="cmd">hyctl trust</span> <span class="tagline">calibration and verification</span></h2>
       <p class="sum">Builds and inspects the calibration behind <span class="fx">--confidence</span>. Each source earns a measured reliability from real outcomes.</p>
@@ -1044,6 +1090,32 @@ hyctl compare gpt-5 gemini-2.5-pro <span class="fl">--kind</span> extraction.inv
 hyctl compare claude-sonnet ollama/qwen3:4b <span class="fl">--kind</span> summary <span class="fl">--replay</span> 20</pre></div>
     </section>
 
+    <!-- ══ CODE ══ -->
+    <section class="doc" id="edit">
+      <h2><span class="cmd">hyctl edit</span> <span class="tagline">safe file edits</span></h2>
+      <p class="sum">Scoped, validated, <b>rollback-safe</b> single-file edit through a model. A failed validator gets one rerun on a model measured stronger at that kind of file. An answer cut off by the model's output limit is refused and the file stays as it was. So is an edit to a file you changed while the model was working. Line endings (CRLF or LF) and the last newline stay as they were.</p>
+      <div class="sub"><div class="lbl">Usage</div><pre translate="no">hyctl edit <span class="fl">--file</span> "$PWD/internal/foo.go" <span class="fl">--enum</span> MODERATE <span class="fl">--prompt</span> <span class="s">"add a nil check"</span></pre></div>
+    </section>
+
+    <section class="doc" id="review">
+      <h2><span class="cmd">hyctl review</span> <span class="tagline">code review</span></h2>
+      <p class="sum">Show, review, approve or roll back the files Hydra edited.</p>
+      <div class="sub"><div class="lbl">Usage</div><pre translate="no">hyctl review summary                  <span class="c"># diff stats for the files Hydra edited</span>
+hyctl review diff internal/foo.go
+hyctl review qa internal/foo.go       <span class="c"># send the diff to a model for review</span>
+hyctl review approve internal/foo.go  <span class="c"># or reject, to roll it back</span></pre></div>
+    </section>
+
+    <section class="doc" id="vet">
+      <h2><span class="cmd">hyctl vet</span> <span class="tagline">review a diff</span></h2>
+      <p class="sum">Reviews changed code and reports what is wrong with it. open-code-review picks the files worth reviewing and the rules, with no model and no spend, and Hydra routes each file to a model, so cost, policy, fallback and calibration apply as they do to any request.</p>
+      <div class="sub"><div class="lbl">How it works</div><p>With no flags it reads the workspace: staged, unstaged and untracked together. It exits 3 when a blocking finding is reported and 4 when no file was reviewed, so a script can gate on either. <span class="fx">--confidence</span> asks several models per file, and a file with a wide blast radius raises the bar.</p></div>
+      <div class="sub"><div class="lbl">Usage</div><pre translate="no">hyctl vet
+hyctl vet <span class="fl">--from</span> main <span class="fl">--to</span> HEAD
+hyctl vet <span class="fl">--commit</span> 2504ec2
+hyctl vet <span class="fl">--local</span> <span class="fl">--json</span></pre></div>
+    </section>
+
     <section class="doc" id="graph-blast">
       <h2><span class="cmd">hyctl graph blast</span> <span class="tagline">how dangerous is this file?</span></h2>
       <p class="sum">Reports a file's blast radius and the confidence a change to it demands.</p>
@@ -1060,31 +1132,7 @@ hyctl compare claude-sonnet ollama/qwen3:4b <span class="fl">--kind</span> summa
       <a class="more" href="/first-principles.html#parallelism">See the speedup curve →</a>
     </section>
 
-    <section class="doc" id="context">
-      <h2><span class="cmd">hyctl context entropy</span> <span class="tagline">signal, not length</span></h2>
-      <p class="sum">Measures context density and tells you when to compact.</p>
-      <div class="sub"><div class="lbl">How it works</div><p><span class="fx">ρ = |gzip(C)|/|C|</span> proxies the entropy rate; <span class="fx">useful = L·ρ</span>. Compact on falling ρ, not raw length.</p></div>
-      <div class="sub"><div class="lbl">Usage</div><pre translate="no">hyctl context entropy internal/foo.go
-cat notes.md | hyctl context entropy -</pre></div>
-      <a class="more" href="/first-principles.html#entropy">See useful-tokens fall →</a>
-    </section>
-
-    <section class="doc" id="idle">
-      <h2><span class="cmd">hyctl idle</span> <span class="tagline">compact while quiet, check before use</span></h2>
-      <p class="sum">Shrinks a long conversation on a local model while you are away, and only uses the result once it has passed its checks.</p>
-      <div class="sub"><div class="lbl">What it does</div><p>When a conversation has gone quiet and the machine is free (on AC power, low load, memory to spare), Hydra writes a <span class="fx">pack</span> on a local model: the goal, the rules copied word for word, decisions with their reasons, and a pointer back to every original turn. Nothing is deleted. A new request in any conversation stops the job at once.</p></div>
-      <div class="sub"><div class="lbl">What has to pass first</div><p>The pack must be smaller than the turns it covers, every pointer must resolve, the rules must match the originals byte for byte, and it must state no number, name, date or quote the originals lack. Then the same questions are put to the local model twice, once with the full turns and once with the pack, and at least 0.8 of the answers must agree: paths and numbers exactly, other answers by word overlap. The model that wrote the pack also answers, so agreement is weaker evidence than a second opinion. A conversation too big for the model's window is checked in parts and marked partial, and a partial pack is never used automatically. A pack that fails is kept beside the others with the reason and is never used.</p></div>
-      <div class="sub"><div class="lbl">When it is used</div><p>Off by default. With <span class="fx">[idle] enabled = true</span> in <span class="fx">config.toml</span>, <span class="fx">hyctl serve</span> checks once a minute. The pack is sent in place of the turns it covers only when the provider's prompt cache for the old conversation has expired (<span class="fx">swap = "cold_only"</span>, the default), because rewriting a warm cache costs more than it saves. <span class="fx">swap = "auto"</span> also does it while the cache is warm when the cache rates say the rewrite pays back, and <span class="fx">"off"</span> never does. Any change to the covered turns sends the request as it came. A request that used a pack says so in <span class="fx">X-Hydra-Compacted</span>, and its answer is not cached. It never calls a paid model, and every original stays in the payload store.</p></div>
-      <div class="sub"><div class="lbl">See it, undo it</div><pre translate="no">hyctl idle run                          # one tick by hand
-hyctl idle status                       # each conversation and the last reason one was refused
-hyctl context packs                     # staged packs: turns covered, probes agreed, tokens, uses
-hyctl context show-pack &lt;id&gt;           # the rules and state the model is sent
-hyctl context restore &lt;conversation&gt;   # its next request goes out as it came; no new packs for it
-hyctl idle replay bench/idle-replay     # does a checked pack keep what later turns need?</pre></div>
-      <div class="sub"><div class="lbl">Needs</div><p>Payload capture on (<span class="fx">capture_payloads = true</span>), so the original turns are stored, and a local model that is up. With either missing, <span class="fx">hyctl idle status</span> says so and nothing is compacted.</p></div>
-    </section>
-
-    <!-- ══ MCP / ORACLE ══ -->
+    <!-- ══ ACCOUNTABILITY ══ -->
     <section class="doc" id="mcp">
       <h2><span class="cmd">hyctl mcp</span> <span class="tagline">accountability ledger</span></h2>
       <p class="sum">A local, append-only ledger that records, and can <b>gate</b>: what every agent touches.</p>
@@ -1178,17 +1226,6 @@ hyctl mcp registry clear &lt;server&gt;   <span class="c"># recover a server qua
       <p class="sum">The exported page (<code translate="no">export</code>) carries a disclaimer, this is a probabilistic signal from automated checks, not a guarantee of safety or a claim about a publisher's intent, and every row links a pre-filled dispute issue against this repo, since a public negative signal about a real project needs a correction path before it ships, not as an afterthought.</p>
     </section>
 
-    <section class="doc" id="oracle">
-      <h2><span class="cmd">hyctl oracle verify</span> <span class="tagline">any check as evidence</span></h2>
-      <p class="sum">Any command that passes or fails an answer counts as evidence: tests, a build, a schema check, <span class="fx">jq -e</span>, a script. Its verdict is a <b>high-D evidence source</b> that can outweigh a model's opinion.</p>
-      <div class="sub"><div class="lbl">Usage</div><pre translate="no">hyctl oracle verify go test ./... <span class="fl">--source</span> verifier:go-test
-hyctl oracle verify <span class="fl">--candidate</span> answer.json -- check-jsonschema <span class="fl">--schemafile</span> invoice.schema.json answer.json   <span class="c"># a schema check on an answer</span>
-hyctl oracle ground <span class="fl">--source-file</span> report.txt <span class="fl">--candidate</span> summary.txt   <span class="c"># every number, date, name, identifier and quote is in the source</span>
-hyctl oracle ground <span class="fl">--by-sentence</span> <span class="fl">--source-file</span> report.txt <span class="fl">--candidate</span> summary.txt   <span class="c"># each sentence with the source lines that back it</span></pre></div>
-      <div class="sub"><div class="lbl">Grounding</div><p><span class="fx">hyctl oracle ground</span> checks a summary you already have against the source it came from: every number, date, name of a person or company, path, identifier and quoted phrase of three or more words has to appear in it. Quotes are not checked when the source is code, where comments quote made-up speech. It exits 0 when the summary is grounded, 1 when something in it is not in the source, and 2 when there was nothing to check, so a script can gate on it. Name the source with <span class="fx">--source-file</span>, repeated for more than one file, or give the prompt a model was already sent with <span class="fx">--prompt</span>. <span class="fx">hyctl dispatch --check ground</span> runs the same check on a new answer. With <span class="fx">--by-sentence</span> it checks one sentence at a time and prints each numbered, then <span class="fx">supported [report.txt L12-14]</span> with the fenced block and lines that back it, <span class="fx">NOT SUPPORTED: number 1.9</span>, or <span class="fx">nothing to check</span>. Add <span class="fx">--json</span> for a stable shape a script can read: <span class="fx">{"v":1,"sentences":[{"n","text","status","unsupported","sources":[{"label","start_line","end_line"}]}],"supported","not_supported","nothing_to_check"}</span>. A change to that shape comes with a new <span class="fx">v</span>.</p></div>
-      <div class="sub"><div class="lbl">Labels</div><p>For a closed set of labels, <span class="fx">hyctl dispatch --check match:labels=&lt;file&gt;</span> fails any answer that is not one of the lines in the file, and <span class="fx">match:pattern=&lt;re&gt;</span> does the same with a pattern. On <span class="fx">hyctl serve</span>, a <span class="fx">[[serve.verifiers]]</span> entry with <span class="fx">kind = "match"</span> checks the answers in its class: see <a href="#serve">serve</a>.</p></div>
-    </section>
-
     <section class="doc" id="security">
       <h2><span class="cmd">hyctl security</span> <span class="tagline">what the agents did, and can the record be trusted</span></h2>
       <p class="sum">Every request Hydra routes and every <span class="fx">hyctl mcp check</span> is recorded in the local MCP ledger, hash-chained, with the newest hash kept in a file beside it. A CLI agent's own tool calls are not recorded. The chain shows an entry edited or removed after the fact; a process running as you can still rewrite the log and that file together. <span class="fx">hyctl security</span> reads that log and answers the question you actually have.</p>
@@ -1258,7 +1295,7 @@ Local server advisories    9 unfixed upstream
       </div>
     </section>
 
-    <!-- ══ COST / STATS / PRICING / MODELS ══ -->
+    <!-- ══ COST ══ -->
     <section class="doc" id="cost">
       <h2><span class="cmd">hyctl cost</span> <span class="tagline">spend, honestly labeled</span></h2>
       <p class="sum">Reads <span class="fx">cost.jsonl</span>; <span class="fx">tokens_source</span> marks real-vs-estimated, <span class="fx">cost_source</span> is <i>estimated</i>, or <i>reported</i> when a CLI agent printed its own cost. <span class="fx">cache_read_tokens</span> and <span class="fx">cache_write_tokens</span> appear when the provider reported cache use, and those tokens are priced at the model's cache rates where it lists them. A cache column shows once any row has them.</p>
@@ -1278,17 +1315,20 @@ Local server advisories    9 unfixed upstream
         <p>Each row also carries <span class="fx">act_prob</span> (the probability the router picked its first choice, named in <span class="fx">first_head</span>, which a fallback can make differ from the model that answered) and <span class="fx">keep_prob</span> (the probability the row was kept), so a sampled log can still be read without bias. Averaging a log sampled unevenly understates rates badly enough to reverse which model looks better. <span class="fx">hyctl stats --latency</span> gives p50/p90/p99 per model from mergeable sketches accurate to within 1%, so percentiles survive after the raw rows are gone.</p>
       </div>
     </section>
+
     <section class="doc" id="stats">
       <h2><span class="cmd">hyctl stats</span> <span class="tagline">rollup</span></h2>
       <p class="sum">Cost rollup by <b>model, routing level, and day</b>: your real spend.</p>
       <div class="sub"><div class="lbl">Usage</div><pre translate="no">hyctl stats</pre></div>
     </section>
+
     <section class="doc" id="pricing">
       <h2><span class="cmd">hyctl pricing</span> <span class="tagline">live rates</span></h2>
       <p class="sum">Live OpenRouter rates, cached 24h, with a static YAML fallback offline. Cache read and write rates show where the model lists them.</p>
       <div class="sub"><div class="lbl">Usage</div><pre translate="no">hyctl pricing list [filter] [<span class="fl">--json</span>]
 hyctl pricing refresh</pre></div>
     </section>
+
     <section class="doc" id="models">
       <h2><span class="cmd">hyctl models</span> <span class="tagline">runtime registry</span></h2>
       <p class="sum">Add a model at runtime, no rebuild. Merges into <span class="fx">~/.hydra/models.json</span>.</p>
