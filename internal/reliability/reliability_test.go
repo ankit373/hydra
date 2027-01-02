@@ -37,6 +37,43 @@ func TestEvaluate_MurphyDecompositionHolds(t *testing.T) {
 	}
 }
 
+// Real confidences differ inside a bin, where the three terms alone miss the Brier
+// score. What they miss is the spread inside each bin less twice its covariance with
+// the outcome (Stephenson et al. 2008), computed here from the forecasts themselves.
+func TestEvaluate_WithinBinsIsWhatGroupingLeavesOut(t *testing.T) {
+	rng := rand.New(rand.NewSource(12))
+	obs := make([]Observation, 600)
+	for i := range obs {
+		p := rng.Float64()
+		obs[i] = Observation{Predicted: p, Correct: rng.Float64() < 0.2+0.6*p}
+	}
+	rep, err := Evaluate(obs, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want float64
+	for _, o := range obs {
+		for _, b := range rep.Bins {
+			if o.Predicted < b.Lo || o.Predicted >= b.Hi {
+				continue
+			}
+			outcome := 0.0
+			if o.Correct {
+				outcome = 1
+			}
+			dp := o.Predicted - b.MeanPredicted
+			want += dp*dp - 2*dp*(outcome-b.Observed)
+		}
+	}
+	want /= float64(len(obs))
+	if math.Abs(rep.WithinBins-want) > 1e-12 {
+		t.Errorf("WithinBins = %.12f, want %.12f", rep.WithinBins, want)
+	}
+	if math.Abs(want) < 1e-4 {
+		t.Fatalf("this fixture has nothing within its bins (%.6f), so it tests nothing", want)
+	}
+}
+
 // A forecaster whose stated probabilities match reality has near-zero
 // miscalibration, and real discrimination.
 func TestEvaluate_HonestForecasterIsReliableAndResolute(t *testing.T) {
