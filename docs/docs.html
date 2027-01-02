@@ -417,8 +417,8 @@ hyctl trust joint                       <span class="c"># how often two checks p
 hyctl edit --file /abs/path/f.go --enum SIMPLE --prompt "..."  <span class="c"># apply, then validate what was written: the verdict that counts</span>
 hyctl trust benchmark                   <span class="c"># measured SPRT numbers (samples saved, accuracy)</span>
 hyctl graph blast &lt;file&gt;                <span class="c"># a file's blast radius + the confidence it demands</span>
-hyctl graph parallel &lt;files...&gt;         <span class="c"># optimal number of parallel agents (Law 4)</span>
-hyctl context entropy &lt;file|-&gt;          <span class="c"># signal density + useful tokens + compact hint</span>
+hyctl graph parallel &lt;files...&gt;         <span class="c"># deprecated: estimated number of parallel agents</span>
+hyctl context entropy &lt;file|-&gt;          <span class="c"># deprecated: signal density + compact hint</span>
 hyctl idle status                      <span class="c"># conversations, their last pack, why one was refused</span>
 hyctl context packs [conversation]     <span class="c"># staged packs, their checks, how often one was used</span>
 hyctl context restore &lt;conversation&gt;   <span class="c"># send its next request as it came, stop compacting it</span>
@@ -998,6 +998,7 @@ hyctl run <span class="fl">--agent</span> <span class="fl">--tools</span> run,re
     <section class="doc" id="context">
       <h2><span class="cmd">hyctl context entropy</span> <span class="tagline">signal, not length</span></h2>
       <p class="sum">Measures context density and tells you when to compact.</p>
+      <div class="sub"><div class="lbl">Deprecated</div><p>It calls ordinary source files mostly redundant, so v2.0.0 removes it. Until then it works as before and prints a warning on stderr (<span class="fx">HYDRA_NO_DEPRECATION_WARNINGS=1</span> silences it).</p></div>
       <div class="sub"><div class="lbl">How it works</div><p><span class="fx">ρ = |gzip(C)|/|C|</span> proxies the entropy rate; <span class="fx">useful = L·ρ</span>. Compact on falling ρ, not raw length.</p></div>
       <div class="sub"><div class="lbl">Usage</div><pre translate="no">hyctl context entropy internal/foo.go
 cat notes.md | hyctl context entropy -</pre></div>
@@ -1131,7 +1132,8 @@ hyctl vet <span class="fl">--local</span> <span class="fl">--json</span></pre></
 
     <section class="doc" id="graph-parallel">
       <h2><span class="cmd">hyctl graph parallel</span> <span class="tagline">how many agents?</span></h2>
-      <p class="sum">Returns the optimal number of parallel agents for a set of files.</p>
+      <p class="sum">Estimates the number of parallel agents for a set of files.</p>
+      <div class="sub"><div class="lbl">Deprecated</div><p>The estimate does not fit measured runs, so v2.0.0 removes it. Until then it works as before and prints a warning on stderr (<span class="fx">HYDRA_NO_DEPRECATION_WARNINGS=1</span> silences it).</p></div>
       <div class="sub"><div class="lbl">How it works</div><p>Amdahl + coordination cost: minimizing <span class="fx">T(n)=s+(1−s)/n+kn</span> gives <span class="fx">n*=√((1−s)/k)</span>. Independent files → ~6; coupled → ~2.</p></div>
       <div class="sub"><div class="lbl">Usage</div><pre translate="no">hyctl graph parallel internal/a.go internal/b.go</pre></div>
       <a class="more" href="/first-principles.html#parallelism">See the speedup curve →</a>

@@ -102,7 +102,8 @@ confidence-routed run that something has since judged, pairing the confidence th
 run stated with the verdict, so it needs verdicts: record them with
 ` + "`hyctl trace score`" + ` or an oracle.
 
-Brier decomposes as reliability - resolution + uncertainty. Reliability is the
+Brier decomposes as reliability - resolution + uncertainty, plus what grouping the
+confidences into bins leaves out ("within bins"). Reliability is the
 miscalibration and lower is better; resolution is how much the confidences
 actually discriminate and higher is better. A router that always states the base
 rate is perfectly reliable and completely useless, which is why both are shown.
@@ -242,8 +243,8 @@ func renderReliability(rep reliability.Report, unscored int) {
 	}
 	fmt.Fprintf(stdout, "\n  %s\n", dimStyle.Render("┃ marks the stated confidence; the bar is what actually happened"))
 
-	fmt.Fprintf(stdout, "\n  brier %.4f  =  reliability %.4f  -  resolution %.4f  +  uncertainty %.4f\n",
-		rep.Brier, rep.Reliability, rep.Resolution, rep.Uncertainty)
+	fmt.Fprintf(stdout, "\n  brier %.4f  =  reliability %.4f  -  resolution %.4f  +  uncertainty %.4f  +  within bins %.4f\n",
+		rep.Brier, rep.Reliability, rep.Resolution, rep.Uncertainty, rep.WithinBins)
 	fmt.Fprintf(stdout, "  ECE %.4f   worst bin %.4f\n", rep.ECE, rep.MCE)
 
 	verdict := okStyle.Render("confidences track outcomes")
