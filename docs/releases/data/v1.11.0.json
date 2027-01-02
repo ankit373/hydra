@@ -1,0 +1,665 @@
+{
+  "advisories": [],
+  "prs": {
+    "2071": {
+      "author": "ankit373",
+      "issues": [
+        1650
+      ],
+      "upgrade_notes": ""
+    },
+    "2128": {
+      "author": "ankit373",
+      "issues": [
+        1652
+      ],
+      "upgrade_notes": "`--certify 0` used to be refused. It is now accepted and means off, which also overrides a policy rule."
+    },
+    "2208": {
+      "author": "ankit373",
+      "issues": [
+        1153
+      ],
+      "upgrade_notes": ""
+    },
+    "2209": {
+      "author": "ankit373",
+      "issues": [
+        1896
+      ],
+      "upgrade_notes": ""
+    },
+    "2213": {
+      "author": "ankit373",
+      "issues": [
+        1159
+      ],
+      "upgrade_notes": "`hyctl mcp registry sync` now fetches only the latest version of each server and takes around 25 minutes. A sync that stops early saves what it got (marked partial) unless a complete cache already exists."
+    },
+    "2241": {
+      "author": "ankit373",
+      "issues": [
+        2217
+      ],
+      "upgrade_notes": ""
+    },
+    "2242": {
+      "author": "ankit373",
+      "issues": [
+        1565
+      ],
+      "upgrade_notes": ""
+    },
+    "2243": {
+      "author": "ankit373",
+      "issues": [
+        1069
+      ],
+      "upgrade_notes": ""
+    },
+    "2245": {
+      "author": "ankit373",
+      "issues": [
+        1326
+      ],
+      "upgrade_notes": ""
+    },
+    "2271": {
+      "author": "ankit373",
+      "issues": [
+        1569
+      ],
+      "upgrade_notes": ""
+    },
+    "2274": {
+      "author": "ankit373",
+      "issues": [
+        1070
+      ],
+      "upgrade_notes": ""
+    },
+    "2275": {
+      "author": "ankit373",
+      "issues": [
+        2293
+      ],
+      "upgrade_notes": ""
+    },
+    "2276": {
+      "author": "ankit373",
+      "issues": [
+        1476
+      ],
+      "upgrade_notes": ""
+    },
+    "2279": {
+      "author": "ankit373",
+      "issues": [
+        59
+      ],
+      "upgrade_notes": ""
+    },
+    "2281": {
+      "author": "ankit373",
+      "issues": [
+        1482
+      ],
+      "upgrade_notes": ""
+    },
+    "2284": {
+      "author": "ankit373",
+      "issues": [
+        2298
+      ],
+      "upgrade_notes": "A local-only CLI model (for example `ollama`) whose server runs on another machine is now refused until you list that address:\n\n```toml\n[egress]\nlocal_hosts = [\"192.168.1.20\"]\n```\n\nLinked issue: Closes #2298\n\nRefs #1566 (item 1 of 7)"
+    },
+    "2286": {
+      "author": "ankit373",
+      "issues": [
+        1473
+      ],
+      "upgrade_notes": ""
+    },
+    "2288": {
+      "author": "ankit373",
+      "issues": [
+        1903
+      ],
+      "upgrade_notes": ""
+    },
+    "2289": {
+      "author": "ankit373",
+      "issues": [
+        1497
+      ],
+      "upgrade_notes": ""
+    },
+    "2290": {
+      "author": "ankit373",
+      "issues": [
+        2299
+      ],
+      "upgrade_notes": ""
+    },
+    "2291": {
+      "author": "ankit373",
+      "issues": [
+        1570
+      ],
+      "upgrade_notes": ""
+    },
+    "2292": {
+      "author": "ankit373",
+      "issues": [
+        1572
+      ],
+      "upgrade_notes": ""
+    },
+    "2296": {
+      "author": "ankit373",
+      "issues": [
+        1071
+      ],
+      "upgrade_notes": ""
+    },
+    "2302": {
+      "author": "ankit373",
+      "issues": [
+        2300
+      ],
+      "upgrade_notes": ""
+    },
+    "2303": {
+      "author": "ankit373",
+      "issues": [
+        1512
+      ],
+      "upgrade_notes": ""
+    },
+    "2307": {
+      "author": "ankit373",
+      "issues": [
+        2304
+      ],
+      "upgrade_notes": ""
+    },
+    "2308": {
+      "author": "ankit373",
+      "issues": [
+        1804
+      ],
+      "upgrade_notes": ""
+    },
+    "2309": {
+      "author": "ankit373",
+      "issues": [
+        1516
+      ],
+      "upgrade_notes": ""
+    },
+    "2321": {
+      "author": "ankit373",
+      "issues": [
+        2312
+      ],
+      "upgrade_notes": ""
+    },
+    "2324": {
+      "author": "ankit373",
+      "issues": [
+        2313
+      ],
+      "upgrade_notes": ""
+    },
+    "2326": {
+      "author": "ankit373",
+      "issues": [
+        1910
+      ],
+      "upgrade_notes": ""
+    },
+    "2416": {
+      "author": "ankit373",
+      "issues": [
+        2349
+      ],
+      "upgrade_notes": "`hyctl serve` now reads tool-call arguments when it checks a request. A conversation whose personal data or secrets are only in the arguments is now treated like any other prompt with them: `[policies.pii] action = \"local-only\"` keeps it on a local model, and the ledger lists what was found.\n\nA context pack staged before the upgrade for a chat with tool calls no longer matches, so that chat is sent in full until the next pack is built."
+    },
+    "2417": {
+      "author": "ankit373",
+      "issues": [
+        2341
+      ],
+      "upgrade_notes": "- An edit whose answer was cut off now fails with `answer_cut_off` where it used to write a partial file.\n- An answer that stopped on its length limit is no longer stored in the answer cache.\n- Edits through the Anthropic API can use up to 32,000 output tokens, where they stopped at 1024. `max_cost_usd` still estimates from the prompt size, so it does not refuse more, but an edit of a large file can cost more than before."
+    },
+    "2418": {
+      "author": "ankit373",
+      "issues": [
+        2348
+      ],
+      "upgrade_notes": "A cancelled dispatch now returns an error that wraps `context.Canceled`, and its run ends with the status `canceled` instead of `failed`."
+    },
+    "2420": {
+      "author": "ankit373",
+      "issues": [
+        2344
+      ],
+      "upgrade_notes": "`hyctl trace seal` now exits non-zero when a run's sealed copy is damaged or does not match its log. It keeps that log and still seals the other runs. Runs damaged by two seals at once in an older version cannot be repaired by this change."
+    },
+    "2423": {
+      "author": "ankit373",
+      "issues": [
+        2364
+      ],
+      "upgrade_notes": "`--certify` can print \"not verified\" where it printed \"certified\" before, when the checks on an answer have judged fewer than 20 of the same wrong answers from that model. Run the checks together on more answers with known outcomes to separate them. A check that is no longer run no longer holds back the ones that are."
+    },
+    "2424": {
+      "author": "ankit373",
+      "issues": [
+        2362
+      ],
+      "upgrade_notes": "`hyctl run --agent` runs each `--check cmd:` command that has no `{answer}` or `{file}` once more, before the first step. A slow check adds its own time once per run."
+    },
+    "2425": {
+      "author": "ankit373",
+      "issues": [
+        2358
+      ],
+      "upgrade_notes": "On a file system that ignores case (most Macs and Windows), `denied_globs` now also refuse names that differ only by case, for example `Vendor/` under `**/vendor/**`. With nested workspaces the rules of the innermost one always apply."
+    },
+    "2429": {
+      "author": "ankit373",
+      "issues": [
+        2371
+      ],
+      "upgrade_notes": "On Windows, a file that matches a rule in `registry/sensitivity.yaml` is now kept to local models, as on macOS and Linux. With no local model running, the request is refused.\n\n`hyctl dispatch` and `hyctl oracle ground` take `--source-file <file>`, the text file the answer is checked against. `--prompt` and `--source` on `oracle ground` work as before."
+    },
+    "2430": {
+      "author": "ankit373",
+      "issues": [
+        2372
+      ],
+      "upgrade_notes": "`hyctl probe` may name a different main model, or `none`, on a machine where the top-ranked one cannot run. In `--json`, `cortex` is then `\"none\"` and no head has `is_cortex`. A saved config is not changed: run `hyctl init` again if it holds a model that cannot run."
+    },
+    "2431": {
+      "author": "ankit373",
+      "issues": [
+        2357
+      ],
+      "upgrade_notes": "A ledger that already holds an event with a split character is still reported as not intact. The stored bytes really do not match the hash, and accepting them would also accept some edits. New events no longer cause it."
+    },
+    "2432": {
+      "author": "ankit373",
+      "issues": [
+        2359
+      ],
+      "upgrade_notes": ""
+    },
+    "2433": {
+      "author": "ankit373",
+      "issues": [
+        2216
+      ],
+      "upgrade_notes": ""
+    },
+    "2434": {
+      "author": "ankit373",
+      "issues": [
+        1483
+      ],
+      "upgrade_notes": ""
+    },
+    "2436": {
+      "author": "ankit373",
+      "issues": [
+        2301
+      ],
+      "upgrade_notes": ""
+    },
+    "2439": {
+      "author": "ankit373",
+      "issues": [
+        2352
+      ],
+      "upgrade_notes": "A client that sends more than 30 requests a minute with a missing or wrong token now gets 429 instead of 401."
+    },
+    "2440": {
+      "author": "ankit373",
+      "issues": [
+        2350
+      ],
+      "upgrade_notes": "Only for those who turned the answer cache on: a prompt that differs from a stored one in a symbol now runs a model instead of getting the stored answer. Stored answers stay valid."
+    },
+    "2441": {
+      "author": "ankit373",
+      "issues": [
+        1904
+      ],
+      "upgrade_notes": ""
+    },
+    "2443": {
+      "author": "ankit373",
+      "issues": [
+        1571
+      ],
+      "upgrade_notes": ""
+    },
+    "2444": {
+      "author": "ankit373",
+      "issues": [
+        2361
+      ],
+      "upgrade_notes": "- `hyctl security` no longer saves anything. Run `hyctl security record` daily, from cron for example, to keep the coverage trend going. New agent CLIs and local models show as `not recorded` until you run it or `hyctl init`.\n- An agent CLI that updates itself is reported as changed until you run `hyctl security accept <model>`. Existing fingerprints are kept.\n- LLM06 and LLM07 read `not evaluated` instead of `gap` when unused. The coverage percentage does not change."
+    },
+    "2445": {
+      "author": "ankit373",
+      "issues": [
+        2366
+      ],
+      "upgrade_notes": "`--confidence`, `--swarm-mode best` and `/v1/decisions` can report a lower confidence and ask more models when two of them serve the same model or the same vendor's models. `~/.hydra/coagreement.jsonl` needs no migration.\n\nA head reached by a plain API key or a CLI does not say which model it runs, so it matches its vendor's other heads by family (half a vote until 20 joint answers are recorded, then the measured discount), not as the same model."
+    },
+    "2456": {
+      "author": "ankit373",
+      "issues": [
+        2342
+      ],
+      "upgrade_notes": "`hyctl edit` and `hyctl parallel` can now fail with `file_changed`, `read_failed` or `rollback_failed`. After `file_changed`, run the edit again. After `rollback_failed`, the file still holds the rejected answer."
+    },
+    "2457": {
+      "author": "ankit373",
+      "issues": [
+        2347
+      ],
+      "upgrade_notes": "A streaming server that closes the connection with neither `[DONE]` nor a `finish_reason` is now treated as failed, and the request goes to the next model. If you run your own OpenAI-compatible server, make sure it sends one of the two.\n\nCancelling a streamed answer now returns an error instead of the text so far. Text already streamed to a client is not taken back."
+    },
+    "2458": {
+      "author": "ankit373",
+      "issues": [
+        2345
+      ],
+      "upgrade_notes": "`hyctl trace seal` now keeps the before and after content of each edit inside the monthly segment in `~/.hydra/logs/runs/seg/`. It used to delete them. Snapshots deleted by an earlier seal cannot be brought back.\n\nA sealed run damaged by two seals at once in an older version may now fail to load, naming the run its entry points at. It used to show the other run's events.\n\nAn older `hyctl` can still read segments written by this version, but does not see scores or events added after a run was first sealed."
+    },
+    "2463": {
+      "author": "ankit373",
+      "issues": [
+        2363
+      ],
+      "upgrade_notes": "`hyctl run --agent` now runs the model's commands without network. `go mod download`, `npm install`, `git fetch` and tests that open a local port fail there. Pass `--net` to allow them.\n\nWhere the machine cannot cut the network, the run says so and goes on with the network on."
+    },
+    "2464": {
+      "author": "ankit373",
+      "issues": [
+        2354
+      ],
+      "upgrade_notes": "Gemini calls made with a thinking model now show their full output tokens and cost, so spend on those models will look higher from this version on. Rows already in the cost log are not changed."
+    },
+    "2466": {
+      "author": "ankit373",
+      "issues": [
+        2367
+      ],
+      "upgrade_notes": "- `hyctl trace evaluate` needs `--policy` now: `local`, `constraint`, `tier:<n>` or `model:<name>`. The old default, `cheaper`, is refused with exit code 1.\n- Logs from before `explore_rate` was set, or with many pinned requests, now get \"No answer\" where they got a number. Use `--days` to leave out the older rows.\n- `--clip` defaults to no cap. Pass `--clip 20` for the old behaviour."
+    },
+    "2469": {
+      "author": "ankit373",
+      "issues": [
+        1576
+      ],
+      "upgrade_notes": ""
+    },
+    "2471": {
+      "author": "ankit373",
+      "issues": [
+        2459
+      ],
+      "upgrade_notes": "Only for those who turned the answer cache on: a prompt that differs from a stored one in a small word now runs a model instead of getting the stored answer. Shortened prompts are affected too: \"rotate signing key auth service\" no longer finds \"rotate the signing key for the auth service\". Stored answers stay valid."
+    },
+    "2472": {
+      "author": "ankit373",
+      "issues": [
+        1484
+      ],
+      "upgrade_notes": ""
+    },
+    "2476": {
+      "author": "ankit373",
+      "issues": [
+        2373
+      ],
+      "upgrade_notes": "A piped `hyctl dispatch` now writes only the answer to stdout. The model line, check results and warnings moved to stderr. A script that reads those lines from stdout should use `--json`, or `2>&1` for the old mix. Exit codes and the terminal output are the same."
+    },
+    "2477": {
+      "author": "ankit373",
+      "issues": [
+        2351
+      ],
+      "upgrade_notes": "A model reached over HTTP that says nothing for 10 minutes (30 for a local model), or goes quiet for 5 minutes partway through a stream, is now given up on and the request goes to the next one. If a model of yours needs longer, raise the limit in `~/.hydra/config.toml`:\n\n```toml\n[timeouts]\nfirst_token_seconds = 3600     # -1 for no limit\nstream_silence_seconds = 900\n```"
+    },
+    "2481": {
+      "author": "ankit373",
+      "issues": [
+        2360
+      ],
+      "upgrade_notes": "`hyctl` now exits with an error when neither `HYDRA_HOME` nor a home directory is set, which can happen under a service manager or in a container. Set `HYDRA_HOME`. If such a setup ran before, its files are in a `.hydra` directory where the process was started: point `HYDRA_HOME` at that directory to keep them."
+    },
+    "2483": {
+      "author": "ankit373",
+      "issues": [
+        2343
+      ],
+      "upgrade_notes": "- `lines_added` and `lines_removed` count this edit only, not what you had already changed.\n- `hyctl review` totals are now correct for large files, where they could count every line between two changes."
+    },
+    "2489": {
+      "author": "ankit373",
+      "issues": [
+        2355
+      ],
+      "upgrade_notes": "- A run on several models now follows `[policies.pii]`, the secret-file rules and the breaker. A prompt that used to go out may now be redacted, kept on a local model, or refused when there is none.\n- `hyctl serve`: a tool result holding a credential (a key, a token, a password) keeps that conversation on a local model, and is refused when there is none. To let it go to a hosted model, turn redaction on (`X-Hydra-Redact: on`, or `[policies.pii] action = \"redact\"`) so the credential is replaced first, or set `[egress] strict = false`."
+    },
+    "2490": {
+      "author": "ankit373",
+      "issues": [
+        1905
+      ],
+      "upgrade_notes": ""
+    },
+    "2491": {
+      "author": "ankit373",
+      "issues": [
+        1485
+      ],
+      "upgrade_notes": ""
+    },
+    "2492": {
+      "author": "ankit373",
+      "issues": [
+        2356
+      ],
+      "upgrade_notes": "`hyctl` now refuses to run with a `policy.yaml` that does not parse, cannot be read, or gives a numeric setting something that is not a number (an empty value included). Before, it ran with no cost limit. Fix the line the error names, or remove the file to use the built-in policy. A running `hyctl serve` refuses requests until the file is fixed; no restart is needed."
+    },
+    "2493": {
+      "author": "ankit373",
+      "issues": [
+        2389
+      ],
+      "upgrade_notes": "A file whose name matches a rule in `registry/sensitivity.yaml` in another letter case, such as `Secrets/` or `Server.PEM`, is now kept to local models. With no local model running the request is refused, as it already is for `.env`."
+    },
+    "2494": {
+      "author": "ankit373",
+      "issues": [
+        2390
+      ],
+      "upgrade_notes": "In `hyctl run --agent`, `read`, `edit`, `list` and `search` no longer reach files under `denied_globs`. With no workspace configured that is `.env` files, keys, `secrets/`, `.ssh/`, `.aws/`, `.git/`, `vendor/` and `node_modules/`. `edit` also refuses files outside `allowed_globs`. If `HYDRA_WORKSPACE` is set, files outside that workspace are refused."
+    },
+    "2497": {
+      "author": "ankit373",
+      "issues": [
+        2391
+      ],
+      "upgrade_notes": "In `hyctl run --agent`, `--check cmd:` commands have no network. A check that downloads modules or opens a local port fails until you pass `--net`. That flag also gives the network to the model's commands."
+    },
+    "2498": {
+      "author": "ankit373",
+      "issues": [
+        2374
+      ],
+      "upgrade_notes": ""
+    },
+    "2500": {
+      "author": "ankit373",
+      "issues": [
+        2353
+      ],
+      "upgrade_notes": "In a `--swarm` or `--confidence` run, the judge's calls now belong to that run instead of a run each, so the run's trace and cost include them. Old log rows are not changed."
+    },
+    "2501": {
+      "author": "ankit373",
+      "issues": [
+        1486
+      ],
+      "upgrade_notes": ""
+    },
+    "2502": {
+      "author": "ankit373",
+      "issues": [
+        2368
+      ],
+      "upgrade_notes": "`hyctl trace evaluate` prints wider pass-rate intervals, above all near 100% and with few judged rows. The estimate itself does not change."
+    },
+    "2504": {
+      "author": "ankit373",
+      "issues": [
+        2460
+      ],
+      "upgrade_notes": "If you use Azure OpenAI: requests with tools can now go to your Azure deployment, where they used to skip it. If the deployed model cannot use tools, set its tools flag to false in `~/.hydra/models.json`."
+    },
+    "2507": {
+      "author": "ankit373",
+      "issues": [
+        2479
+      ],
+      "upgrade_notes": "`hyctl workflow run` and `resume` now stop with an error when another process took the workflow over while they were paused. The other run continues; nothing needs doing. With an older `hyctl` still running on the same machine: if that older runner wakes up after a takeover, it can still remove the heartbeat, and the newer runner then stops. Resume it."
+    },
+    "2511": {
+      "author": "ankit373",
+      "issues": [
+        2478
+      ],
+      "upgrade_notes": "`hyctl` now refuses to run with a `policy.yaml` that has an unknown key in `defaults`, in a rule's `apply` or at the top level. Before, the key was ignored. Fix or remove the line the error names. Two cases that worked before now stop: a file written for a newer version that has a setting this one does not know, and a top-level key of your own that only holds a YAML anchor (put the anchor on `defaults` or on a rule's block)."
+    },
+    "2512": {
+      "author": "ankit373",
+      "issues": [
+        2480
+      ],
+      "upgrade_notes": ""
+    },
+    "2513": {
+      "author": "ankit373",
+      "issues": [
+        1906
+      ],
+      "upgrade_notes": ""
+    },
+    "2515": {
+      "author": "ankit373",
+      "issues": [
+        2392
+      ],
+      "upgrade_notes": "The ledger no longer has an entry for a model skipped because it cannot use tools or accept the temperature. Entries written before this version are not changed."
+    },
+    "2516": {
+      "author": "ankit373",
+      "issues": [
+        2413
+      ],
+      "upgrade_notes": "- If you set only an API key, the model you get changes as in the table. Set the provider's model variable (`ANTHROPIC_MODEL`, `OPENAI_MODEL`, ...) to choose another.\n- On Bedrock the fallback uses a cross-Region inference profile. A policy that allows only the old model id has to allow the new profile and model. `BEDROCK_MODEL_ID` still wins.\n- **Bedrock outside the US, EU, Japan and Australia needs `BEDROCK_MODEL_ID`.** In those four, the fallback uses the profile that keeps requests in that geography. Elsewhere, `ap-south-1` and `ca-central-1` for example, the only profiles can run a request in [another country](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-profiles-support.html), so Hydra does not pick one: the model is not offered until you set it, and `hyctl probe` says so. Set `BEDROCK_MODEL_ID=global.anthropic.claude-sonnet-4-6` to use the global profile."
+    },
+    "2518": {
+      "author": "ankit373",
+      "issues": [
+        2414
+      ],
+      "upgrade_notes": "`hyctl edit` and `hyctl parallel` no longer turn CRLF into LF or add a last newline. An edit can now fail with `mixed_line_endings`. Give the file one line ending and run it again."
+    },
+    "2521": {
+      "author": "ankit373",
+      "issues": [
+        2415
+      ],
+      "upgrade_notes": "- After `rollback_failed`, check the file yourself: it was changed after the edit was written, or it could not be put back.\n- A validator that rewrites the file, such as a formatter run with `-w`, counts as such a change. If it then fails, the edit is not rolled back. The validators hydra ships only check."
+    },
+    "2524": {
+      "author": "ankit373",
+      "issues": [
+        2506
+      ],
+      "upgrade_notes": "`hyctl` now refuses to run with a `policy.yaml` rule that has a key other than `name`, `description`, `when` or `apply`. Before, the key was ignored. Fix or remove the line the error names; move a note into `description` or a comment."
+    },
+    "2525": {
+      "author": "ankit373",
+      "issues": [
+        2461
+      ],
+      "upgrade_notes": "A run on several models can now ask fewer of them, or stop with \"no head can do this job\" when the prompt is too long for all of them. `hyctl models list` shows the known limits. Set `effectiveContext` in `~/.hydra/models.json` if one is wrong."
+    },
+    "2542": {
+      "author": "ankit373",
+      "issues": [
+        2537
+      ],
+      "upgrade_notes": ""
+    },
+    "2567": {
+      "author": "ankit373",
+      "issues": [
+        2564
+      ],
+      "upgrade_notes": ""
+    },
+    "2571": {
+      "author": "ankit373",
+      "issues": [
+        2565
+      ],
+      "upgrade_notes": ""
+    },
+    "2574": {
+      "author": "ankit373",
+      "issues": [
+        2549
+      ],
+      "upgrade_notes": ""
+    },
+    "2576": {
+      "author": "ankit373",
+      "issues": [
+        2566
+      ],
+      "upgrade_notes": ""
+    },
+    "2579": {
+      "author": "ankit373",
+      "issues": [
+        2365
+      ],
+      "upgrade_notes": "`--confidence` now takes past results into account. Nothing to do, but runs can behave differently:\n\n- If the models you use have mostly been right at this kind of work, an answer starts above even odds, so fewer models are asked and a run costs less. If the answers past runs ended on were mostly wrong, it starts below.\n- If past runs looked this sure and were often wrong, the confidence shown is lower and Hydra asks more models before it stops. A run can now end below its target where it used to reach it. This needs 20 past runs that reached the target and have a recorded outcome.\n- With no recorded results at this kind of work, nothing changes.\n- To turn it off, put `confidence_ignores_history = true` in `~/.hydra/config.toml`. Every answer starts at even odds again and nothing is corrected.\n- To give it something to work from, record outcomes with `hyctl trust outcome` or `hyctl trace score`.\n\n`/v1/decisions` follows the same switch. For a source with 20 or more judged answers, `X-Hydra-Decision-Confidence` is now how often it was right when it said about that much. Past results are read when the server starts, so restart `hyctl serve` after changing the switch."
+    },
+    "2583": {
+      "author": "ankit373",
+      "issues": [
+        2543
+      ],
+      "upgrade_notes": ""
+    },
+    "2595": {
+      "author": "ankit373",
+      "issues": [
+        2370
+      ],
+      "upgrade_notes": "- `hyctl graph parallel` and `hyctl context entropy` are deprecated and go away in v2.0.0. `HYDRA_NO_DEPRECATION_WARNINGS=1` silences the warning\n- `--confidence` discounts votes from the same model family a little more, since their agreement was understated. This needs recorded co-agreement, so new installs see no change\n- `hyctl trust reliability --json` gains `within_bins`"
+    }
+  },
+  "release": null,
+  "version": "1.11.0"
+}
