@@ -362,6 +362,126 @@
       "upgrade_notes": ""
     }
   },
-  "release": null,
+  "release": {
+    "assets": [
+      {
+        "digest": "sha256:e6bd4f8bb5ecd194539b256273de2825444180209ed73f8b22ffc935217dfdf5",
+        "name": "checksums.txt",
+        "size": 1200
+      },
+      {
+        "digest": "sha256:4f41600f852df15b23fad3a8548178d01a0bc48bf8f77de21b91e1c8e89126e2",
+        "name": "hydra-desktop_v1.10.0_darwin_universal.zip",
+        "size": 12109322
+      },
+      {
+        "digest": "sha256:e0f91ef2867eb3c119a0fc35b2449fbf3df74d4ad4a32b040fc52e5cc4019896",
+        "name": "hydra-desktop_v1.10.0_darwin_universal.zip.sha256",
+        "size": 109
+      },
+      {
+        "digest": "sha256:d738a3cd420c3fb70b2311c7a628cb10c188dadd4895d7e0481aa114466e9a09",
+        "name": "hydra-desktop_v1.10.0_linux_amd64.tar.gz",
+        "size": 6100502
+      },
+      {
+        "digest": "sha256:c98313cfd752a34341a289f49a85e93ecc8be0c6d44651a7e2a2fab4ee4e80a9",
+        "name": "hydra-desktop_v1.10.0_linux_amd64.tar.gz.sha256",
+        "size": 107
+      },
+      {
+        "digest": "sha256:f8bd9072de138dcb27307fe5c0e31063731dbf1638101b8d8d10d9bf10f1ee72",
+        "name": "hydra-desktop_v1.10.0_linux_arm64.tar.gz",
+        "size": 5539447
+      },
+      {
+        "digest": "sha256:c94890fa19116e83f0409b551f4192db0a2b1ffeda9bd016479c8319dcf76657",
+        "name": "hydra-desktop_v1.10.0_linux_arm64.tar.gz.sha256",
+        "size": 107
+      },
+      {
+        "digest": "sha256:31617a52e4473942bcb2424ca6c99eebbe5555c02855718120bc381077991e03",
+        "name": "hydra-desktop_v1.10.0_windows_amd64.zip",
+        "size": 6538599
+      },
+      {
+        "digest": "sha256:05667f6ea196ffc4ccd0a4884e509c815abf2e384343227c480ec4d650318a5d",
+        "name": "hydra-desktop_v1.10.0_windows_amd64.zip.sha256",
+        "size": 106
+      },
+      {
+        "digest": "sha256:dcb7f1ccd12d83526008b17392fe021d378a5863cd5ba2bfdebd54e6ad65b0cd",
+        "name": "hydra-desktop_v1.10.0_windows_arm64.zip",
+        "size": 5904571
+      },
+      {
+        "digest": "sha256:d5334a130999ee11d51ca9225aecc56a582806687cae12b29884babf4cca5160",
+        "name": "hydra-desktop_v1.10.0_windows_arm64.zip.sha256",
+        "size": 106
+      },
+      {
+        "digest": "sha256:8ea9968c417907169b940497511d44e63ff980f4fdb1c6c79ea9ce18011c62b0",
+        "name": "hydra_1.10.0_darwin_amd64.sbom.json",
+        "size": 50433
+      },
+      {
+        "digest": "sha256:6dffe2c48815e3a11f33b0f67482e47fc62b4367afd5c034f0423b5fc64fde16",
+        "name": "hydra_1.10.0_darwin_amd64.tar.gz",
+        "size": 10838178
+      },
+      {
+        "digest": "sha256:2abc89b1bfcc835491c529cfacbdc8c61288b3173fdd735da6aa43755d7f5ebb",
+        "name": "hydra_1.10.0_darwin_arm64.sbom.json",
+        "size": 50433
+      },
+      {
+        "digest": "sha256:63af67c89e44284e41f935159d5318989cc406cee0452068dabf3b37c67ece28",
+        "name": "hydra_1.10.0_darwin_arm64.tar.gz",
+        "size": 10052815
+      },
+      {
+        "digest": "sha256:70da652bb1b950e66784097035ce3f6cde86cf103d4ce8efaedd17b835140d29",
+        "name": "hydra_1.10.0_linux_amd64.sbom.json",
+        "size": 48784
+      },
+      {
+        "digest": "sha256:d9b7a562db08936ea4b885de3663e8470623211ebcd68725c7638ac019315e82",
+        "name": "hydra_1.10.0_linux_amd64.tar.gz",
+        "size": 10688435
+      },
+      {
+        "digest": "sha256:9cb045648803bda8e9d7a824e24db01323284dc489310f0af6b90b557e67dd82",
+        "name": "hydra_1.10.0_linux_arm64.sbom.json",
+        "size": 48784
+      },
+      {
+        "digest": "sha256:60b29e003b05ff0df5121722977f973e659eb8b23a58e41f7a7d5eebd787cf61",
+        "name": "hydra_1.10.0_linux_arm64.tar.gz",
+        "size": 9698694
+      },
+      {
+        "digest": "sha256:569dca0f62a30f562d66dbadfd0ccdaeac76d1ac7a526e666413fee240a84e4e",
+        "name": "hydra_1.10.0_windows_amd64.sbom.json",
+        "size": 53969
+      },
+      {
+        "digest": "sha256:deae02affa724be9fca06050869d4ce6e1fa8c712f691f5db715787ff665ea62",
+        "name": "hydra_1.10.0_windows_amd64.zip",
+        "size": 10940876
+      },
+      {
+        "digest": "sha256:bb04a1bc84cb3831f8416c9e512584709f27e58153062c672f4e9f23f235ccf0",
+        "name": "hydra_1.10.0_windows_arm64.sbom.json",
+        "size": 53969
+      },
+      {
+        "digest": "sha256:7d57e70fd107db609123ee9b8dbd7573fc67ef3a1468d953a457e8cde9850357",
+        "name": "hydra_1.10.0_windows_arm64.zip",
+        "size": 9802248
+      }
+    ],
+    "attested": true,
+    "published": "2026-12-21"
+  },
   "version": "1.10.0"
 }
