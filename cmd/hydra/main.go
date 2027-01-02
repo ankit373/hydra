@@ -4252,9 +4252,10 @@ func cmdContext() *cobra.Command {
 	var minDensity float64
 	entropyCmd := &cobra.Command{
 		Use:   "entropy [file]",
-		Short: "Signal density + useful tokens of a file (or stdin), with a compact recommendation",
+		Short: "Deprecated: signal density of a file (or stdin), with a compact recommendation",
 		Args:  cobra.MaximumNArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
+			warnDeprecated(cmd, "it calls ordinary source files mostly redundant")
 			var raw []byte
 			var err error
 			if len(args) == 1 && args[0] != "-" {
@@ -4376,9 +4377,10 @@ func cmdGraph() *cobra.Command {
 	var serial float64
 	parallelCmd := &cobra.Command{
 		Use:   "parallel <file> [file...]",
-		Short: "Optimal number of parallel agents for editing these files (Law 4)",
+		Short: "Deprecated: estimated number of parallel agents for editing these files",
 		Args:  cobra.MinimumNArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
+			warnDeprecated(cmd, "its estimate does not fit measured runs")
 			g, err := graph.Load(parGraph)
 			if err != nil {
 				return err

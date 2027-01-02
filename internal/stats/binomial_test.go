@@ -162,41 +162,6 @@ func TestWilson_GoldenAndEdges(t *testing.T) {
 	}
 }
 
-func TestPassHatK_Golden(t *testing.T) {
-	tasks := []Trials{{4, 4}, {4, 3}, {4, 2}, {4, 0}}
-	got, err := PassHatK(tasks, 2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	near(t, "pass^2", got, 5.0/12, exact)
-	got, _ = PassHatK(tasks, 1)
-	near(t, "pass^1 = pass@1", got, 9.0/16, exact)
-	// C(999,500)/C(1000,500) = 500/1000; both binomials overflow a float64.
-	got, err = PassHatK([]Trials{{1000, 999}}, 500)
-	if err != nil {
-		t.Fatal(err)
-	}
-	near(t, "pass^500", got, 0.5, exact)
-}
-
-func TestPassHatK_RefusesWhatItCannotAnswer(t *testing.T) {
-	bad := []struct {
-		tasks []Trials
-		k     int
-	}{
-		{[]Trials{{4, 4}, {1, 1}}, 2}, // N < k
-		{nil, 1},
-		{[]Trials{{4, 4}}, 0},
-		{[]Trials{{4, 5}}, 1},
-		{[]Trials{{4, -1}}, 1},
-	}
-	for _, c := range bad {
-		if _, err := PassHatK(c.tasks, c.k); err == nil {
-			t.Errorf("PassHatK(%v, %d) answered", c.tasks, c.k)
-		}
-	}
-}
-
 // References are scipy's beta.ppf(α, k, n − k + 1), the lower end of a two-sided 95% interval.
 func TestClopperPearsonLower_MatchesUpperBySymmetry(t *testing.T) {
 	cases := []struct {

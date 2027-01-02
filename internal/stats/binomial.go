@@ -118,29 +118,3 @@ func WilsonMean(p, fn, z float64) (lo, hi float64, err error) {
 	spread := z * math.Sqrt(p*(1-p)/fn+z*z/(4*fn*fn)) / d
 	return math.Max(0, centre-spread), math.Min(1, centre+spread), nil
 }
-
-// Trials is one task's repeated attempts, for pass^k (checkpoint B, τ²-bench).
-type Trials struct{ N, C int }
-
-// PassHatK is τ-bench's pass^k, the mean over tasks of C(c,k)/C(n,k). The ratio is
-// taken as a product of (c−i)/(n−i), so it never overflows.
-func PassHatK(tasks []Trials, k int) (float64, error) {
-	if len(tasks) == 0 || k < 1 {
-		return 0, fmt.Errorf("stats: pass^k needs at least one task and k ≥ 1, got %d tasks and k=%d", len(tasks), k)
-	}
-	var sum float64
-	for _, t := range tasks {
-		if t.C < 0 || t.C > t.N {
-			return 0, fmt.Errorf("stats: a task has %d successes in %d trials", t.C, t.N)
-		}
-		if t.N < k {
-			return 0, fmt.Errorf("stats: pass^%d needs at least %d trials per task, a task has %d", k, k, t.N)
-		}
-		r := 1.0
-		for i := 0; i < k; i++ {
-			r *= float64(t.C-i) / float64(t.N-i)
-		}
-		sum += r
-	}
-	return sum / float64(len(tasks)), nil
-}

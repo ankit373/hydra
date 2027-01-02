@@ -190,7 +190,7 @@ func (n *deprecationNotice) warn() {
 
 // newDeprecationNotice is nil when the operator silenced deprecations.
 func newDeprecationNotice(w io.Writer) *deprecationNotice {
-	if os.Getenv("HYDRA_NO_DEPRECATION_WARNINGS") == "1" {
+	if deprecationsSilenced() {
 		return nil
 	}
 	return &deprecationNotice{w: w}

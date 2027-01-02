@@ -159,7 +159,7 @@ var (
 )
 
 // loadCoAgreement reads and caches coagreement.jsonl per path, keyed on
-// mtime+size. One SPRT run can call FamilyDiscount/FamilyCoupling once per
+// mtime+size. One SPRT run can call FamilyDiscount once per
 // repeated-family source while the file is otherwise untouched (the run's own
 // RecordCoAgreement append happens only after sampling finishes), and swarm's
 // judge does the same, without this, every one of those calls re-reads and
@@ -218,134 +218,68 @@ func relabel(records []coAgreementRecord) {
 	}
 }
 
-// FamilyCoupling reports family's measured excess same-family agreement: the
-// empirical rate at which two DIFFERENT same-family sources agree, minus the
-// rate at which two different-family sources agree, the measurable
-// definition of "these are correlated, not independently confirming." ok is
-// false below minCoAgreementSamples same-family pairs.
-func FamilyCoupling(path, family string) (j float64, ok bool) {
-	return couplingFrom(loadCoAgreement(path), family, nil)
-}
-
-// couplingFrom is FamilyCoupling over records already read. known is the family of
-// each source by ID, which wins over the one recorded.
-func couplingFrom(records []coAgreementRecord, family string, known map[string]string) (j float64, ok bool) {
-	inFamily := func(s coAgreementSource) bool {
+// measureCoupling is every family's coupling in one pass. Pairs inside some other
+// family are neither: counted as different they raise that rate, and hide a coupling.
+// known is the family of each source by ID, which wins over the one recorded.
+func measureCoupling(records []coAgreementRecord, known map[string]string) map[string]FamilyCouplingResult {
+	familyOf := func(s coAgreementSource) string {
 		if f, ok := known[s.ID]; ok {
-			return f == family
+			return f
 		}
-		return s.Family == family
+		return s.Family
 	}
-	var sameAgree, sameTotal, diffAgree, diffTotal int
+	type tally struct{ agree, total int }
+	add := func(t *tally, agreed bool) {
+		t.total++
+		if agreed {
+			t.agree++
+		}
+	}
+	same, different := map[string]*tally{}, &tally{}
 	for _, r := range records {
-		for i := 0; i < len(r.Sources); i++ {
-			for k := i + 1; k < len(r.Sources); k++ {
-				a, b := r.Sources[i], r.Sources[k]
-				agreed := a.Cluster == b.Cluster
-				if inFamily(a) && inFamily(b) {
-					sameTotal++
-					if agreed {
-						sameAgree++
-					}
-				} else {
-					diffTotal++
-					if agreed {
-						diffAgree++
-					}
+		for i, a := range r.Sources {
+			for _, b := range r.Sources[i+1:] {
+				agreed, fam := a.Cluster == b.Cluster, familyOf(a)
+				if fam != familyOf(b) {
+					add(different, agreed)
+					continue
 				}
+				if same[fam] == nil {
+					same[fam] = &tally{}
+				}
+				add(same[fam], agreed)
 			}
 		}
 	}
-	if sameTotal < minCoAgreementSamples {
-		return 0, false
+
+	differentRate := 0.0
+	if different.total > 0 {
+		differentRate = float64(different.agree) / float64(different.total)
 	}
-	sameRate := float64(sameAgree) / float64(sameTotal)
-	diffRate := 0.0
-	if diffTotal > 0 {
-		diffRate = float64(diffAgree) / float64(diffTotal)
+	out := make(map[string]FamilyCouplingResult, len(same))
+	for fam, t := range same {
+		if t.total < minCoAgreementSamples {
+			out[fam] = FamilyCouplingResult{}
+			continue
+		}
+		j := min(max(float64(t.agree)/float64(t.total)-differentRate, 0), 1)
+		out[fam] = FamilyCouplingResult{J: j, OK: true, Warn: j >= criticalCoupling}
 	}
-	j = sameRate - diffRate
-	switch {
-	case j < 0:
-		j = 0
-	case j > 1:
-		j = 1
-	}
-	return j, true
+	return out
 }
 
-// FamilyCouplingResult is one family's measured coupling, as returned by
-// AllFamilyCoupling. Warn mirrors FalseConsensusWarning's threshold check
-// (OK && J >= criticalCoupling) so callers don't need criticalCoupling
-// exported to reproduce it themselves.
+// FamilyCouplingResult is one family's measured excess agreement: how often two of its
+// sources agree, less how often two sources of different families do. OK is false below
+// minCoAgreementSamples pairs; Warn says its members are effectively one vote.
 type FamilyCouplingResult struct {
 	J    float64
 	OK   bool
 	Warn bool
 }
 
-// AllFamilyCoupling computes FamilyCoupling for every family observed in the
-// co-agreement log in a single pass, instead of the F full rescans a caller
-// gets from calling FamilyCoupling once per KnownFamilies entry (every real
-// caller of FalseConsensusWarning does exactly that today).
-//
-// The key simplification: family F's "diff" bucket (rate at which anything
-// NOT a same-F pair agrees) is, by construction, every pair that isn't a
-// same-F pair, so diffTotal[F] = (all pairs) - sameTotal[F], and likewise
-// for the agreed counts. That means one global pass collecting each family's
-// own same-family tally, plus one grand total, is enough to derive every
-// family's J, no per-family rescan needed.
+// AllFamilyCoupling measures every family observed in the log.
 func AllFamilyCoupling(path string) map[string]FamilyCouplingResult {
-	type tally struct{ sameAgree, sameTotal int }
-	same := map[string]*tally{}
-	var totalPairs, totalAgree int
-
-	for _, r := range loadCoAgreement(path) {
-		for i := 0; i < len(r.Sources); i++ {
-			for k := i + 1; k < len(r.Sources); k++ {
-				a, b := r.Sources[i], r.Sources[k]
-				agreed := a.Cluster == b.Cluster
-				totalPairs++
-				if agreed {
-					totalAgree++
-				}
-				if a.Family == b.Family {
-					t := same[a.Family]
-					if t == nil {
-						t = &tally{}
-						same[a.Family] = t
-					}
-					t.sameTotal++
-					if agreed {
-						t.sameAgree++
-					}
-				}
-			}
-		}
-	}
-
-	out := make(map[string]FamilyCouplingResult, len(same))
-	for fam, t := range same {
-		if t.sameTotal < minCoAgreementSamples {
-			out[fam] = FamilyCouplingResult{}
-			continue
-		}
-		sameRate := float64(t.sameAgree) / float64(t.sameTotal)
-		diffTotal := totalPairs - t.sameTotal
-		diffRate := 0.0
-		if diffTotal > 0 {
-			diffRate = float64(totalAgree-t.sameAgree) / float64(diffTotal)
-		}
-		j := sameRate - diffRate
-		switch {
-		case j < 0:
-			j = 0
-		case j > 1:
-			j = 1
-		}
-		out[fam] = FamilyCouplingResult{J: j, OK: true, Warn: j >= criticalCoupling}
-	}
-	return out
+	return measureCoupling(loadCoAgreement(path), nil)
 }
 
 // FamilyDiscount replaces the flat correlation constant: 1-J, so a family
@@ -359,23 +293,16 @@ func FamilyDiscount(path, family string, known map[string]string) float64 {
 }
 
 func discountFrom(records []coAgreementRecord, family string, known map[string]string) float64 {
-	j, ok := couplingFrom(records, family, known)
-	if !ok {
+	c := measureCoupling(records, known)[family]
+	if !c.OK {
 		return defaultCorrelationDiscount
 	}
-	return 1 - j
-}
-
-// FalseConsensusWarning reports whether family's measured coupling has
-// crossed criticalCoupling, its members are effectively one vote.
-func FalseConsensusWarning(path, family string) (j float64, warn bool) {
-	j, ok := FamilyCoupling(path, family)
-	return j, ok && j >= criticalCoupling
+	return 1 - c.J
 }
 
 // KnownFamilies returns the distinct families observed in the co-agreement
-// log, sorted, for a caller (e.g. `hyctl trust calibration`) that wants to
-// check every family's FalseConsensusWarning without knowing names up front.
+// log, sorted, for a caller (e.g. `hyctl trust calibration`) that lists
+// AllFamilyCoupling in a stable order.
 func KnownFamilies(path string) []string {
 	seen := map[string]bool{}
 	for _, r := range loadCoAgreement(path) {
